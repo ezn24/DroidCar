@@ -220,18 +220,6 @@ class VirtualIap2Link(
     }
 
     /**
-     * For debugging/special forms: force one control-channel negotiation round (the normal path is triggered by the head unit marker).
-     * Once called, later markers are handled in the negotiating state.
-     */
-    fun forceControlNegotiation(reason: String) {
-        synchronized(lock) {
-            if (tunnelWriter() != null) return
-            eventLinkArmed = true
-            startControlRoundLocked(reason)
-        }
-    }
-
-    /**
      * MIB3 control-session-complete callback (fires once when auth+burst are sent): afterwards the host should re-assert the modesChanged resource declaration
      * with the timing verified by AADisplay r17 (+1.5s first send,
      * +4/+12/+30s re-assertions). **Ruling from 082446**: negotiation/MFi/subscriptions all succeeded but resources were declared only once
@@ -339,27 +327,14 @@ class VirtualIap2Link(
     }
 
     /**
-     * Outbound link bytes: tunnel TCP (DiPlay) -> control-channel POST /command (MIB3 / Honda HFT) ->
-     * event channel (fallback for the old plaintext form).
-     *
-     * **The split is fixed**: head-unit link bytes come **in** on event-channel `iAPSendMessage`, and our
-     * outbound bytes may only be written to the control channel; the head unit does not read writes on the event channel (Frida finding, 2026-10-20
-     * reproduced on Honda HFT: after moving outbound to the event channel, the head unit sent not a single FF5A in 20 minutes).
-     */
-    private fun sendLinkBytes(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-        val tunnel = tunnelWriter()
-        when {
-            tunnel != null -> tunnel.writeIapBytes(bytes)
-            eventLinkArmed -> sendControlIap(bytes)
-            mib3Armed -> sendControlIap(bytes)
-            else -> sendEventIap(bytes)
-        }
-    }
-
-    /**
      * Engine outbound bytes landing: the CSM may only start after SYN|ACK has actually been delivered to the matching channel;
      * a peer engine that receives a bare ACK before seeing SYN|ACK dies immediately (measured on DiPlay).
+     *
+     * Route: tunnel TCP (DiPlay) -> control-channel POST /command (MIB3 / Honda HFT) -> event channel (fallback for the old
+     * plaintext form). **The split is fixed**: head-unit link bytes come **in** on event-channel `iAPSendMessage`, and our
+     * outbound bytes may only be written to the control channel; the head unit does not read writes on the event channel
+     * (Frida finding, 2026-10-20 reproduced on Honda HFT: after moving outbound to the event channel, the head unit sent not
+     * a single FF5A in 20 minutes).
      */
     private fun flushOutputLocked() {
         val out = engine.takeOutput()
@@ -766,7 +741,15 @@ class VirtualIap2Link(
                         navKeys.forEach { onNavKey?.invoke(it) }
                     }
                 } else {
-                    val keyMap = hidDescriptor?.let(ConsumerKeys::parseDescriptor)
+                    // Parsed once per descriptor, not per 0x6802 report (~10 Hz while a key is held)
+                    val keyMap =
+                        hidDescriptor?.let { d ->
+                            hidKeyMap.takeIf { hidKeyMapFor === d }
+                                ?: ConsumerKeys.parseDescriptor(d).also {
+                                    hidKeyMap = it
+                                    hidKeyMapFor = d
+                                }
+                        }
                     val usages =
                         when {
                             report == null -> emptyList()
@@ -911,8 +894,9 @@ class VirtualIap2Link(
         frameCount++
         val frames = parser.offer(bytes)
         for (frame in frames) {
-            val hex = frame.body.joinToString(" ") { "%02x".format(it) }
+            // Hex built only for the frames that are logged (it was built for every CSM frame and thrown away)
             if (frameCount <= 30 || frameCount % 100 == 0) {
+                val hex = frame.body.joinToString(" ") { "%02x".format(it) }
                 log(
                     "IAPLINK: rx 0x${frame.messageId.toString(16)} " +
                         "(${Iap2MessageIds.nameOf(frame.messageId)}) ${frame.body.size}B hex=${hex.take(160)}",
@@ -941,12 +925,14 @@ class VirtualIap2Link(
 
     /** HID descriptor the head unit provides in 0x6800 StartHID (used to parse reports; null = not provided). */
     private var hidDescriptor: ByteArray? = null
+    private var hidKeyMapFor: ByteArray? = null
+    private var hidKeyMap: ConsumerKeys.KeyMap? = null
 
     fun handleEaData(bytes: ByteArray) {
         eaCount++
-        val hex = bytes.joinToString(" ") { "%02x".format(it) }
+        // EA data carries touch / HID: the hex is built only for the packets that are logged
         if (eaCount <= 30 || eaCount % 100 == 0) {
-            log("IAPLINK: EA data #$eaCount ${bytes.size}B hex=${hex.take(200)}")
+            log("IAPLINK: EA data #$eaCount ${bytes.size}B hex=${bytes.joinToString(" ") { "%02x".format(it) }.take(200)}")
         }
         onEaData?.invoke(bytes)
     }

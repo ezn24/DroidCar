@@ -336,7 +336,13 @@ class Iap2LinkEngine(
 
     fun pollEvent(): Event? = if (pendingEvents.isEmpty()) null else pendingEvents.removeFirst()
 
-    fun nextDeadlineMillis(): Long? = listOfNotNull(markerDeadline, syncDeadline, retransmitDeadline).minOrNull()
+    /** Earliest armed deadline, allocation-free (the pacer reads it on every wake). */
+    fun nextDeadlineMillis(): Long? {
+        var best = markerDeadline
+        syncDeadline?.let { if (best == null || it < best!!) best = it }
+        retransmitDeadline?.let { if (best == null || it < best!!) best = it }
+        return best
+    }
 
     fun advanceTime(nowMillis: Long) {
         if (state == State.DEAD) return

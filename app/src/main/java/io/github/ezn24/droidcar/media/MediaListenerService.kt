@@ -21,6 +21,9 @@ import io.github.ezn24.droidcar.launcher.VirtualLauncher
 class MediaListenerService : NotificationListenerService() {
     companion object {
         fun componentName(context: android.content.Context): ComponentName = ComponentName(context, MediaListenerService::class.java)
+
+        /** Safety re-read of a session's metadata for players that change it without a callback. */
+        private const val META_REPOLL_MS = 5_000L
     }
 
     override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) {
@@ -123,9 +126,7 @@ class MediaListenerService : NotificationListenerService() {
     private val periodicRefresh =
         object : Runnable {
             override fun run() {
-                val inSession =
-                    io.github.ezn24.droidcar.launcher.VirtualLauncher
-                        .appContext() != null
+                val inSession = inSession()
                 if (inSession) refresh()
                 mainHandler.postDelayed(this, if (inSession) 1_000L else 5_000L)
             }
@@ -153,11 +154,12 @@ class MediaListenerService : NotificationListenerService() {
                 controller.registerCallback(
                     object : android.media.session.MediaController.Callback() {
                         override fun onPlaybackStateChanged(state: PlaybackState?) {
-                            refresh()
+                            if (inSession()) refresh()
                         }
 
                         override fun onMetadataChanged(metadata: MediaMetadata?) {
-                            refresh()
+                            metaCache[controller.sessionToken] = MetaEntry(metadata, android.os.SystemClock.elapsedRealtime())
+                            if (inSession()) refresh()
                         }
                     },
                     android.os.Handler(android.os.Looper.getMainLooper()),
@@ -165,6 +167,31 @@ class MediaListenerService : NotificationListenerService() {
             }
         }
         refresh()
+    }
+
+    /** The music card and the car's now-playing exist only while the launcher is attached to a car. */
+    private fun inSession(): Boolean =
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .appContext() != null
+
+    private class MetaEntry(
+        val meta: MediaMetadata?,
+        val at: Long,
+    )
+
+    /**
+     * Metadata per session, taken from onMetadataChanged and re-read at most every [META_REPOLL_MS]. Reading
+     * `controller.metadata` parcels the whole MediaMetadata including the album-art bitmap through binder, and the 1 s
+     * session poll used to do that every second; the poll now reads only the playback state.
+     */
+    private val metaCache = HashMap<android.media.session.MediaSession.Token, MetaEntry>()
+
+    private fun metadataOf(controller: android.media.session.MediaController): MediaMetadata? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        metaCache[controller.sessionToken]?.let { if (now - it.at < META_REPOLL_MS) return it.meta }
+        val meta = controller.metadata
+        metaCache[controller.sessionToken] = MetaEntry(meta, now)
+        return meta
     }
 
     /** Extract the now-playing state from active sessions: prefer a PLAYING session, else keep the first with metadata. */
@@ -175,13 +202,18 @@ class MediaListenerService : NotificationListenerService() {
             } catch (_: SecurityException) {
                 emptyList()
             }
+        // Sessions that went away: forget their metadata
+        if (metaCache.size > controllers.size) {
+            val live = controllers.mapTo(HashSet()) { it.sessionToken }
+            metaCache.keys.retainAll(live)
+        }
         val picked =
             controllers.firstOrNull {
                 it.playbackState?.state == PlaybackState.STATE_PLAYING
-            } ?: controllers.firstOrNull { it.metadata != null }
+            } ?: controllers.firstOrNull { metadataOf(it) != null }
         val now =
             picked?.let { controller ->
-                val meta = controller.metadata
+                val meta = metadataOf(controller)
                 val state = controller.playbackState
                 val playing = state?.state == PlaybackState.STATE_PLAYING
                 val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Connected badge on the hero plate: ring in the page colour, green disc, check -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="30dp" android:height="30dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="@color/m3_surface" android:pathData="M12,1a11,11 0 1,0 0.001,0z" />
-    <path android:fillColor="@color/m3_ok" android:pathData="M12,3a9,9 0 1,0 0.001,0z" />
-    <path android:strokeColor="@color/m3_surface" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M8,12.2 L10.7,14.8 L16,9.5" />
-</vector>

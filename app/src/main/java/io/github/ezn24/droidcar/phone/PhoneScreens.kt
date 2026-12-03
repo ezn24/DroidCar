@@ -65,6 +65,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,7 +84,6 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.phone.ui.Animations
-import io.github.ezn24.droidcar.phone.ui.ConnectedShapes
 import io.github.ezn24.droidcar.phone.ui.Defaults
 import io.github.ezn24.droidcar.phone.ui.ExpandableCard
 import io.github.ezn24.droidcar.phone.ui.FloatingBarsLayout
@@ -149,7 +149,8 @@ private fun HomePages(model: PhoneUiModel) {
         BackHandler(enabled = pager.currentPage != 0) { scope.launch { pager.animateScrollToPage(0) } }
         val haze = remember { HazeState() }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            AnimatedBackground(active = model.animationsActive)
+            // Drifts only on the Connect page (the other pages cover it with their own lists anyway)
+            AnimatedBackground(active = model.animationsActive && pager.currentPage == 0)
             FloatingBarsLayout(
                 modifier = Modifier.fillMaxSize(),
                 bottomBar = {
@@ -440,12 +441,53 @@ private fun HeroCard(model: PhoneUiModel) {
                         )
                     }
                 }
+                // Protocol for the next connection: only while idle (a running connection keeps the one it started with)
+                AnimatedVisibility(phase == HeroPhase.IDLE, enter = Animations.expandFadeEnter, exit = Animations.shrinkFadeExit) {
+                    // The same connected segmented control as the settings pages (Morphe connected button group)
+                    io.github.ezn24.droidcar.phone.ui.SegmentedChoice(
+                        options = PROTOCOL_LABELS,
+                        selected = model.connectProtocol,
+                        onSelect = model.onConnectProtocol,
+                        modifier = Modifier.padding(top = Defaults.SpaceMedium),
+                    )
+                }
             }
         }
     }
 }
 
 private fun Modifier.animateContentSizeSpring(): Modifier = this.animateContentSize(Animations.listSpring())
+
+/** Segment labels in [io.github.ezn24.droidcar.launcher.settings.ConnectProtocol] order (product names, not translated). */
+private val PROTOCOL_LABELS = listOf("CarPlay", "CarLife", "CarLink", "Auto")
+
+/** Drifting background circles: x, y (fractions), radius (of width), speed, phase. */
+private val BACKGROUND_BLOBS =
+    listOf(
+        floatArrayOf(0.95f, 0.08f, 0.55f, 0.11f, 0f),
+        floatArrayOf(0.02f, 0.45f, 0.62f, 0.08f, 2.1f),
+        floatArrayOf(0.90f, 0.86f, 0.45f, 0.13f, 4.2f),
+    )
+
+/** Expanding ring around the plate while connecting; read in the draw phase only, so it never recomposes per frame. */
+@Composable
+private fun PulseRing(color: Color) {
+    val pulse = rememberInfiniteTransition(label = "plate_pulse")
+    val ring = pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Restart), label = "plate_ring")
+    Box(
+        Modifier.size(128.dp).drawBehind {
+            val t = ring.value
+            val stroke = 2.dp.toPx()
+            drawCircle(
+                color = color.copy(alpha = 0.5f * (1f - t)),
+                radius = (96.dp + 32.dp * t).toPx() / 2f - stroke / 2f,
+                style =
+                    androidx.compose.ui.graphics.drawscope
+                        .Stroke(width = stroke),
+            )
+        },
+    )
+}
 
 /** The plate: a circle that fills with the accent once connected, pulsing while connecting, with a check badge. */
 @Composable
@@ -473,16 +515,10 @@ private fun HeroPlate(
         tween(420),
         label = "plate_glyph",
     )
-    val pulse = rememberInfiniteTransition(label = "plate_pulse")
-    val ring by pulse.animateFloat(0f, 1f, infiniteRepeatable(tween(1600), RepeatMode.Restart), label = "plate_ring")
     Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
-        if (phase == HeroPhase.CONNECTING && animate) {
-            Box(
-                Modifier
-                    .size(96.dp + 32.dp * ring)
-                    .border(2.dp, scheme.primary.copy(alpha = 0.5f * (1f - ring)), CircleShape),
-            )
-        }
+        // The infinite transition exists only while the ring is shown: created unconditionally it asked for a frame on
+        // every vsync (120 Hz) while idle or connected, also under the dim cover
+        if (phase == HeroPhase.CONNECTING && animate) PulseRing(scheme.primary)
         AnimatedVisibility(connected, enter = Animations.popEnter, exit = Animations.popExit) {
             Box(Modifier.size(118.dp).border(2.dp, scheme.primary.copy(alpha = 0.35f), CircleShape))
         }
@@ -840,6 +876,8 @@ private fun LogPanel(model: PhoneUiModel) {
     LaunchedEffect(scroll) { snapshotFlow { scroll.value >= scroll.maxValue - 40 }.collect { atEnd = it } }
     LaunchedEffect(model.logText) { if (atEnd) scroll.scrollTo(scroll.maxValue) }
     LaunchedEffect(model.logScrollToEnd) { scroll.animateScrollTo(scroll.maxValue) }
+    // The activity only refreshes the text while this panel is on screen: catch up when it appears
+    LaunchedEffect(Unit) { model.onLogShown() }
     Box(
         Modifier
             .padding(top = Defaults.SpaceMedium)
@@ -941,23 +979,18 @@ internal fun androidx.compose.foundation.layout.BoxScope.SnackbarHost(
 private fun AnimatedBackground(active: Boolean) {
     val scheme = MaterialTheme.colorScheme
     var t by remember { mutableFloatStateOf(0f) }
+    // 10 fps is plenty for a drift this slow (was 20 fps, a full-screen redraw each time)
     LaunchedEffect(active) {
         while (active) {
-            delay(50)
-            t += 0.05f
+            delay(100)
+            t += 0.1f
         }
     }
-    val colors = listOf(scheme.primary, scheme.tertiary, scheme.secondary)
+    val colors = remember(scheme.primary, scheme.tertiary, scheme.secondary) { listOf(scheme.primary, scheme.tertiary, scheme.secondary) }
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val blobs =
-            listOf(
-                floatArrayOf(0.95f, 0.08f, 0.55f, 0.11f, 0f),
-                floatArrayOf(0.02f, 0.45f, 0.62f, 0.08f, 2.1f),
-                floatArrayOf(0.90f, 0.86f, 0.45f, 0.13f, 4.2f),
-            )
-        blobs.forEachIndexed { i, b ->
+        BACKGROUND_BLOBS.forEachIndexed { i, b ->
             val x = w * b[0] + w * 0.08f * cos(t * b[3] + b[4])
             val y = h * b[1] + w * 0.10f * sin(t * b[3] * 0.8f + b[4])
             val r = w * b[2]
@@ -969,6 +1002,3 @@ private fun AnimatedBackground(active: Boolean) {
         }
     }
 }
-
-@Suppress("unused")
-private val ConnectedCard = ConnectedShapes.Card

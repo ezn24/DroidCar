@@ -115,8 +115,12 @@ object LetterboxHintController {
         reason: String,
         displayIdHint: Int = -1,
         delayMs: Long = 1_200L,
+        pkg: String? = null,
     ) {
         val app = context.applicationContext
+        // An app outside the landscape list can never get a hint: skip the full `dumpsys activity activities` (and the
+        // pool thread asleep for the delay) unless a hint is showing and may need clearing
+        if (pkg != null && !isVisible() && pkg !in AppOrientationCompat.enabledPackages(app)) return
         Bg.run("letterbox-probe") {
             if (delayMs > 0) Thread.sleep(delayMs)
             runCatching { probe(app, reason, displayIdHint) }
@@ -407,13 +411,4 @@ object LetterboxHintController {
         cardRight = cardLeft + bitmap.width
         VirtualLauncher.setOverlayCard(OverlayCard(bitmap, cardLeft, cardTop, cardRight, cardBottom))
     }
-
-    /** For diagnostics: package name of the current hint (null when not shown). */
-    fun currentPackage(): String? = target?.packageName
-
-    /** Whether a probe is running (tests / diagnostics). */
-    fun isProbing(): Boolean = probeInFlight
-
-    /** Snapshot of the card's last screen coordinates (diagnostics / tests). */
-    fun cardRect(): FloatArray = floatArrayOf(cardLeft, cardTop, cardRight, cardBottom)
 }

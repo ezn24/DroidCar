@@ -64,3 +64,9 @@ AARE (https://github.com/prototux/AARE), licensed under the GNU General Public L
 The protocol buffer definitions under aap/src/main/proto/ come from aasdk
 (https://github.com/opencardev/aasdk), Copyright (C) 2018 f1x.studio (Michal Szwaj) and the
 OpenCarDev community, GPL-3.0-or-later, with AARE's changes (see aap/src/main/proto/NOTICE.md).
+
+The Car App Library host under app/src/main/java/io/github/ezn24/droidcar/carapp/ (connection,
+template renderers, app quirks) is ported from AARE as well, under the GNU General Public License
+v3.0. The vector path data in carapp/CarIcons.kt is taken from Material Symbols / Material Icons
+(https://github.com/google/material-design-icons), Copyright Google LLC, licensed under the Apache
+License, Version 2.0.

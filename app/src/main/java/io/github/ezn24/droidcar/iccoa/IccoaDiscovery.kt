@@ -135,7 +135,9 @@ class IccoaDiscovery(
             val settings =
                 ScanSettings
                     .Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    // Balanced, not low latency: the scan runs for the whole connection wait, and a car advertising
+                    // continuously is still found within seconds
+                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                     .setReportDelay(0)
                     .build()
             publish(IccoaPhase.SCANNING)
@@ -171,19 +173,6 @@ class IccoaDiscovery(
             val record = result.scanRecord
             val name = record?.deviceName ?: result.device.name.orEmpty()
             val services = record?.serviceUuids.orEmpty().map { it.toString() }
-            val serviceData =
-                record
-                    ?.serviceData
-                    .orEmpty()
-                    .entries
-                    .joinToString { "${it.key}=${hex(it.value)}" }
-            val manufacturer =
-                record
-                    ?.manufacturerSpecificData
-                    ?.let { data ->
-                        (0 until data.size()).joinToString { "${data.keyAt(it)}=${hex(data.valueAt(it))}" }
-                    }.orEmpty()
-            val raw = hex(record?.bytes ?: byteArrayOf())
             val hint =
                 IccoaEvidence.hint(
                     name,
@@ -213,8 +202,22 @@ class IccoaDiscovery(
                     receiverToken.ifBlank { old?.receiverToken.orEmpty() },
                     observedAt,
                 )
-            // Only ICCOA candidates reach the log: other devices' names and payloads are not ours to record
+            // Only ICCOA candidates reach the log: other devices' names and payloads are not ours to record. The hex dumps
+            // are built only for them too: they were built for every advertisement of every nearby device on the main looper
+            val raw = if (hint) hex(record?.bytes ?: byteArrayOf()) else ""
             if (hint && samples.record(address, raw)) {
+                val serviceData =
+                    record
+                        ?.serviceData
+                        .orEmpty()
+                        .entries
+                        .joinToString { "${it.key}=${hex(it.value)}" }
+                val manufacturer =
+                    record
+                        ?.manufacturerSpecificData
+                        ?.let { data ->
+                            (0 until data.size()).joinToString { "${data.keyAt(it)}=${hex(data.valueAt(it))}" }
+                        }.orEmpty()
                 DiagLog.i(
                     TAG,
                     "ADV address=$address name='$name' rssi=${result.rssi} connectable=${result.isConnectable} hint=$hint timestampNanos=${result.timestampNanos} services=$services serviceData=[$serviceData] manufacturer=[$manufacturer] raw=$raw",

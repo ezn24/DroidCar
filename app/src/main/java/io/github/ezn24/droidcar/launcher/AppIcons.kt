@@ -21,8 +21,40 @@ object AppIcons {
         drawable: Drawable,
         size: Int,
         radiusFraction: Float = 0.22f,
+        cache: Boolean = true,
     ): Bitmap {
         if (size <= 0) return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        // A freshly loaded drawable (app scan) would only fill the cache with entries nobody asks for again
+        if (!cache) return render(drawable, size, radiusFraction)
+        val key = RoundedKey(drawable, size, radiusFraction)
+        roundedCache.get(key)?.let { return it }
+        return render(drawable, size, radiusFraction).also { roundedCache.put(key, it) }
+    }
+
+    /** Drawable (by identity, as the shared icon cache hands them out) + size + corner fraction. */
+    private data class RoundedKey(
+        val drawable: Drawable,
+        val size: Int,
+        val radiusFraction: Float,
+    )
+
+    /**
+     * Rendered tiles, ~12 MB: the desktop grid, dock and every settings list re-rasterised icons on the main thread on
+     * each bind and each scroll rebind. Callers only display the bitmaps (never recycle or draw into them).
+     */
+    private val roundedCache =
+        object : android.util.LruCache<RoundedKey, Bitmap>(12 * 1024 * 1024) {
+            override fun sizeOf(
+                key: RoundedKey,
+                value: Bitmap,
+            ): Int = value.byteCount
+        }
+
+    private fun render(
+        drawable: Drawable,
+        size: Int,
+        radiusFraction: Float,
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val radius = size * radiusFraction

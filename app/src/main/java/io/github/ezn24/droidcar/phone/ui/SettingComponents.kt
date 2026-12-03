@@ -80,18 +80,6 @@ fun SurfaceCard(
     )
 }
 
-/** Section card standing on its own (20dp corners), the container of a block of content. */
-@Composable
-fun SectionCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    SurfaceCard(modifier = modifier, shape = RoundedCornerShape(Defaults.CornerLargeIncreased), onClick = onClick) {
-        Column(content = content)
-    }
-}
-
 /**
  * Rows of a connected group: each gets its place's shape (outer corners on the group's edges, 4dp where two meet)
  * and the groups's gap, so they read as one piece of separate rows.
@@ -424,6 +412,3 @@ fun InfoRow(
         )
     }
 }
-
-@Composable
-fun VerticalGap(height: Dp) = Spacer(Modifier.height(height))

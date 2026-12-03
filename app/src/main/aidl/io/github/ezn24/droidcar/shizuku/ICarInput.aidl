@@ -104,4 +104,15 @@ interface ICarInput {
     // a parked display is still on it).
     void setCompanionDevice(String btMac);
     boolean closeVirtualDevice();
+
+    // Wake keys under the dim cover (appended): blocks until a volume key goes down on the phone, then returns its
+    // KeyEvent code; 0 after timeoutMs, -1 when the reader cannot run. Read from `getevent` (shell is in the input group), because with the cover up
+    // the focused window may be on a car display and key events never reach DroidCar. stopWakeKeyWatch ends the reader.
+    int awaitWakeKey(int timeoutMs);
+    void stopWakeKeyWatch();
+
+    // Pocket guard under the dim cover (appended): locks the system gestures and bars (notification shade, quick
+    // settings, home, recents, back) through IStatusBarService.disable as shell. Held until unlocked or [client] dies
+    // (DroidCar crashed: the cover is gone, so the gestures must come back too). Returns false when the ROM refuses.
+    boolean setSystemGesturesLocked(boolean locked, IBinder client);
 }

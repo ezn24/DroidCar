@@ -25,7 +25,6 @@ class CarPlayServiceBrowser(
 ) {
     companion object {
         const val AIRPLAY_TYPE = "_airplay._tcp"
-        const val CARPLAY_CTRL_TYPE = "_carplay-ctrl._tcp"
         private const val TAG = "NSD"
 
         /** Adapter mode: how long a resolve may stay silent before we synthesize the endpoint. */

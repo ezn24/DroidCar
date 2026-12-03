@@ -56,6 +56,8 @@ class Iap2BluetoothClient(
 
         private const val SESSION_TIMEOUT_MILLIS = 90_000L
         private const val RETRY_DELAY_MILLIS = 3_000L
+        private const val BACKOFF_AFTER_MILLIS = 3 * 60_000L
+        private const val LONG_BACKOFF_AFTER_MILLIS = 10 * 60_000L
         private const val FAILURE_LOG_THROTTLE_MILLIS = 15_000L
 
         /** Throttle for the "Bluetooth connected -> disconnected" log (the head unit may auto-reconnect repeatedly, avoids log spam). */
@@ -204,6 +206,7 @@ class Iap2BluetoothClient(
                 null
             } ?: return
         var lastFailureLogAt = 0L
+        var failingSince = 0L
         while (running && generation.get() == myGeneration) {
             // Quiet mode (enabled after the 2026-10-10 user test): fully silent during a session, no connection attempts/logs at all:
             //  - inboundActive: a receiver is connecting to us (two RFCOMM links step on each other; Audi measured a messy double session)
@@ -270,14 +273,17 @@ class Iap2BluetoothClient(
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastFailureLogAt > FAILURE_LOG_THROTTLE_MILLIS) {
                         lastFailureLogAt = now
-                        log("BT-C: connecting to $name failed (head unit not ready or not in wireless pairing window), retry in 3s...")
+                        log("BT-C: connecting to $name failed (head unit not ready or not in wireless pairing window), retrying...")
                     }
                 }
             }
             if (connected == null) {
-                sleepQuietly(RETRY_DELAY_MILLIS)
+                val now = android.os.SystemClock.uptimeMillis()
+                if (failingSince == 0L) failingSince = now
+                sleepQuietly(retryDelay(now - failingSince))
                 continue
             }
+            failingSince = 0L
             if (generation.get() != myGeneration) {
                 // stop() raced with a successful connect(): this thread is stale, do not build a session
                 currentSocket.getAndSet(null)?.let { runCatching { it.close() } }
@@ -402,12 +408,33 @@ class Iap2BluetoothClient(
         log("BT-C: stopped")
     }
 
+    private val wakeLock = Object()
+
+    /** Sleep that [nudge] can cut short (the car's Bluetooth just came up: try at once instead of after the backoff). */
     private fun sleepQuietly(millis: Long) {
         try {
-            Thread.sleep(millis)
+            synchronized(wakeLock) { wakeLock.wait(millis) }
         } catch (_: InterruptedException) {
         }
     }
+
+    /** A paired device's ACL just connected: end the current retry wait. */
+    fun nudge() {
+        synchronized(wakeLock) { wakeLock.notifyAll() }
+    }
+
+    /**
+     * Retry delay after consecutive failures: 3 s for the first [BACKOFF_AFTER_MILLIS] (a car that is just starting is
+     * not delayed), then 15 s, and 30 s after [LONG_BACKOFF_AFTER_MILLIS]. With the car out of range the loop used to
+     * page over RFCOMM (plus three profile queries) every 3 s for as long as the connection was armed. The car's ACL
+     * coming up still triggers an immediate attempt ([nudge] from CarBluetoothReceiver).
+     */
+    private fun retryDelay(failingFor: Long): Long =
+        when {
+            failingFor < BACKOFF_AFTER_MILLIS -> RETRY_DELAY_MILLIS
+            failingFor < LONG_BACKOFF_AFTER_MILLIS -> 15_000L
+            else -> 30_000L
+        }
 }
 
 /**

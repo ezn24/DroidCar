@@ -37,7 +37,7 @@ class ControlCipher(
             readCounter++
             offset = frameEnd
         }
-        val joined = if (output.isEmpty()) ByteArray(0) else output.reduce { acc, bytes -> acc + bytes }
+        val joined = join(output)
         return Decrypted(joined, buffer.copyOfRange(offset, buffer.size))
     }
 
@@ -59,7 +59,19 @@ class ControlCipher(
             writeCounter++
             offset += MAX_PAYLOAD
         } while (offset < plaintext.size)
-        return output.reduce { acc, bytes -> acc + bytes }
+        return join(output)
+    }
+
+    /** One pre-sized copy: `reduce { acc + bytes }` re-copied the growing array per frame (an /info reply is 7+ frames). */
+    private fun join(parts: List<ByteArray>): ByteArray {
+        if (parts.size == 1) return parts[0]
+        val out = ByteArray(parts.sumOf { it.size })
+        var at = 0
+        for (part in parts) {
+            System.arraycopy(part, 0, out, at, part.size)
+            at += part.size
+        }
+        return out
     }
 
     private fun readU16Le(

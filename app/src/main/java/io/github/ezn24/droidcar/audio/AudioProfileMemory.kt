@@ -110,33 +110,12 @@ object AudioProfileMemory {
         }
     }
 
-    /** Manual reset (after switching head units, or to re-probe after a firmware upgrade). */
+    /** Forgets one head unit's memory (an old "every tier tears down" verdict is retried, see SessionController). */
     fun reset(
         context: Context?,
         identityText: String,
     ) {
         update(context, identityText) { Entry() }
-    }
-
-    /** Whether any memory exists (decides whether the UI shows the "clear audio compatibility memory" entry). */
-    fun hasAny(context: Context?): Boolean {
-        val all = prefs(context)?.all ?: return synchronized(memory) { memory.isNotEmpty() }
-        return all.any { (key, value) ->
-            when {
-                key.startsWith(KEY_DISABLED) -> value == true
-                key.startsWith(KEY_OK) -> (value as? String)?.isNotBlank() == true
-                key.startsWith(KEY_REJECTED) -> (value as? String)?.isNotBlank() == true
-                else -> false
-            }
-        }
-    }
-
-    /** Clears audio memory for all head units (firmware upgrade or new car, re-probe). */
-    fun clearAll(context: Context?) {
-        synchronized(memory) {
-            memory.clear()
-            prefs(context)?.edit()?.clear()?.apply()
-        }
     }
 
     /** For printing: compress to a one-line log. */

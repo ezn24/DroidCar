@@ -95,7 +95,8 @@ class DockActivity : AppCompatActivity() {
         object : Runnable {
             override fun run() {
                 refresh()
-                pollHandler.postDelayed(this, 3_000)
+                // Safety net only: the running-apps listener already refreshes on every change (this was every 3 s)
+                pollHandler.postDelayed(this, 30_000)
             }
         }
 
@@ -158,13 +159,15 @@ class DockActivity : AppCompatActivity() {
             // Icon follows the mode: dashboard active = house (tap returns to desktop); otherwise = grid (tap enters the dashboard).
             // In an app and on the desktop it is the grid in both cases - the action is "enter the dashboard" either way, so the semantics
             // stay consistent.
-            VirtualLauncher.addDashboardListener { dashboard ->
+            val home = this
+            dashboardListener = { dashboard ->
                 runOnUiThread {
-                    setImageResource(
+                    home.setImageResource(
                         if (dashboard) R.drawable.ic_dock_home else R.drawable.ic_dock_dashboard,
                     )
                 }
             }
+            dashboardListener?.let(VirtualLauncher::addDashboardListener)
             setImageResource(
                 if (VirtualLauncher.dashboardMode) R.drawable.ic_dock_home else R.drawable.ic_dock_dashboard,
             )
@@ -194,6 +197,9 @@ class DockActivity : AppCompatActivity() {
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     }
 
+    /** Removed in onDestroy: the launcher's listener list lives as long as the process, so each session leaked its dock. */
+    private var dashboardListener: ((Boolean) -> Unit)? = null
+
     companion object {
         /** The dock on the car (knob focus reads its items). */
         @Volatile
@@ -203,6 +209,8 @@ class DockActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (current === this) current = null
         VirtualLauncher.removeRunningAppsListener(refreshListener)
+        dashboardListener?.let(VirtualLauncher::removeDashboardListener)
+        dashboardListener = null
         pollHandler.removeCallbacksAndMessages(null)
         clockHandler.removeCallbacks(clockTicker)
         WallpaperStore

@@ -693,7 +693,8 @@ class AudioSender(
                 // One-time self-check: decode our own encoder output to prove the bitstream is valid and non-silent.
                 // This is the key evidence for "car is silent": if the self-decoded peak is 0 the encoder is at fault;
                 // if self-decode has sound while the car is silent, the fault is on the car side (session/volume/routing).
-                if (!selfChecked) {
+                // AAC only: on the PCM path it fed raw PCM into an AAC decoder and logged a misleading result
+                if (codec == AudioCodec.AAC_LC && !selfChecked) {
                     selfChecked = true
                     verifyEncodedFrame(payloads.first())
                 }

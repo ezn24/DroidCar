@@ -21,34 +21,58 @@ class CarLifeDiscovery(
     private val active: () -> Boolean,
 ) {
     @Volatile private var running = false
-    private var responder: DatagramSocket? = null
+
+    /**
+     * Each start() owns one generation; its loops exit as soon as it is no longer current. A start() right after stop()
+     * used to flip `running` back before the old beacon thread saw it, leaving two beacon loops running.
+     */
+    @Volatile private var generation = 0
+
+    @Volatile private var responder: DatagramSocket? = null
 
     /** Extra unicast target (the car's address on Wi-Fi Direct). */
     @Volatile var carAddress: InetAddress? = null
 
+    @Synchronized
     fun start() {
         if (running) return
         running = true
-        Thread({ beaconLoop() }, "carlife-beacon").apply {
+        val gen = ++generation
+        // Bound here, before the thread starts: when stop() ran before the thread assigned it, the receive blocked
+        // forever and udp 8999 stayed bound, so the next start could not listen
+        val socket =
+            runCatching {
+                DatagramSocket(null).apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(SEARCH_PORT))
+                }
+            }.onFailure { log("CARLIFE: cannot listen for car discovery on udp $SEARCH_PORT: ${it.message}") }
+                .getOrNull()
+        responder = socket
+        Thread({ beaconLoop(gen) }, "carlife-beacon").apply {
             isDaemon = true
             start()
         }
-        Thread({ respondLoop() }, "carlife-discovery").apply {
-            isDaemon = true
-            start()
+        if (socket != null) {
+            Thread({ respondLoop(socket, gen) }, "carlife-discovery").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 
+    @Synchronized
     fun stop() {
         running = false
+        generation++
         runCatching { responder?.close() }
         responder = null
     }
 
-    private fun beaconLoop() {
+    private fun beaconLoop(gen: Int) {
         var sent = 0
         var tick = 0L
-        while (running) {
+        while (generation == gen) {
             // Always on now (no switch): hotspot and Wi-Fi Direct get the beacon every 1.5 s, an ordinary Wi-Fi
             // network (a head unit on the same LAN, e.g. carlife_pc_tool) every 6 s to keep radio wake-ups low
             val everywhere = tick++ % STATION_EVERY == 0L
@@ -66,24 +90,20 @@ class CarLifeDiscovery(
                     sent++
                 }
             }
-            Thread.sleep(BEACON_MS)
+            try {
+                Thread.sleep(BEACON_MS)
+            } catch (_: InterruptedException) {
+                return
+            }
         }
     }
 
-    private fun respondLoop() {
-        val s =
-            runCatching {
-                DatagramSocket(null).apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(SEARCH_PORT))
-                }
-            }.getOrElse {
-                log("CARLIFE: cannot listen for car discovery on udp $SEARCH_PORT: ${it.message}")
-                return
-            }
-        responder = s
+    private fun respondLoop(
+        s: DatagramSocket,
+        gen: Int,
+    ) {
         val buf = ByteArray(1024)
-        while (running) {
+        while (generation == gen) {
             val p = DatagramPacket(buf, buf.size)
             if (runCatching { s.receive(p) }.isFailure) break
             val text = String(p.data, p.offset, p.length, Charsets.UTF_8)

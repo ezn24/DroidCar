@@ -131,11 +131,6 @@ class CarPlayCtrlAdvertiser(
     var lastInvitePeer: String? = null
         private set
 
-    /** [SystemClock.uptimeMillis] of [lastInvitePeer]'s invite (0 = none yet). */
-    @Volatile
-    var lastInviteAtMillis: Long = 0L
-        private set
-
     /** Adapter mode only: called (on a background thread) after each connect invite is answered. */
     @Volatile
     var onInvite: ((peer: String?) -> Unit)? = null
@@ -371,7 +366,6 @@ class CarPlayCtrlAdvertiser(
             val adapter = AdapterMode.active
             if (adapter && requestLine.startsWith("GET /ctrl-int/1/connect")) {
                 lastInvitePeer = client.inetAddress?.hostAddress
-                lastInviteAtMillis = SystemClock.uptimeMillis()
             }
             val response = ctrlResponse(head, adapter)
             if (requestLine.startsWith("GET /ctrl-int/")) {

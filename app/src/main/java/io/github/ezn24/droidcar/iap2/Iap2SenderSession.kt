@@ -354,7 +354,7 @@ class Iap2SenderSession(
                 var wifiConfiguration =
                     expectOrNull(
                         Iap2MessageIds.ACCESSORY_WIFI_CONFIGURATION,
-                        wifiRescueDeadline(deadline, 1_500L),
+                        wifiRescueDeadline(deadline, WIFI_CONFIG_WAIT_NANOS / 1_000_000L),
                     )
                 if (wifiConfiguration == null) {
                     sendDeviceStateGreetings(force = true)
@@ -999,10 +999,37 @@ class Iap2SenderSession(
                 offset = end
             }
         }
-        log("iap2 tx=0x${messageId.toString(16).padStart(4, '0')}")
+        logTx(messageId, "")
     }
 
     private val sendLock = Any()
+
+    private var lastTxId = -1
+    private var lastTxRepeats = 0
+
+    /**
+     * Repeats of the same message ID are logged only at first and then every 50th time: now-playing (0x5001) and route
+     * guidance (0x5201) pushes for a whole drive wrote 1-2k identical lines an hour and pushed the 2 MB log to truncation.
+     */
+    private fun logTx(
+        messageId: Int,
+        suffix: String,
+    ) {
+        val repeats =
+            synchronized(sendLock) {
+                if (messageId == lastTxId) {
+                    ++lastTxRepeats
+                } else {
+                    0.also {
+                        lastTxId = messageId
+                        lastTxRepeats = 0
+                    }
+                }
+            }
+        if (repeats < 3 || repeats % 50 == 0) {
+            log("iap2 tx=0x${messageId.toString(16).padStart(4, '0')}$suffix" + if (repeats >= 3) " (x$repeats in a row)" else "")
+        }
+    }
 
     /** Fire-and-forget variant of [send]: the link does not retransmit/die because the peer does not ACK this message (see 0x4E0E). */
     private fun sendFireAndForget(
@@ -1021,7 +1048,7 @@ class Iap2SenderSession(
                 offset = end
             }
         }
-        log("iap2 tx=0x${messageId.toString(16).padStart(4, '0')} (fire-and-forget)")
+        logTx(messageId, " (fire-and-forget)")
     }
 
     private fun expect(

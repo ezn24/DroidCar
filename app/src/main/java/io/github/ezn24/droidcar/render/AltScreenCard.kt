@@ -31,11 +31,21 @@ object AltScreenCard {
         val background = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(235, 22, 24, 30) }
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, background)
 
+        // Lane row along the bottom when the source has one (iAP2 0x5204 lanes; the receiver's own HUD draws them too)
+        val laneH =
+            if (info.lanes.isEmpty()) {
+                0f
+            } else if (width > height * 1.3f) {
+                height * 0.3f
+            } else {
+                height * 0.17f
+            }
+        val contentH = height - laneH.toInt()
         val wide = width > height * 1.3f
-        val iconSize = if (wide) height * 0.62f else min(width * 0.55f, height * 0.42f)
-        val pad = min(width, height) * 0.08f
+        val iconSize = if (wide) contentH * 0.62f else min(width * 0.55f, contentH * 0.42f)
+        val pad = min(width, contentH) * 0.08f
         val iconLeft = if (wide) pad else (width - iconSize) / 2f
-        val iconTop = if (wide) (height - iconSize) / 2f else pad
+        val iconTop = if (wide) (contentH - iconSize) / 2f else pad
         drawManeuver(canvas, info, RectF(iconLeft, iconTop, iconLeft + iconSize, iconTop + iconSize))
 
         val textLeft = if (wide) iconLeft + iconSize + pad else pad
@@ -48,18 +58,18 @@ object AltScreenCard {
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textSize = (if (wide) height * 0.3f else height * 0.16f)
+                textSize = (if (wide) contentH * 0.3f else contentH * 0.16f)
             }
         val roadPaint =
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(230, 220, 224, 232)
-                textSize = (if (wide) height * 0.16f else height * 0.085f)
+                textSize = (if (wide) contentH * 0.16f else contentH * 0.085f)
             }
         fit(distancePaint, distance.orEmpty(), textWidth)
         val roadText = ellipsize(roadPaint, road, textWidth)
         if (wide) {
             val block = distancePaint.textSize + (if (roadText.isNotEmpty()) roadPaint.textSize * 1.3f else 0f)
-            var baseline = (height - block) / 2f + distancePaint.textSize * 0.85f
+            var baseline = (contentH - block) / 2f + distancePaint.textSize * 0.85f
             distance?.let { canvas.drawText(it, textLeft, baseline, distancePaint) }
             baseline += roadPaint.textSize * 1.4f
             if (roadText.isNotEmpty()) canvas.drawText(roadText, textLeft, baseline, roadPaint)
@@ -71,7 +81,92 @@ object AltScreenCard {
             baseline += roadPaint.textSize * 1.5f
             if (roadText.isNotEmpty()) canvas.drawText(roadText, width / 2f, baseline, roadPaint)
         }
+        if (laneH > 0f) drawLanes(canvas, info.lanes, RectF(0f, contentH.toFloat(), width.toFloat(), height.toFloat()))
         return bitmap
+    }
+
+    /** The lane row: one cell per lane, every arrow of the lane drawn, the way to go white and the rest dimmed. */
+    private fun drawLanes(
+        canvas: Canvas,
+        lanes: List<RouteGuidanceUpdate.Lane>,
+        area: RectF,
+    ) {
+        val pad = area.height() * 0.12f
+        val cell = min(area.height() - pad, (area.width() - 2 * pad) / lanes.size)
+        val left = area.centerX() - cell * lanes.size / 2f
+        val top = area.top + (area.height() - pad - cell) / 2f
+        val divider =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(90, 220, 224, 232)
+                strokeWidth = cell * 0.025f
+            }
+        lanes.forEachIndexed { i, lane ->
+            val box = RectF(left + i * cell, top, left + (i + 1) * cell, top + cell)
+            if (i > 0) canvas.drawLine(box.left, box.top + cell * 0.15f, box.left, box.bottom - cell * 0.15f, divider)
+            val inset = cell * 0.18f
+            val arrowBox = RectF(box.left + inset, box.top + inset, box.right - inset, box.bottom - inset)
+            // Dimmed arrows first, so the way to go is drawn on top where they share the stem
+            lane.directions.filter { it != lane.preferredDirection }.forEach {
+                laneArrow(
+                    canvas,
+                    arrowBox,
+                    it,
+                    Color.argb(110, 220, 224, 232),
+                )
+            }
+            lane.preferredDirection?.let { laneArrow(canvas, arrowBox, it, Color.WHITE) }
+        }
+    }
+
+    /** One lane arrow at [angle] (0 straight, -90 left, 90 right, +-180 U-turn): a stem from the bottom bending at the middle. */
+    private fun laneArrow(
+        canvas: Canvas,
+        box: RectF,
+        angle: Int,
+        color: Int,
+    ) {
+        val stroke = box.width() * 0.14f
+        val paint =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        val cx = box.centerX()
+        val bottom = box.bottom
+        val pivotY = box.centerY() + box.height() * 0.08f
+        if (angle == 180 || angle == -180) {
+            // U-turn: up, over and back down on the side it turns to
+            val r = box.width() * 0.2f
+            val side = if (angle < 0) -1f else 1f
+            val other = cx + side * 2 * r
+            val top = box.top + box.height() * 0.15f
+            val path =
+                Path().apply {
+                    moveTo(cx, bottom)
+                    lineTo(cx, top + r)
+                    arcTo(RectF(min(cx, other), top, maxOf(cx, other), top + 2 * r), 180f, side * 180f)
+                    lineTo(other, box.centerY() + r * 0.5f)
+                }
+            canvas.drawPath(path, paint)
+            arrowHead(canvas, fill, other, box.centerY() + r, 180.0, box.width())
+            return
+        }
+        val radians = Math.toRadians(angle.toDouble())
+        val length = box.height() * 0.42f
+        val tipX = (cx + sin(radians) * length).toFloat()
+        val tipY = (pivotY - cos(radians) * length).toFloat()
+        val path =
+            Path().apply {
+                moveTo(cx, bottom)
+                lineTo(cx, pivotY)
+                lineTo(tipX, tipY)
+            }
+        canvas.drawPath(path, paint)
+        arrowHead(canvas, fill, tipX, tipY, angle.toDouble(), box.width())
     }
 
     private fun unitName(unit: Int): String =

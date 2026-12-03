@@ -55,14 +55,6 @@ object DashMetrics {
 val DASH_GAP_PX: Float get() = 24f * DashMetrics.scale
 
 /**
- * Split handle **touch** width (stream pixels): the handle View width and the TouchRouter sticky-routing zone use this value,
- * wider than [DASH_GAP_PX]: it overflows (TOUCH-GAP)/2 on each side onto the cards to enlarge the touch target
- * (the music-card-side handle sits on top of it; the map-side overflow is covered by the tile, invisible but touchable:
- * visuals and touch are layered; the fix for the 2026-10-22 user feedback "the gap is too wide").
- */
-val DASH_HANDLE_TOUCH_PX: Float get() = 60f * DashMetrics.scale
-
-/**
  * How long the 33ms heartbeat is kept after the picture goes still: lets the encoder rate control sharpen the just-
  * changed picture before dropping the rate.
  */
@@ -157,19 +149,6 @@ class DualDisplayComposer(
     /** Diagnostics sink: a 30 s line with each input's frame rate and the composed rate. */
     @Volatile
     var statsLog: ((String) -> Unit)? = null
-
-    /**
-     * Override for the map tile's handle-side edge (stream pixels, origin top-left; landscape = tile right edge x, portrait = tile
-     * bottom edge y). When >0 it replaces the SPLIT formula value; VirtualLauncher writes it every frame while the split handle is dragged,
-     * **changing only the draw rectangle (the texture is stretched whole), not the buffer or the virtual display**; only the commit on
-     * release actually resizes. <=0 = use the default centerline formula. Semantics like [tileSlideFraction]: a continuous visual state.
-     */
-    @Volatile
-    private var tileEdgeOverride = -1f
-
-    fun setTileEdgeOverride(edgePx: Float) {
-        tileEdgeOverride = edgePx
-    }
 
     /**
      * Target frame rate (30/60, upper bound of the composition cadence; switched live from the "Display" settings).
@@ -627,16 +606,6 @@ class DualDisplayComposer(
 
     @Volatile
     private var tileLayout = TileLayout.HIDDEN
-
-    @Volatile
-    private var lastPortraitTileDiag = 0L
-
-    private fun launcherDashHint(): Boolean =
-        try {
-            VirtualLauncher.dashboardMode
-        } catch (_: Throwable) {
-            false
-        }
 
     /** Switches the map tile layout. */
     fun setTileLayout(layout: TileLayout) {
@@ -1138,13 +1107,27 @@ class DualDisplayComposer(
                     input.surfaceTexture.getTransformMatrix(matrix)
                     GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, matrix, 0)
                     GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, input.texture)
-                    // Fit the whole map into the area, centred
-                    val srcAspect = mapBufferWidth.toFloat() / mapBufferHeight.coerceAtLeast(1)
+                    // Fit the map (or the part a car-UI map leaves free of its cards) into the area, centred
+                    val crop = AltScreenOutput.mapCrop ?: floatArrayOf(0f, 0f, 1f, 1f)
+                    val srcAspect =
+                        (crop[2] - crop[0]) * mapBufferWidth / ((crop[3] - crop[1]) * mapBufferHeight).coerceAtLeast(1f)
                     val areaAspect = area[2].toFloat() / area[3].coerceAtLeast(1)
                     val qw = if (srcAspect < areaAspect) area[3] * srcAspect else area[2].toFloat()
                     val qh = if (srcAspect < areaAspect) area[3].toFloat() else area[2] / srcAspect
                     val positions = altQuad(area[0] + (area[2] - qw) / 2f, area[1] + (area[3] - qh) / 2f, qw, qh, w, h)
-                    val coords = vertexBuffer(texBuf, 0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f)
+                    // Texture v runs bottom-up, the crop top-down
+                    val coords =
+                        vertexBuffer(
+                            texBuf,
+                            crop[0],
+                            1f - crop[3],
+                            crop[2],
+                            1f - crop[3],
+                            crop[0],
+                            1f - crop[1],
+                            crop[2],
+                            1f - crop[1],
+                        )
                     GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 0, positions)
                     GLES20.glEnableVertexAttribArray(aPos)
                     GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 0, coords)
@@ -1482,21 +1465,7 @@ class DualDisplayComposer(
                     val expanded =
                         layoutMotion?.valueAt(nowMs)
                             ?: if (tileLayout == TileLayout.FULLSCREEN) 1f else 0f
-                    val margin = CARD_MARGIN_PX.toFloat()
                     val slide = slideFraction * (outWidth - if (hiFullWidth) 0f else appLeft) * (1f - expanded)
-                    val mainLen =
-                        if (splitVertical) {
-                            outHeight - if (dockAtBottom) dockH else 0
-                        } else {
-                            outWidth - if (dockAtBottom) 0 else dockW
-                        }
-                    val tileEdge =
-                        if (tileEdgeOverride > 0f) {
-                            tileEdgeOverride
-                        } else {
-                            (if (splitVertical) 0f else appLeft) +
-                                VirtualLauncher.dashSplitGeom(mainLen, VirtualLauncher.currentDashSplitFraction()).tileEdge
-                        }
                     val mapPane = VirtualLauncher.mapPaneBounds()
                     val splitLeft = mapPane.left - slide
                     val splitRight = mapPane.right - slide
@@ -1657,7 +1626,8 @@ class DualDisplayComposer(
         // the 1-second floor heartbeat
         // keeps that safeguard, so a missed picture change appears at most 1 second late.
         try {
-            var lastComposeAt = System.currentTimeMillis()
+            // Monotonic clock: a backwards wall-clock step (NTP / carrier time) made waitMs huge and froze the picture
+            var lastComposeAt = android.os.SystemClock.uptimeMillis()
             var lastChangeAt = lastComposeAt
             var statsAt = lastComposeAt
             var statsComposed = 0L
@@ -1672,7 +1642,7 @@ class DualDisplayComposer(
                     media.frameCount.toLong(),
                 )
             while (running.get()) {
-                val statsNow = System.currentTimeMillis()
+                val statsNow = android.os.SystemClock.uptimeMillis()
                 if (statsNow - statsAt >= 30_000L) {
                     val counts = inputCounts()
                     val seconds = (statsNow - statsAt) / 1000f
@@ -1692,7 +1662,7 @@ class DualDisplayComposer(
                 // New frames of inactive displays are not counted (the picture does not contain them): frames are still
                 // consumed in composeFrame (textures stay current, avoiding a backlogged SurfaceTexture queue that stalls background apps),
                 // but no GPU/bandwidth is burned on content nobody sees.
-                val hasNew =
+                val mainNew =
                     isLayoutTransitioning() ||
                         pageDotsFading(android.os.SystemClock.uptimeMillis()) ||
                         (assistLayerVisible && assistLayerInput?.hasNewFrame == true) ||
@@ -1700,12 +1670,17 @@ class DualDisplayComposer(
                         dock.hasNewFrame ||
                         (if (activeAppHi) appHi else app)?.hasNewFrame == true ||
                         (tileLayout != TileLayout.HIDDEN && mapInput?.hasNewFrame == true) ||
-                        // The alt (cluster) screen shows the map even while the dashboard hides it
-                        (AltScreenOutput.target != null && mapInput?.hasNewFrame == true) ||
                         (showMediaPane && tileLayout == TileLayout.SPLIT && mediaInput?.hasNewFrame == true)
-                val now = System.currentTimeMillis()
+                // The alt (cluster) screen shows the map even while the dashboard hides it
+                val altTarget = AltScreenOutput.target
+                val altNew = altTarget != null && mapInput?.hasNewFrame == true
+                val hasNew = mainNew || altNew
+                val now = android.os.SystemClock.uptimeMillis()
                 if (hasNew) lastChangeAt = now
-                val intervalMs = composeIntervalMs(hasNew, now - lastChangeAt, targetFps)
+                // Only the cluster needs the new map frame: compose at the cluster's rate, not the main stream's 60 fps
+                // (the main picture is unchanged then; it used to be re-encoded at full rate just to feed a 30 fps alt stream)
+                val paceFps = if (!mainNew && altNew) altTarget!!.fps.coerceIn(1, targetFps) else targetFps
+                val intervalMs = composeIntervalMs(hasNew, now - lastChangeAt, paceFps)
                 val waitMs = intervalMs - (now - lastComposeAt)
                 if (waitMs <= 0) {
                     statsComposed++

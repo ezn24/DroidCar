@@ -202,6 +202,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // Glass blur behind the floating navigation pill (Apache-2.0), as Morphe does
     implementation("dev.chrisbanes.haze:haze:1.6.0")
+    // Car App Library host for navigation apps' Android Auto car UI (ported from AARE, GPL-3.0, see NOTICE)
+    implementation("androidx.car.app:app:1.8.0-rc01")
+    implementation("androidx.car.app:app-projected:1.8.0-rc01")
 
     testImplementation("junit:junit:4.13.2")
     // In local unit tests Android's org.json is a stub (every method throws "not mocked"):

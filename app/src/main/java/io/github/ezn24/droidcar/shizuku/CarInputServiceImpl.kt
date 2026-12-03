@@ -587,16 +587,36 @@ class CarInputServiceImpl(
         return activeRecorders.keys.joinToString(",")
     }
 
+    /**
+     * Built once: ringingApps is polled every 400 ms for the whole session and used to create a shell context, look up
+     * the audio manager and two reflected methods on every call.
+     */
+    private val ringerProbe by lazy {
+        val context = shellContext()
+        val cls = android.media.AudioPlaybackConfiguration::class.java
+        // getClientUid / getPlayerState are @SystemApi: reflection; PLAYER_STATE_STARTED = 2
+        RingerProbe(
+            context.getSystemService(android.media.AudioManager::class.java),
+            context.packageManager,
+            cls.getMethod("getClientUid"),
+            cls.getMethod("getPlayerState"),
+        )
+    }
+
+    private class RingerProbe(
+        val audio: android.media.AudioManager,
+        val pm: android.content.pm.PackageManager,
+        val uidOf: java.lang.reflect.Method,
+        val stateOf: java.lang.reflect.Method,
+    )
+
     override fun ringingApps(): String =
         try {
-            val context = shellContext()
-            val audio = context.getSystemService(android.media.AudioManager::class.java)
-            val pm = context.packageManager
-            val cls = android.media.AudioPlaybackConfiguration::class.java
-            // getClientUid / getPlayerState are @SystemApi: reflection; PLAYER_STATE_STARTED = 2
-            val uidOf = cls.getMethod("getClientUid")
-            val stateOf = cls.getMethod("getPlayerState")
-            audio.activePlaybackConfigurations
+            val probe = ringerProbe
+            val pm = probe.pm
+            val uidOf = probe.uidOf
+            val stateOf = probe.stateOf
+            probe.audio.activePlaybackConfigurations
                 .asSequence()
                 .filter { it.audioAttributes.usage == android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE }
                 .filter { (stateOf.invoke(it) as Int) == 2 }
@@ -1167,6 +1187,117 @@ class CarInputServiceImpl(
         }
     }
 
+    // ---- Pocket guard: system gestures locked while the dim cover is up ----
+
+    /** Our disable token: StatusBarManagerService clears its flags when this process dies (no stuck lock after an update). */
+    private val gestureLockToken = android.os.Binder()
+    private var gestureLockClient: android.os.IBinder? = null
+    private val gestureLockDeath = android.os.IBinder.DeathRecipient { setSystemGesturesLocked(false, null) }
+
+    override fun setSystemGesturesLocked(
+        locked: Boolean,
+        client: android.os.IBinder?,
+    ): Boolean {
+        synchronized(gestureLockToken) {
+            gestureLockClient?.let { runCatching { it.unlinkToDeath(gestureLockDeath, 0) } }
+            gestureLockClient = null
+            if (locked && client != null) {
+                // DroidCar died with the cover up: the cover went with it, the lock must too
+                if (runCatching { client.linkToDeath(gestureLockDeath, 0) }.isSuccess) gestureLockClient = client
+            }
+        }
+        val identity = android.os.Binder.clearCallingIdentity()
+        return try {
+            val binder =
+                Class
+                    .forName("android.os.ServiceManager")
+                    .getMethod("getService", String::class.java)
+                    .invoke(null, "statusbar") as android.os.IBinder
+            val statusBar =
+                Class
+                    .forName("com.android.internal.statusbar.IStatusBarService\$Stub")
+                    .getMethod("asInterface", android.os.IBinder::class.java)
+                    .invoke(null, binder)
+            val what = if (locked) STATUS_BAR_DISABLE_FLAGS else 0
+            val what2 = if (locked) STATUS_BAR_DISABLE2_FLAGS else 0
+            val types = arrayOf(Int::class.javaPrimitiveType, android.os.IBinder::class.java, String::class.java)
+            statusBar.javaClass.getMethod("disable", *types).invoke(statusBar, what, gestureLockToken, "com.android.shell")
+            runCatching {
+                statusBar.javaClass.getMethod("disable2", *types).invoke(statusBar, what2, gestureLockToken, "com.android.shell")
+            }.onFailure { fileLog("GESTURELOCK: disable2 failed: $it") }
+            fileLog("GESTURELOCK: ${if (locked) "locked" else "unlocked"}")
+            true
+        } catch (t: Throwable) {
+            fileLog("GESTURELOCK: ${if (locked) "lock" else "unlock"} failed: ${t.cause ?: t}")
+            false
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    // ---- Wake keys under the dim cover (approach from Extinguish, GPL-3.0: read hardware keys with getevent) ----
+
+    private val wakeKeyLock = Any()
+    private var wakeKeyProcess: Process? = null
+    private val wakeKeys = java.util.concurrent.LinkedBlockingQueue<Int>()
+
+    override fun awaitWakeKey(timeoutMs: Int): Int {
+        // -1: no reader (getevent missing / refused), so the caller stops asking instead of spinning
+        if (!ensureWakeKeyReader()) return -1
+        return wakeKeys.poll(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS) ?: 0
+    }
+
+    override fun stopWakeKeyWatch() {
+        val process =
+            synchronized(wakeKeyLock) {
+                wakeKeyProcess.also { wakeKeyProcess = null }
+            } ?: return
+        runCatching { process.destroy() }
+        wakeKeys.clear()
+        fileLog("WAKEKEY: reader stopped")
+    }
+
+    /** One `getevent -ql` per watch; the reader thread blocks on its output (no polling) and ends with the process. */
+    private fun ensureWakeKeyReader(): Boolean {
+        synchronized(wakeKeyLock) {
+            if (wakeKeyProcess?.isAlive == true) return true
+            val process =
+                runCatching { ProcessBuilder("getevent", "-ql").redirectErrorStream(true).start() }
+                    .onFailure { fileLog("WAKEKEY: getevent failed to start: $it") }
+                    .getOrNull() ?: return false
+            wakeKeyProcess = process
+            wakeKeys.clear()
+            if (!wakeKeyHookAdded) {
+                wakeKeyHookAdded = true
+                // The service exits with exitProcess on updates: do not leave getevent running as an orphan
+                Runtime.getRuntime().addShutdownHook(Thread { runCatching { wakeKeyProcess?.destroy() } })
+            }
+            Thread({
+                runCatching {
+                    process.inputStream.bufferedReader().forEachLine { line ->
+                        wakeKeyCodeOf(line)?.let { wakeKeys.offer(it) }
+                    }
+                }
+            }, "wake-key-reader").apply { isDaemon = true }.start()
+            fileLog("WAKEKEY: reader started")
+            return true
+        }
+    }
+
+    @Volatile
+    private var wakeKeyHookAdded = false
+
+    /** "/dev/input/event3: EV_KEY       KEY_VOLUMEDOWN       DOWN" -> KEYCODE_VOLUME_DOWN; anything else -> null. */
+    private fun wakeKeyCodeOf(line: String): Int? {
+        val parts = line.trim().split(Regex("\\s+"))
+        if (parts.size < 4 || parts[1] != "EV_KEY" || parts[3] != "DOWN") return null
+        return when (parts[2]) {
+            "KEY_VOLUMEUP" -> android.view.KeyEvent.KEYCODE_VOLUME_UP
+            "KEY_VOLUMEDOWN" -> android.view.KeyEvent.KEYCODE_VOLUME_DOWN
+            else -> null
+        }
+    }
+
     // ---- Lock-screen streaming: displays on a VirtualDeviceManager device (see VirtualDeviceSession) ----
 
     @Volatile
@@ -1444,15 +1575,20 @@ class CarInputServiceImpl(
     /** Assistant package name -> uid cache (-1 = not installed). */
     private val assistantUids = HashMap<String, Int>()
 
+    /** Created once: isAssistantListening is polled every 400 ms and built a new package context per call. */
+    private val assistantAppOps by lazy {
+        val shellContext =
+            try {
+                context.createPackageContext("com.android.shell", 0)
+            } catch (_: Throwable) {
+                context
+            }
+        shellContext.getSystemService(android.app.AppOpsManager::class.java)
+    }
+
     override fun isAssistantListening(): Boolean =
         try {
-            val shellContext =
-                try {
-                    context.createPackageContext("com.android.shell", 0)
-                } catch (_: Throwable) {
-                    context
-                }
-            val appOps = shellContext.getSystemService(android.app.AppOpsManager::class.java)
+            val appOps = assistantAppOps
             ASSISTANT_PACKAGES.any { pkg ->
                 val uid =
                     synchronized(assistantUids) {
@@ -1683,6 +1819,12 @@ class CarInputServiceImpl(
     override fun pid(): Int = android.os.Process.myPid()
 
     companion object {
+        // StatusBarManager DISABLE_EXPAND | DISABLE_HOME | DISABLE_BACK | DISABLE_RECENT | DISABLE_SEARCH: the shade,
+        // the home / recents swipe and the back gesture (gesture navigation reads the same flags), as lock task uses them
+        private const val STATUS_BAR_DISABLE_FLAGS = 0x00010000 or 0x00200000 or 0x00400000 or 0x01000000 or 0x02000000
+
+        // DISABLE2_QUICK_SETTINGS | DISABLE2_NOTIFICATION_SHADE
+        private const val STATUS_BAR_DISABLE2_FLAGS = 0x1 or 0x4
         private const val TAG = "CarInputSvc"
 
         /** InputManager.INJECT_INPUT_EVENT_MODE_ASYNC (@hide, always 0 in AOSP). */

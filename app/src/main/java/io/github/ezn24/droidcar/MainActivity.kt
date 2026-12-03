@@ -41,7 +41,6 @@ import io.github.ezn24.droidcar.shizuku.CarInputClient
 import io.github.ezn24.droidcar.shizuku.Shell
 import io.github.ezn24.droidcar.shizuku.ShizukuGate
 import io.github.ezn24.droidcar.ui.DarkMessageDialog
-import io.github.ezn24.droidcar.ui.PanelWindow
 import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.ui.UiStrings
 import io.github.ezn24.droidcar.ui.WallpaperStore
@@ -71,6 +70,12 @@ class MainActivity : AppCompatActivity() {
         const val TAB_CONNECT = 0
         const val TAB_CAR = 1
         const val TAB_DIAG = 2
+
+        /** Hero ticks (seconds) between readiness re-reads while nothing changes. */
+        private const val READINESS_EVERY_TICKS = 5
+
+        /** Log panel refresh interval while it is visible. */
+        private const val LOG_FLUSH_MS = 250L
         const val HERO_FADE_MS = 320
 
         /** Key of the "From gallery" option in the wallpaper strip (not a real source). */
@@ -81,12 +86,6 @@ class MainActivity : AppCompatActivity() {
     private val ui =
         io.github.ezn24.droidcar.phone
             .PhoneUiModel()
-    private val deviceSubtitle =
-        io.github.ezn24.droidcar.phone
-            .UiText()
-    private val shizukuChip =
-        io.github.ezn24.droidcar.phone
-            .UiText()
     private val shizukuDesc = ui.shizukuDesc
     private val shizukuBadge = ui.shizukuBadge
     private val heroStateText = ui.heroStateText
@@ -111,12 +110,6 @@ class MainActivity : AppCompatActivity() {
     private val btDesc = ui.btDesc
     private val btBadge = ui.btBadge
     private val btnPickTarget = ui.pickTarget
-    private val audioDesc =
-        io.github.ezn24.droidcar.phone
-            .UiText()
-    private val btnAudio =
-        io.github.ezn24.droidcar.phone
-            .UiAction()
     private val switchAlwaysOn = ui.alwaysOn
     private val shellStateText = ui.shellState
     private val switchLog = ui.logEnabled
@@ -166,10 +159,38 @@ class MainActivity : AppCompatActivity() {
     /** The currently open "join hotspot" confirmation dialog: closed together with cancel-connect (which aborts the flow). */
     private var wifiJoinDialog: androidx.appcompat.app.AlertDialog? = null
 
-    private val logListener: (String) -> Unit = { line ->
-        runOnUiThread {
-            if (!isFinishing && !isDestroyed) appendConsole(line)
+    /**
+     * New log lines only mark the panel dirty; it is refreshed at most 4 times a second and only while the Diagnostics
+     * page shows the expanded log. Each line used to post to the main thread and append to a String of up to 44k
+     * characters (a full copy plus a recomposition) for the whole session, even under the dim cover.
+     */
+    @Volatile
+    private var logDirty = true
+
+    @Volatile
+    private var logFlushPending = false
+
+    private val logFlush =
+        Runnable {
+            logFlushPending = false
+            if (!isFinishing && !isDestroyed && logVisible()) {
+                logDirty = false
+                renderConsole(SessionController.logText())
+            }
         }
+
+    private fun logVisible(): Boolean = ui.animationsActive && ui.tab == TAB_DIAG && ui.logExpanded
+
+    /** Main thread only. */
+    private fun scheduleLogFlush() {
+        if (!logDirty || logFlushPending || isFinishing || isDestroyed || !logVisible()) return
+        logFlushPending = true
+        window.decorView.postDelayed(logFlush, LOG_FLUSH_MS)
+    }
+
+    private val logListener: (String) -> Unit = { _ ->
+        logDirty = true
+        if (!logFlushPending) runOnUiThread { scheduleLogFlush() }
     }
 
     private val ssidSink: (String) -> Unit = { ssid ->
@@ -850,7 +871,6 @@ class MainActivity : AppCompatActivity() {
         disclaimerDeadlineAt = savedInstanceState?.getLong(KEY_DISCLAIMER_DEADLINE, 0L) ?: 0L
 
         appVersionFooter.text = "DroidCar v${BuildConfig.VERSION_NAME}"
-        deviceSubtitle.text = deviceName()
         btnResidualCleanup.setOnClickListener {
             pendingResidualDisplays?.let { promptResidualDisplays(it) }
         }
@@ -869,7 +889,6 @@ class MainActivity : AppCompatActivity() {
                         if (granted) ScreenDimmer.syncScreenTimeout(applicationContext)
                         log("SHIZUKU: permission result granted=$granted")
                         updateReadyRow()
-                        updateShizukuChip()
                         if (granted) {
                             // Shizuku just became ready: grant notification access once more (typical after a package rename/reboot,
                             // when the onCreate attempt was skipped because it was not ready)
@@ -1045,6 +1064,25 @@ class MainActivity : AppCompatActivity() {
             log("MODE: keep-awake + dim cover ${if (checked) "on" else "off"}")
         }
 
+        ui.onLogShown = {
+            logDirty = true
+            scheduleLogFlush()
+        }
+
+        // ---- Protocol for the next connection (chips under the primary action) ----
+        val protocols = io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.entries
+        ui.connectProtocol =
+            io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+                .get(this)
+                .ordinal
+        ui.onConnectProtocol = { index ->
+            val chosen = protocols[index]
+            io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+                .set(this, chosen)
+            ui.connectProtocol = index
+            log("MODE: next connection uses ${chosen.name}")
+        }
+
         // ---- Hero card primary action ----
         ui.onCta = {
             when (heroState) {
@@ -1089,9 +1127,6 @@ class MainActivity : AppCompatActivity() {
 
         // Target head-unit choice: with several paired head units, pin a single target (requests go only to it / only it may connect in)
         btnPickTarget.setOnClickListener { showTargetPicker() }
-
-        // Head-unit audio grants (formerly "request screen-capture permission"): RECORD_AUDIO + MediaProjection are requested together
-        btnAudio.setOnClickListener { requestAudioCapture() }
 
         // ---- Head-unit display ----
         // Connection-page switches: head-unit audio (replaces the pre-connect dialog), and whether to wait for a reconnect after the head unit disconnects
@@ -1246,17 +1281,17 @@ class MainActivity : AppCompatActivity() {
         TouchRouter.logSink = { line -> log(line) }
         VirtualLauncher.logSink = { line -> log(line) }
         CarInputClient.logSink = { line -> log(line) }
-
-        log("DroidCar Phase 0 ready")
-        log(
-            "Real car: pair Bluetooth with the head unit + join the head-unit hotspot on the phone -> tap \"Start connection\" (connects to the head unit proactively)",
-        )
-        log(
-            "Test bench: pair the two phones over Bluetooth -> run xcertplay wireless mode on the spare phone -> tap \"Start connection\" and wait for it to connect back",
-        )
     }
 
     // ==================== Hero card state machine ====================
+
+    /**
+     * Readiness (Shizuku state, bonded devices) is re-read only every [READINESS_EVERY_TICKS] seconds or when the hero
+     * state changes; it used to cost several binder calls and a reflection every second while the phone sat idle.
+     * Permission results and onResume still refresh it at once through their own updateReadyRow() calls.
+     */
+    private var heroTicks = 0
+    private var cachedGate: ShizukuGate.State? = null
 
     private fun tickHero() {
         val s =
@@ -1269,11 +1304,13 @@ class MainActivity : AppCompatActivity() {
                     HeroState.CONNECTING
                 else -> HeroState.IDLE
             }
-        if (s != heroState) {
+        val stateChanged = s != heroState
+        if (stateChanged) {
             if (s == HeroState.CONNECTED) connectedAt = SystemClock.elapsedRealtime()
             heroState = s
             applyHeroState(s)
         }
+        val readinessDue = stateChanged || heroTicks++ % READINESS_EVERY_TICKS == 0 || cachedGate == null
         // Connecting: the subtitle follows the phase hint (visible inside the hero card, no need to scroll down to the log)
         if (s == HeroState.CONNECTING) {
             heroSubline.text = SessionController.phaseHint ?: DEFAULT_CONNECTING_HINT
@@ -1290,7 +1327,8 @@ class MainActivity : AppCompatActivity() {
         }
         // Idle but Shizuku not ready: the subtitle says outright that "tapping will not connect", so the user does not keep tapping
         if (s == HeroState.IDLE && !startupCheckRunning) {
-            val gate = ShizukuGate.state(this)
+            if (readinessDue) cachedGate = ShizukuGate.state(this)
+            val gate = cachedGate ?: ShizukuGate.State.NOT_RUNNING
             if (gate != ShizukuGate.State.READY) {
                 heroSubline.text =
                     UiStrings.format(R.string.shizuku_not_ready_hint, ShizukuGate.localizedGuidanceOf(gate).title) +
@@ -1302,8 +1340,7 @@ class MainActivity : AppCompatActivity() {
         updateConnectedSubline()
         updateHeroStats()
         updateAudioTag()
-        updateReadyRow()
-        updateShizukuChip()
+        if (readinessDue) updateReadyRow()
     }
 
     /**
@@ -1515,7 +1552,6 @@ class MainActivity : AppCompatActivity() {
         val on =
             SessionController.audioEnabledForSession &&
                 SessionController.audioSender?.isRunning == true
-        ui.audioOn = on
         audioTag.text =
             if (on) {
                 UiStrings.text(
@@ -1536,6 +1572,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateReadyRow() {
         var ready = 0
         val shizukuState = ShizukuGate.state(this)
+        cachedGate = shizukuState
         val shizukuReady = shizukuState == ShizukuGate.State.READY
         if (shizukuReady) ready++
         updateShizukuRow(shizukuState)
@@ -1608,25 +1645,6 @@ class MainActivity : AppCompatActivity() {
             btnPickTarget.visibility = View.VISIBLE
         } else {
             btnPickTarget.visibility = View.GONE
-        }
-        val projectionReady =
-            CarPlayService.mediaProjection != null
-        if (projectionReady) {
-            btnAudio.text =
-                UiStrings
-                    .text(R.string.screen_053)
-            btnAudio.setTextColor(getColor(R.color.m3_ok))
-            audioDesc.text =
-                UiStrings
-                    .text(R.string.screen_054)
-        } else {
-            btnAudio.text =
-                UiStrings
-                    .text(R.string.ui_026)
-            btnAudio.setTextColor(getColor(R.color.m3_primary))
-            audioDesc.text =
-                UiStrings
-                    .text(R.string.ui_025)
         }
         // Shizuku, Bluetooth pairing, head-unit hotspot (audio needs no grant of its own any more)
         readyCount.text = "$ready / 3"
@@ -2114,40 +2132,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-    /** Device marketing name (ro.product.marketname), falling back to Build.MODEL when unavailable. */
-    private fun deviceName(): String =
-        try {
-            val sp = Class.forName("android.os.SystemProperties")
-            val get = sp.getMethod("get", String::class.java)
-            (get.invoke(null, "ro.product.marketname") as? String)
-                ?.takeIf { it.isNotBlank() } ?: Build.MODEL
-        } catch (_: Exception) {
-            Build.MODEL
-        }
-
-    private fun updateShizukuChip() {
-        val ready =
-            ShizukuGate
-                .state(this) ==
-                ShizukuGate.State.READY
-        shizukuChip.text =
-            if (ready) {
-                UiStrings.text(
-                    R.string.ui_003,
-                )
-            } else {
-                UiStrings
-                    .text(R.string.screen_075)
-            }
-        // Subtitle matches the prototype: device name · Shizuku state (dot color follows the state)
-        deviceSubtitle.text =
-            UiStrings.format(
-                R.string.device_status,
-                deviceName(),
-                if (ready) UiStrings.text(R.string.shizuku_ready_label) else UiStrings.text(R.string.shizuku_unavailable_label),
-            )
-    }
-
     // ==================== Common UI helpers ====================
 
     private fun log(message: String) {
@@ -2365,10 +2349,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun scrollConsoleToBottom() {
-        ui.logScrollToEnd++
-    }
-
     private fun renderConsole(text: String) {
         ui.logText =
             if (SessionController.logEnabled) {
@@ -2378,18 +2358,6 @@ class MainActivity : AppCompatActivity() {
                     R.string.screen_090,
                 )
             }
-    }
-
-    /**
-     * Append one log line (SessionController pushes line by line). Past the limit the view is reconciled once from the
-     * process buffer instead of growing without end.
-     */
-    private fun appendConsole(line: String) {
-        if (ui.logText.length > 44_000) {
-            renderConsole(SessionController.logText())
-            return
-        }
-        ui.logText += line
     }
 
     /** Snackbar of the Compose screen (inverse pill over the navigation). */
@@ -2406,7 +2374,8 @@ class MainActivity : AppCompatActivity() {
      * generation counter, not the display ID; the real ID is in the "displayId=39, uniqueId='…'" section.
      */
     private fun parseCarPlayDisplays(dump: String): List<Pair<Int, String>> =
-        Regex("displayId=(\\d+), uniqueId='[^']*CarPlay(Dock|AppHi|App|Map)")
+        // Any CarPlay* name: the fixed list missed CarPlayMedia, so leftover media displays were never found or reset
+        Regex("displayId=(\\d+), uniqueId='[^']*CarPlay([A-Za-z]+)")
             .findAll(dump)
             .map { it.groupValues[1].toInt() to "CarPlay${it.groupValues[2]}" }
             .distinctBy { it.first }
@@ -2731,6 +2700,7 @@ class MainActivity : AppCompatActivity() {
         if (active) mainHandler.post(heroTick)
         // The wave animation runs only while the "Connect" page is visible (the hero card is GONE on other pages)
         ui.animationsActive = active
+        if (active) scheduleLogFlush()
         applySystemBars(covered)
     }
 
@@ -2892,30 +2862,6 @@ class MainActivity : AppCompatActivity() {
         outState.putInt(KEY_TAB, ui.tab)
     }
 
-    /**
-     * Rotation (configChanges declared, the Activity is not recreated): views and all in-memory state are kept as they are.
-     * Two things need handling:
-     * 1. The content area switches to two columns - in landscape the screen is only ~300dp tall, the hero card alone fills it,
-     *    and the rest is pushed off screen (user-reported "have to scroll to see it");
-     * 2. Window sizes of dialogs are recomputed - they were computed from the old orientation's screen width (92%), and without a recompute they cover only the middle half.
-     */
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (isFinishing || isDestroyed) return
-        PanelWindow.resizeShowing(this)
-    }
-
-    /**
-     * Content layout: portrait single column (hero card and details in one ScrollView) <->
-     * landscape two columns (hero card fixed on the left, only the right-hand details column scrolls).
-     *
-     * Why the hero card leaves the ScrollView in landscape: in the same scroll container as the details,
-     * scrolling the right column would carry the hero card away too (user-reported). Once moved into [contentArea] it is a fixed layer,
-     * scrolling affects only mainScroll, and the right-hand content makes room through the ScrollView's left padding.
-     *
-     * onCreate must call it once as well - rotation does not recreate, but starting in landscape does not trigger
-     * onConfigurationChanged.
-     */
     override fun onPause() {
         super.onPause()
         uiResumed = false

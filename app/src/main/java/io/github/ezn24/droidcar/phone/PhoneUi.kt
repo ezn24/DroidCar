@@ -111,7 +111,10 @@ class PhoneUiModel {
     var heroChip by mutableStateOf("")
     var detailTime by mutableStateOf("")
     var detailAudio by mutableStateOf("")
-    var audioOn by mutableStateOf(true)
+
+    /** Protocol for the next connection, an index into [io.github.ezn24.droidcar.launcher.settings.ConnectProtocol]. */
+    var connectProtocol by mutableIntStateOf(0)
+    var onConnectProtocol: (Int) -> Unit = {}
     var ctaKind by mutableStateOf(CtaKind.START)
     var ctaLabel by mutableStateOf<CharSequence>("")
     var ctaEnabled by mutableStateOf(true)
@@ -152,6 +155,7 @@ class PhoneUiModel {
 
     // ---- Diagnostics ----
     var logText by mutableStateOf("")
+    var onLogShown: () -> Unit = {}
 
     /** Bumped to ask the log view to jump to its end. */
     var logScrollToEnd by mutableLongStateOf(0L)

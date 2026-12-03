@@ -10,6 +10,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -160,9 +162,15 @@ fun SegmentedChoice(
         options.forEachIndexed { i, label ->
             val shape = ConnectedShapes.Pill.inRow(i, options.size)
             val on = i == selected
+            // M3 outlined segmented button: every segment carries a 1dp outline so the choices read apart; the selected
+            // one is filled with the primary colour and outlined in it, the others stay unfilled
             val fill by animateColorAsState(
-                if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
                 label = "segment_fill",
+            )
+            val stroke by animateColorAsState(
+                if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                label = "segment_stroke",
             )
             val text by animateColorAsState(
                 if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -173,7 +181,8 @@ fun SegmentedChoice(
                     .weight(1f)
                     .height(44.dp)
                     .pressClickable(shape, enabled) { if (!on) onSelect(i) }
-                    .background(fill, shape),
+                    .background(fill, shape)
+                    .border(1.dp, stroke, shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

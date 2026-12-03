@@ -1,54 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" formatted="false">DroidCar</string>
-    <string name="app_subtitle" formatted="false">Experimental CarPlay compatible sender</string>
     <string name="car_settings" formatted="false">Car settings</string>
-    <string name="accessibility_description" formatted="false">Inject car touch gestures into the phone display without reading its content</string>
     <string name="ui_001" formatted="false">Home</string>
-    <string name="ui_002" formatted="false">Checking device</string>
-    <string name="ui_003" formatted="false">Car service online</string>
-    <string name="ui_004" formatted="false">Car</string>
     <string name="ui_005" formatted="false">Disconnected</string>
     <string name="ui_006" formatted="false">Release leftover displays</string>
     <string name="ui_007" formatted="false">Pair with your car over Bluetooth, then tap below to connect.</string>
-    <string name="ui_008" formatted="false">Resolution 100% · 30/30 fps</string>
-    <string name="ui_009" formatted="false">Actions</string>
     <string name="ui_010" formatted="false">Connect</string>
     <string name="ui_011" formatted="false">Car audio · On</string>
     <string name="ui_012" formatted="false">Connection checklist</string>
-    <string name="ui_013" formatted="false">Checking…</string>
     <string name="ui_014" formatted="false">Ready</string>
-    <string name="ui_015" formatted="false">Bluetooth</string>
     <string name="ui_016" formatted="false">Bluetooth pairing</string>
-    <string name="ui_017" formatted="false">Choose device</string>
-    <string name="ui_018" formatted="false">Pair with your car to reconnect automatically</string>
-    <string name="ui_019" formatted="false">Wi-Fi</string>
     <string name="ui_020" formatted="false">Car Wi-Fi</string>
-    <string name="ui_021" formatted="false">Car hotspot SSID</string>
     <string name="ui_022" formatted="false">Join</string>
-    <string name="ui_023" formatted="false">Audio</string>
-    <string name="ui_024" formatted="false">Car audio</string>
-    <string name="ui_025" formatted="false">Optional screen capture permission is required for car audio.</string>
-    <string name="ui_026" formatted="false">Allow</string>
-    <string name="ui_028" formatted="false">Keep awake</string>
     <string name="ui_029" formatted="false">Fake lock (keep awake + dim)</string>
-    <string name="ui_030" formatted="false">On: the phone never locks; when idle a dark cover goes on and the panel turns off. Off: the phone locks as usual (power key too) and the car display keeps running (Android 14+).</string>
-    <string name="ui_031" formatted="false">Dim phone</string>
-    <string name="ui_032" formatted="false">Dim now</string>
-    <string name="ui_033" formatted="false">Tap anywhere on your phone to restore</string>
-    <string name="ui_034" formatted="false">Open</string>
-    <string name="ui_035" formatted="false">Wallpaper</string>
-    <string name="ui_036" formatted="false">Car wallpaper</string>
+    <string name="ui_030" formatted="false">On: the phone never locks; when idle a dark cover goes on (double-tap it to wake; the phone cannot be operated under it). Off: the phone locks as usual (power key too) and the car display keeps running (Android 14+).</string>
     <string name="ui_037" formatted="false">Follows the phone dark/light mode</string>
-    <string name="ui_043" formatted="false">Terminal</string>
     <string name="ui_044" formatted="false">System state</string>
     <string name="ui_045" formatted="false">Letterboxing, virtual displays and window overrides for troubleshooting</string>
-    <string name="ui_046" formatted="false">Expand</string>
-    <string name="ui_047" formatted="false">(Tap Refresh to load)</string>
     <string name="ui_048" formatted="false">Refresh</string>
-    <string name="ui_049" formatted="false">Reset</string>
     <string name="ui_050" formatted="false">Reset defaults</string>
-    <string name="ui_051" formatted="false">Logs</string>
     <string name="ui_052" formatted="false">Session logs</string>
     <string name="ui_053" formatted="false">Recent logs to include with feedback</string>
     <string name="ui_054" formatted="false">Live logs</string>
@@ -69,7 +40,6 @@
     <string name="ui_069" formatted="false">Dock settings</string>
     <string name="ui_070" formatted="false">Default map</string>
     <string name="ui_071" formatted="false">Display</string>
-    <string name="ui_072" formatted="false">Please read before first use. You can review this from the main screen.</string>
     <string name="ui_073" formatted="false">Decline</string>
     <string name="ui_074" formatted="false">Choose your car</string>
     <string name="ui_075" formatted="false">Select a paired device, or tap another device to pair over Bluetooth.</string>
@@ -80,7 +50,6 @@
     <string name="ui_080" formatted="false">Scanning for nearby Bluetooth devices…</string>
     <string name="ui_081" formatted="false">Cancel</string>
     <string name="ui_082" formatted="false">Loading apps…</string>
-    <string name="ui_083" formatted="false">Resolution scales the video and virtual displays without changing the layout. Resolution changes apply next connection; frame rate changes apply immediately.</string>
     <string name="ui_084" formatted="false">Turn phone screen off on connection</string>
     <string name="ui_085" formatted="false">On</string>
     <string name="ui_086" formatted="false">Off</string>
@@ -106,9 +75,7 @@
     <string name="ui_106" formatted="false">Auto</string>
     <string name="ui_107" formatted="false">Enable</string>
     <string name="ui_108" formatted="false">Disable</string>
-    <string name="ui_109" formatted="false">Bluetooth device</string>
     <string name="ui_110" formatted="false">Choose</string>
-    <string name="ui_111" formatted="false">Media</string>
     <string name="ui_112" formatted="false">Not playing</string>
     <string name="ui_113" formatted="false">Media information unavailable</string>
     <string name="ui_114" formatted="false">Playback information unavailable</string>
@@ -135,7 +102,6 @@
     <string name="ui_135" formatted="false">Raw HID logs enabled. Disable after calibration.</string>
     <string name="ui_136" formatted="false">Raw HID logs disabled</string>
     <string name="ui_137" formatted="false">Applies next connection. Current session: </string>
-    <string name="ui_138" formatted="false">Touch throttling: </string>
     <string name="ui_139" formatted="false">Choose apps to show on the car home screen</string>
     <string name="ui_140" formatted="false">Adjust rendering quality for portrait apps</string>
     <string name="ui_141" formatted="false">Show portrait apps in landscape on the car display</string>
@@ -192,8 +158,6 @@
     <string name="screen_050" formatted="false">Not paired</string>
     <string name="screen_051" formatted="false">Tap Choose device to find and pair with your car</string>
     <string name="screen_052" formatted="false">Choose again</string>
-    <string name="screen_053" formatted="false">Allowed</string>
-    <string name="screen_054" formatted="false">Screen capture allowed. Audio can be enabled when connecting.</string>
     <string name="screen_055" formatted="false">Not ready</string>
     <string name="screen_056" formatted="false">Shell access ready. Virtual displays and touch input available.</string>
     <string name="screen_057" formatted="false">Service is not running. Tap for startup instructions.</string>
@@ -214,7 +178,6 @@
     <string name="screen_072" formatted="false">Pairing incomplete. Tap Pair to retry or pair in system settings.</string>
     <string name="screen_073" formatted="false"> — only connect to and accept connections from this device</string>
     <string name="screen_074" formatted="false">Unknown device</string>
-    <string name="screen_075" formatted="false">Shizuku not ready</string>
     <string name="screen_076" formatted="false">Exporting all logs…</string>
     <string name="screen_077" formatted="false">Exporting current session logs…</string>
     <string name="screen_078" formatted="false">Export failed. Check available storage and try again.</string>
@@ -272,9 +235,6 @@
     <string name="resolution_active">%1$d%% active</string>
     <string name="frame_rate_saved">Maximum frame rate set to %1$d fps</string>
     <string name="shizuku_not_ready_hint">Shizuku not ready (%1$s). </string>
-    <string name="device_status">%1$s · Shizuku %2$s</string>
-    <string name="shizuku_ready_label">ready</string>
-    <string name="shizuku_unavailable_label">not ready</string>
     <string name="orientation_saved">%1$s landscape: %2$s. The app will restart.</string>
     <string name="touch_off">Off</string>
     <string name="shizuku_open">Open Shizuku</string>
@@ -335,7 +295,6 @@
     <string name="mute_phone_audio">Mute phone media on connection</string>
     <string name="mute_phone_audio_note">Off by default. Some systems also mute captured audio, leaving the receiver silent. When off, the phone may also play audio. Applies next connection.</string>
     <string name="swap_dashboard_panes">Swap map and music positions</string>
-    <string name="back_playback_controls">Playback controls</string>
     <string name="show_car_notifications">Show car notification banners</string>
     <string name="car_notifications_note">Requires notification access. Shown for 5 seconds; tap to open the app or close from the top right. Message previews are hidden while locked.</string>
     <string name="show_assist_overlay">Show voice assistant on car (experimental)</string>
@@ -361,7 +320,6 @@
     <string name="md_nav_car">Car</string>
     <string name="md_nav_diag">Diagnostics</string>
     <string name="md_quick_settings">Quick settings</string>
-    <string name="md_car_settings">Car settings</string>
     <string name="md_appearance">Appearance</string>
     <!-- 车机壁纸：深浅色两套 + 内置图案（2026-11-17） -->
     <string name="wp_dark_title">Dark mode</string>
@@ -409,7 +367,6 @@
     <string name="md_car_screenshot_failed">Capture failed: connect to a car first</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">Notification apps</string>
-    <string name="notif_apps_row">Notification apps: %1$s</string>
     <string name="notif_apps_all">All apps</string>
     <string name="notif_apps_count">%1$d selected</string>
     <string name="notif_apps_done">Done</string>
@@ -455,8 +412,6 @@
     <string name="md_hooks_err_class">A class needs a package</string>
     <string name="md_hooks_err_extra">Invalid extra value: %1$s</string>
 
-    <string name="md_car_audio">Car audio</string>
-    <string name="md_car_audio_desc">Send phone audio to the car when connected (needs screen-capture permission; off = video only)</string>
     <string name="md_wait_reconnect">Wait for the car to reconnect</string>
     <string name="md_wait_reconnect_desc">When off, a disconnect from the car ends the session and releases Bluetooth and the hotspot</string>
     <string name="clarity_first">Sharper picture</string>
@@ -473,13 +428,8 @@
     <string name="call_unmute">Unmute</string>
     <string name="setup_next">Next</string>
     <string name="setup_back">Back</string>
-    <string name="setup_skip">Skip</string>
     <string name="setup_finish">Get started</string>
     <string name="setup_grant">Allow</string>
-    <string name="setup_open">Open</string>
-    <string name="setup_done_badge">Done</string>
-    <string name="setup_optional">Optional</string>
-    <string name="setup_required">Required</string>
     <string name="setup_menu_title">Setup guide</string>
     <string name="setup_menu_desc">Run the first-time setup again</string>
     <string name="setup_welcome_title">Welcome to DroidCar</string>
@@ -487,7 +437,6 @@
     <string name="setup_disclaimer_title">Disclaimer</string>
     <string name="setup_disclaimer_body">DroidCar is an unofficial, experimental project, not affiliated with Apple or any car maker, and not an MFi product. Connect and change settings only while parked.\n\nRead and accept the disclaimer to continue.</string>
     <string name="setup_disclaimer_read">Read and accept</string>
-    <string name="setup_disclaimer_accepted">Disclaimer accepted</string>
     <string name="setup_perm_title">Permissions</string>
     <string name="setup_perm_body">Allow them one by one. Shizuku is required; without the others the matching features are unavailable.</string>
     <string name="setup_perm_shizuku">Shizuku</string>
@@ -514,7 +463,7 @@
     <string name="setup_auto_connect">Connect automatically in the car</string>
     <string name="setup_auto_connect_desc">Starts when the car\'s Bluetooth connects</string>
     <string name="setup_lock_fake">Fake lock (smoother)</string>
-    <string name="setup_lock_fake_desc">The phone stays on under a dark cover when idle. The car screen keeps 60 fps; uses more battery.</string>
+    <string name="setup_lock_fake_desc">The phone stays on under a dark cover when idle; double-tap to wake. The car screen keeps 60 fps; uses more battery.</string>
     <string name="setup_lock_real">Real lock (saves battery)</string>
     <string name="setup_lock_real_desc">The phone locks as usual and the car keeps streaming, but the system caps it at about 30 fps.</string>
     <string name="setup_dash_title">Dashboard</string>
@@ -618,8 +567,6 @@
     <string name="page_car_subtitle">Car screen, dashboard and automation</string>
     <string name="page_diag_title">Diagnostics</string>
     <string name="page_diag_subtitle">Attach the log when you report a problem</string>
-    <string name="hero_audio_car">Playing in the car</string>
-    <string name="hero_audio_phone">Playing on the phone</string>
     <string name="hero_connected_chip">Connected</string>
     <string name="hotspot_auto_hint">From the car; tap to type it</string>
     <string name="sp_back">Back</string>
@@ -632,4 +579,34 @@
     <string name="sp_ori_row_leftover">The system landscape override for “%1$s” is still on (probably left over from before).</string>
     <string name="rows_on_desktop">On the desktop (%1$d)</string>
     <string name="rows_off_desktop">Not on the desktop (%1$d)</string>
+    <string name="phase_waiting_other_protocol">Waiting for the car (selected protocol)…</string>
+    <!-- Car app host (ported from AARE) -->
+    <string name="carhost_carapp_error_api_level">%1$s needs car API level %2$d; DroidCar supports %3$d</string>
+    <string name="carhost_carapp_error_cant_start">%1$s couldn\'t start: %2$s</string>
+    <string name="carhost_carapp_error_google_only">%1$s only accepts Google\'s Android Auto. A patch must let it accept other car hosts.</string>
+    <string name="carhost_carapp_error_no_answer">%1$s didn\'t answer. It may only accept Google\'s Android Auto.</string>
+    <string name="carhost_carapp_error_refused">%1$s refused the connection</string>
+    <string name="carhost_carapp_error_start">Could not start %1$s</string>
+    <string name="carhost_carapp_error_stopped">%1$s stopped</string>
+    <string name="carhost_carapp_error_stopped_repeatedly">%1$s crashed three times in a row and is no longer restarted</string>
+    <string name="carhost_common_clear">Clear</string>
+    <string name="carhost_common_no_items">No items</string>
+    <string name="carhost_common_nothing_to_show">Nothing to show</string>
+    <string name="carhost_common_ok">OK</string>
+    <string name="carhost_common_something_went_wrong">Something went wrong</string>
+    <string name="carhost_common_try_again">Try again</string>
+    <string name="carhost_common_unsupported_screen">This screen isn\'t supported yet</string>
+    <string name="carhost_kbd_letters_label">ABC</string>
+    <string name="carhost_kbd_symbols_label">\?123</string>
+    <string name="carhost_media_action_search">Search</string>
+    <string name="carhost_media_playing_from">Playing from %1$s</string>
+    <string name="carhost_msg_message_count_many">%1$d messages</string>
+    <string name="carhost_msg_message_count_one">1 message</string>
+    <string name="carhost_nav_next_step_then">Then</string>
+    <string name="carhost_notif_parked_only_text">Park to use this</string>
+    <string name="carhost_notif_parked_only_title">Not available while driving</string>
+    <string name="carhost_tpl_no_results">No results</string>
+    <string name="carhost_tpl_parked_only">Available when parked</string>
+    <string name="carhost_tpl_password_hint">Password</string>
+    <string name="carhost_tpl_sign_in_parked_only">You can sign in when parked</string>
 </resources>

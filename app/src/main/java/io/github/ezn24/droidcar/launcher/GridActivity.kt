@@ -20,7 +20,6 @@ import io.github.ezn24.droidcar.call.CallControl
 import io.github.ezn24.droidcar.call.CallState
 import io.github.ezn24.droidcar.media.MediaSessionsState
 import io.github.ezn24.droidcar.render.CARD_MARGIN_PX
-import io.github.ezn24.droidcar.render.DASH_HANDLE_TOUCH_PX
 import io.github.ezn24.droidcar.ui.UiStrings
 import io.github.ezn24.droidcar.ui.WallpaperStore
 import io.github.ezn24.droidcar.util.Bg
@@ -85,6 +84,8 @@ class GridActivity : AppCompatActivity() {
         runOnUiThread {
             applyDashboardMode(dashboard)
             syncDotsLayer()
+            // The progress tick stops while the card is out of sight: restart it when the card comes back
+            if (dashboard) renderMediaCard()
         }
     }
 
@@ -140,6 +141,7 @@ class GridActivity : AppCompatActivity() {
                 layoutDashboardMedia()
                 refreshDashWallpaper()
                 syncDotsLayer()
+                renderMediaCard()
             }
         }
 
@@ -175,13 +177,37 @@ class GridActivity : AppCompatActivity() {
         applyDashCardChrome()
     }
 
-    /** Music card progress self-refresh (1s; re-scheduled at the end of rendering, position extrapolated from anchor + speed). */
+    /**
+     * Music card progress self-refresh (1 s, position extrapolated from anchor + speed). Only the time and the progress bar
+     * change; it runs only while the card is on screen and something plays (a call card keeps its own full refresh). It used
+     * to rebind the whole card every second for the whole session, behind fullscreen apps and with nothing playing, so the
+     * desktop display drew and the car stream encoded a frame every second.
+     */
     private val mediaTick =
         object : Runnable {
             override fun run() {
-                renderMediaCard()
+                if (CallState.current != null) renderMediaCard() else tickMediaProgress()
             }
         }
+
+    /** The dashboard (with its music card) is what the car shows now. */
+    private fun mediaCardShown(): Boolean = VirtualLauncher.dashboardMode && !VirtualLauncher.mapFullscreen
+
+    private fun tickMediaProgress() {
+        val panel = dashboardView ?: return
+        val now = MediaSessionsState.nowPlaying ?: return
+        if (now.durationMs <= 0) return
+        val position = now.displayPositionAt(android.os.SystemClock.elapsedRealtime())
+        panel.findViewById<TextView>(R.id.dashMediaTime)?.text = "${formatTime(position)} / ${formatTime(now.durationMs)}"
+        panel.findViewById<ProgressBar>(R.id.dashMediaProgress)?.progress =
+            (position * 1000 / now.durationMs).toInt().coerceIn(0, 1000)
+        scheduleMediaTick(now)
+    }
+
+    private fun scheduleMediaTick(now: MediaSessionsState.NowPlaying?) {
+        tickHandler.removeCallbacks(mediaTick)
+        if (mediaCardShown() && now?.playing == true && now.durationMs > 0) tickHandler.postDelayed(mediaTick, 1_000)
+    }
 
     private val tickHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -280,7 +306,11 @@ class GridActivity : AppCompatActivity() {
             sizeCover(panel, cover)
             val art = now?.art
             if (art != null) {
-                cover.setImageBitmap(art)
+                // Same bitmap object = same cover: setImageBitmap allocates a drawable and requests a layout each time
+                if (cover.tag !== art) {
+                    cover.setImageBitmap(art)
+                    cover.tag = art
+                }
                 cover.visibility = View.VISIBLE
                 // Cover corner clipping (outline set once)
                 if (cover.clipToOutline != true) {
@@ -308,12 +338,11 @@ class GridActivity : AppCompatActivity() {
                 // loads asynchronously / between tracks. With nothing playing there is no cover to wait for: GONE, so the
                 // "not playing" text and the controls sit centred in the card instead of below an empty third (user report 2026-11-25)
                 cover.visibility = if (now?.title.isNullOrBlank()) View.GONE else View.INVISIBLE
+                cover.tag = null
                 cover.setOnClickListener { openMediaApp() }
             }
         }
-        // The progress display needs to tick every second: re-schedule at the end of rendering (de-dup: remove first)
-        tickHandler.removeCallbacks(mediaTick)
-        tickHandler.postDelayed(mediaTick, 1_000)
+        scheduleMediaTick(now)
     }
 
     /**
@@ -923,11 +952,17 @@ class GridActivity : AppCompatActivity() {
                 apps.filter { it.component.flattenToString() in selected }.forEach { add(Cell.App(it)) }
             }
         // Page 0 = dashboard, then the desktop grid pages: swiping left/right switches between them
-        pages = listOf(listOf<Cell>(Cell.Dashboard)) + cells.chunked(COLUMNS * rows)
+        val newPages = listOf(listOf<Cell>(Cell.Dashboard)) + cells.chunked(COLUMNS * rows)
+        // Returning to the desktop with nothing changed rebinds nothing: the full notify re-inflated every cell, redrew every
+        // icon on the main thread and re-blurred the dashboard wallpaper on each return
+        val changed = newPages != pages
+        pages = newPages
 
         val current = pager?.currentItem ?: 0
-        pager?.adapter?.notifyDataSetChanged()
-        rebuildDots()
+        if (changed) {
+            pager?.adapter?.notifyDataSetChanged()
+            rebuildDots()
+        }
         // Reconcile the position with the dashboard mode (the home-key cycle / app launch changes dashboardMode):
         // only corrects the direction, and does not drag a user resting on desktop page N back to page 1
         if (VirtualLauncher.dashboardMode && current != 0) pager?.setCurrentItem(0, false)
@@ -958,7 +993,6 @@ class GridActivity : AppCompatActivity() {
                 container.setPadding(VirtualLauncher.gridContentInsetPx(), 0, 0, 0)
                 val panel = layoutInflater.inflate(R.layout.view_dashboard, container, false)
                 container.addView(panel)
-                container.addView(DashSplitHandle(parent.context))
                 DashboardHolder(container, panel)
             } else {
                 val grid = layoutInflater.inflate(R.layout.item_grid_page, parent, false) as GridLayout
@@ -985,13 +1019,11 @@ class GridActivity : AppCompatActivity() {
         }
     }
 
-    /** Dashboard page holder: a margin-less container (music card panel + split handle) created with the page. */
+    /** Dashboard page holder: a margin-less container (music card panel) created with the page. */
     private inner class DashboardHolder(
         container: View,
         val panel: View,
     ) : RecyclerView.ViewHolder(container) {
-        private var handle: DashSplitHandle? = null
-
         fun bind() {
             dashboardView = panel
             val scale = VirtualLauncher.gridScale()
@@ -1061,41 +1093,13 @@ class GridActivity : AppCompatActivity() {
             }
             // Leaving the fullscreen map goes through the dock's home button (the showDashboard routing gate automatically calls
             // setMapFullscreen(false)), so the dashboard card no longer carries a "fullscreen map" button
-            bindSplitHandle(scale)
+            layoutDashboardMedia()
             panel.isFocusable = true
             panel.contentDescription = getString(R.string.open_media_app)
             panel.setOnClickListener { openMediaApp() }
             applyDashCardChrome()
             renderMediaCard()
             refreshDashWallpaper()
-        }
-
-        /** Configures the split handle (orientation / size / drag callback) and lays out the panel and handle by the current split. */
-        private fun bindSplitHandle(scale: Float) {
-            val child = (itemView as? android.widget.FrameLayout)?.getChildAt(1) as? DashSplitHandle
-            handle = child ?: return
-            val portrait = VirtualLauncher.splitVertical
-            // The touch strip is wider than the visual gap (DASH_HANDLE_TOUCH_PX > DASH_GAP_PX): it overflows on both sides
-            // onto the cards to enlarge the touch target - the map-side overflow is covered by the tile, invisible but touchable
-            val thickness = (DASH_HANDLE_TOUCH_PX * scale).toInt()
-            child.layoutParams =
-                android.widget.FrameLayout
-                    .LayoutParams(
-                        if (portrait) ViewGroup.LayoutParams.MATCH_PARENT else thickness,
-                        if (portrait) thickness else ViewGroup.LayoutParams.MATCH_PARENT,
-                    )
-            child.visibility = View.GONE
-            child.isEnabled = false
-            layoutSplit(VirtualLauncher.dashHandleCenterScreen(), scale)
-        }
-
-        /** Handle center (app-display pixels) -> margins of the music card and handle. When not attached (<0), fall back to the midline. */
-        private fun layoutSplit(
-            centerScreen: Float,
-            scale: Float,
-        ) {
-            layoutDashboardMedia()
-            handle?.visibility = View.GONE
         }
     }
 

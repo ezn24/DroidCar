@@ -48,6 +48,14 @@ object AltScreenOutput {
     var viewArea: IntArray? = null
         private set
 
+    /**
+     * Part of the map display the cluster shows, as fractions (left, top, right, bottom); null = all of it. A car-UI
+     * map (carapp/) sets the area its cards leave free: the app centres its map there, and the cluster then shows the
+     * map without the car UI's cards and buttons.
+     */
+    @Volatile
+    var mapCrop: FloatArray? = null
+
     /** Turn card bitmap and where it goes (x, y, w, h); null = no card. */
     @Volatile
     var card: Bitmap? = null

@@ -151,6 +151,12 @@ object Shell {
     @Volatile
     var violationSink: ((String) -> Unit)? = null
 
+    /** Kills commands that outlive their timeout (see [exec]). */
+    private val timeoutWatchdog =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "shell-timeout").apply { isDaemon = true }
+        }
+
     fun exec(
         cmd: String,
         timeoutMs: Long = 6000L,
@@ -181,6 +187,10 @@ object Shell {
                 }
             }
 
+            // The timeout must cover the read too: readBytes() waits for EOF, so a hung command used to block the caller
+            // forever before waitForTimeout was even reached. Destroying the process closes its stdout and ends the read.
+            val watchdog =
+                timeoutWatchdog.schedule({ runCatching { process.destroy() } }, timeoutMs, TimeUnit.MILLISECONDS)
             val output =
                 try {
                     process.inputStream.use { pfd ->
@@ -193,6 +203,7 @@ object Shell {
             if (!process.waitForTimeout(timeoutMs, TimeUnit.MILLISECONDS.toString())) {
                 process.destroy()
             }
+            watchdog.cancel(false)
             val exit =
                 try {
                     process.exitValue()

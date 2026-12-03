@@ -116,6 +116,7 @@ class Iap2LinkChannel(
             if (terminated) return false
             val accepted = engine.sendControl(bytes, nowMillis(), awaitAck)
             drainOutputLocked()
+            lock.notifyAll() // may have armed a retransmit deadline the pacer must wake for
             return accepted
         }
     }
@@ -126,6 +127,7 @@ class Iap2LinkChannel(
             if (terminated) return false
             val accepted = engine.sendFileTransfer(bytes, nowMillis())
             drainOutputLocked()
+            lock.notifyAll()
             return accepted
         }
     }
@@ -168,6 +170,7 @@ class Iap2LinkChannel(
                 synchronized(lock) {
                     engine.start(nowMillis())
                     drainOutputLocked()
+                    lock.notifyAll()
                 }
             }
             var responderStarted = false
@@ -197,6 +200,7 @@ class Iap2LinkChannel(
                     processEventsLocked()
                     drainOutputLocked()
                     signalReadyLocked()
+                    lock.notifyAll()
                 }
             }
         } catch (error: Throwable) {
@@ -215,28 +219,23 @@ class Iap2LinkChannel(
         rxDumpBudget -= shown
     }
 
+    /**
+     * Sleeps until the engine's next deadline (retransmit, sync, adapter echo), or [PACER_IDLE_MILLIS] when none is armed,
+     * and is woken early by every call that can arm one (send, start, feed notify the lock). It used to wake every 20 ms
+     * for the whole Bluetooth link life (~180k wake-ups an hour while streaming, the link stays up on purpose).
+     */
     private fun runPacer() {
         while (!terminated) {
-            val deadline: Long?
             synchronized(lock) {
                 if (terminated) return
                 engine.advanceTime(nowMillis())
                 processEventsLocked()
                 drainOutputLocked()
                 signalReadyLocked()
-                deadline = engine.nextDeadlineMillis()
-                if (deadline == null) {
-                    try {
-                        lock.wait(PACER_POLL_MILLIS)
-                    } catch (_: InterruptedException) {
-                        return
-                    }
-                }
-            }
-            if (deadline != null) {
-                val sleep = (deadline - nowMillis()).coerceIn(1, PACER_POLL_MILLIS)
+                val deadline = engine.nextDeadlineMillis()
+                val wait = if (deadline == null) PACER_IDLE_MILLIS else (deadline - nowMillis()).coerceIn(1, PACER_IDLE_MILLIS)
                 try {
-                    Thread.sleep(sleep)
+                    lock.wait(wait)
                 } catch (_: InterruptedException) {
                     return
                 }
@@ -313,7 +312,8 @@ class Iap2LinkChannel(
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
     private companion object {
-        const val PACER_POLL_MILLIS = 20L
+        /** Longest pacer sleep: a safety net in case a path that arms a deadline does not notify. */
+        const val PACER_IDLE_MILLIS = 500L
 
         /** Raw byte dump budget: rx must cover all of the head unit's negotiation frames (Audi measured ~140B), with margin. */
         // Budget is counted in bytes. It used to be 512/256, which could not cover one full bring-up

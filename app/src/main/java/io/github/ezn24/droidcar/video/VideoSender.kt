@@ -82,6 +82,7 @@ class VideoSender(
     private val running = AtomicBoolean(false)
     private var frameCounter = 0L
     private var configSent = false
+    private var framesDroppedBeforeConfig = 0
 
     /** Wireless-adapter session (decided per connection before the sender is built). */
     private val adapterMode = AdapterMode.active
@@ -334,7 +335,9 @@ class VideoSender(
             while (running.get()) {
                 val index =
                     try {
-                        codec.dequeueOutputBuffer(bufferInfo, 10_000)
+                        // 50 ms: dequeue returns as soon as output exists, so this adds no latency; 10 ms woke the
+                        // drain thread 100 times a second while the composer idled at 1 fps
+                        codec.dequeueOutputBuffer(bufferInfo, 50_000)
                     } catch (error: Exception) {
                         // Encoder in an error state (e.g. illegal-size first frame): must leave a trace; a silent break once made
                         // "zero-frame streaming, disconnect after 4 seconds" impossible to diagnose (the receiver only saw peer EOF)
@@ -525,6 +528,7 @@ class VideoSender(
         output.write(body)
         output.flush()
         configSent = true
+        framesDroppedBeforeConfig = 0
         if (adapterMode) lastConfigMessage = header + body
         log(
             "VIDEO: OK VideoConfig sent avcC=${body.size}B (SPS ${sps.size}B/PPS ${pps.size}B, " +
@@ -553,6 +557,7 @@ class VideoSender(
         output.write(body)
         output.flush()
         configSent = true
+        framesDroppedBeforeConfig = 0
         log(
             "VIDEO: OK VideoConfig(HEVC) sent hvcC=${record.size}B (VPS ${vps.size}B/SPS ${sps.size}B/PPS ${pps.size}B, " +
                 "profile=${record[1].toInt() and 0x1F} level=${record[12].toInt() and 0xFF} " +
@@ -567,7 +572,13 @@ class VideoSender(
         output: java.io.OutputStream,
     ) {
         if (!configSent) {
-            log("VIDEO: dropping a frame (config not sent yet)")
+            // Logged once per stall, not per frame (a missing SPS/PPS used to write 30-60 lines/s for the whole session);
+            // a fresh keyframe carries new parameter sets, which is the way out of this state
+            framesDroppedBeforeConfig++
+            if (framesDroppedBeforeConfig == 1 || framesDroppedBeforeConfig % 300 == 0) {
+                log("VIDEO: dropping frames until the codec config is sent ($framesDroppedBeforeConfig so far) - requesting a keyframe")
+                requestKeyFrame()
+            }
             return
         }
         if (adapterMode && rePrimeGate.pending) {
@@ -656,17 +667,6 @@ class VideoSender(
             header[8 + index] = ((ntp ushr (8 * index)) and 0xFF).toByte()
         }
         return header
-    }
-
-    private fun writeMessage(
-        opcode: Int,
-        body: ByteArray,
-        declaredLength: Int,
-        output: java.io.OutputStream,
-    ) {
-        output.write(buildHeader(opcode, declaredLength))
-        output.write(body)
-        output.flush()
     }
 
     /** Splits an AnnexB stream into a NAL list by 00 00 00 01 / 00 00 01 start codes. */

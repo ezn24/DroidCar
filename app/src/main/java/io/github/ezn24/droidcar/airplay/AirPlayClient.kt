@@ -144,9 +144,6 @@ class AirPlayClient(
     var pairingUnsupported: Boolean = false
         private set
 
-    /** Whether the control channel is encrypted (pair-verify done). false = plaintext session (old head unit / unpaired). */
-    val controlEncrypted: Boolean get() = cipher != null
-
     /**
      * Skips HomeKit pairing and goes straight to the `et=NONE` plaintext session (pre-HomeKit old head units).
      *
@@ -339,26 +336,6 @@ class AirPlayClient(
         return null
     }
 
-    /** Fetches and parses /info (note: the receiver may not answer during an active session). */
-    fun fetchInfo(timeoutMillis: Int = 5_000): Map<*, *>? {
-        if (!ensureConnected()) return null
-        return try {
-            val (statusLine, body) = requestInfo(timeoutMillis)
-            log("AIRPLAY: ✓ /info [$statusLine] body=${body.size} bytes")
-            if (body.isEmpty()) return null
-            val root = BinaryPlist.parse(body)
-            if (root is Map<*, *>) {
-                logInfoSummary(root)
-                root
-            } else {
-                null
-            }
-        } catch (error: IOException) {
-            log("AIRPLAY: /info failed - ${error.message}")
-            null
-        }
-    }
-
     /**
      * KeepAlive UDP heartbeat (see catplay KeepAliveClient): sends a 4-byte
      * random UDP packet to the head unit's keepAlivePort; the protocol has no reply. **Without it the head unit 10 s watchdog tears down the whole session**.
@@ -522,9 +499,9 @@ class AirPlayClient(
         iapLink?.close()
         iapLink = null
         resetAdapterSessionState()
-        // Note: controlIapTx is not shut down here: close() is reused by retry paths on the same instance
-        // (retryWithPairing etc.), and killing the executor would break MIB3 outbound after a reconnect;
-        // the cost of a resident daemon thread is negligible (one per client instance)
+        // controlIapTx / adapterUiTx are not shut down here: close() is reused by retry paths on the same instance
+        // (retryWithPairing etc.). Their threads end on their own after 30 s idle (idleExpiringSerialExecutor):
+        // every round builds a new client, and two resident threads per client leaked on each reconnect.
     }
 
     /**
@@ -1627,10 +1604,7 @@ class AirPlayClient(
      * is not; AADisplay Frida finding). Serial executor: does not block the link pacer thread, and shares the
      * CSeq/write lock of request() with the /feedback heartbeat (thread-safety design: see AirPlayClient).
      */
-    private val controlIapTx =
-        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "mib3-iap-tx").apply { isDaemon = true }
-        }
+    private val controlIapTx = idleExpiringSerialExecutor("mib3-iap-tx")
     private var controlIapCount = 0
 
     fun postControlIap(frame: ByteArray) {
@@ -1734,10 +1708,7 @@ class AirPlayClient(
     @Volatile
     private var sessionEnabledFeatures: List<String> = emptyList()
 
-    private val adapterUiTx =
-        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-            Thread(r, "adapter-ui").apply { isDaemon = true }
-        }
+    private val adapterUiTx = idleExpiringSerialExecutor("adapter-ui")
 
     /**
      * Receive-driven gate: in adapter mode no control-channel `iAPSendMessage` may leave before the
@@ -2043,6 +2014,21 @@ class AirPlayClient(
 
         /** Sentinel status line delivered to waiters when the reader thread ends / the connection closes (not a real RTSP reply). */
         private const val RTSP_CLOSED_MARK = "__closed__"
+
+        /** Reply heads kept for request diagnostics (lastResponseHeadOfRequest). */
+        private const val RESPONSE_HEADS_KEPT = 32
+
+        /** One-thread serial executor whose thread exits after 30 s idle and comes back on the next task. */
+        private fun idleExpiringSerialExecutor(name: String): java.util.concurrent.ExecutorService =
+            java.util.concurrent
+                .ThreadPoolExecutor(
+                    1,
+                    1,
+                    30L,
+                    java.util.concurrent.TimeUnit.SECONDS,
+                    java.util.concurrent.LinkedBlockingQueue(),
+                ) { r -> Thread(r, name).apply { isDaemon = true } }
+                .apply { allowCoreThreadTimeOut(true) }
 
         /** Screen stream latency (measured value from catplay c2a car_manager). */
         private const val SCREEN_LATENCY_MS = 25L
@@ -2760,7 +2746,6 @@ class AirPlayClient(
                                 pending = decrypted.rest
                                 decrypted.data
                             }
-                        var eventOtherLogged = 0
                         for (message in accumulator.offer(plain)) {
                             val firstLine = message.firstLine
                             // (a) A status line ("RTSP/1.0 200 OK" etc.) = the head unit's reply to **our command**:
@@ -3176,7 +3161,8 @@ class AirPlayClient(
         val body: ByteArray,
         val head: String,
     ) {
-        val cseq: Int? get() =
+        // Parsed once: these were getters that re-ran the regex / split on every access (2-4 times per reply)
+        val cseq: Int? =
             CSEQ_REGEX
                 .find(head)
                 ?.groupValues
@@ -3184,11 +3170,8 @@ class AirPlayClient(
                 ?.toIntOrNull()
 
         /** Request sent by the head unit (first line is `METHOD /path RTSP/1.0`); a reply's first line is `RTSP/1.0 200 OK`. */
-        val isRequest: Boolean
-            get() {
-                val tokens = statusLine.split(" ")
-                return tokens.size >= 2 && tokens[1].startsWith("/")
-            }
+        val isRequest: Boolean =
+            statusLine.split(" ").let { tokens -> tokens.size >= 2 && tokens[1].startsWith("/") }
     }
 
     private fun dispatchResponse(
@@ -3197,9 +3180,13 @@ class AirPlayClient(
         head: String,
     ) {
         val message = RtspMessage(statusLine, body, head)
-        message.cseq?.let { responseHeads[it] = head }
         val queue = message.cseq?.let { pendingResponses[it] }
         if (queue != null) {
+            // Heads are kept for the diagnostics of the latest requests only: every reply used to be stored for the client's
+            // lifetime (~3600 per hour from /feedback alone)
+            val cseq = message.cseq!!
+            responseHeads[cseq] = head
+            responseHeads.keys.removeIf { it < cseq - RESPONSE_HEADS_KEPT }
             queue.offer(message.statusLine to message.body)
             return
         }

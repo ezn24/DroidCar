@@ -90,9 +90,6 @@ class WifiCarPlayConnector(
         }
     }
 
-    /** DHCP server of the bound network (the box itself on a wireless adapter's Wi-Fi). */
-    fun dhcpServerAddress(): String? = AdapterNetwork.dhcpServer(connectivityManager, boundNetwork.get())
-
     /**
      * Adapter-mode host when mDNS gave nothing usable: DHCP server → [invitePeer] (source address
      * of the box's `GET /ctrl-int/1/connect`) → default-route gateway.

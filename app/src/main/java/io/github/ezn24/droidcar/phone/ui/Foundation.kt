@@ -227,12 +227,6 @@ fun rememberHapticClick(onClick: () -> Unit): () -> Unit {
 
 // ---- Shaped interaction (Morphe ShapedInteraction.kt) ----
 
-/** Ripple traced along [shape] (its focus ring too). */
-fun shapedIndication(
-    shape: Shape,
-    press: Boolean = true,
-) = ripple()
-
 /** Clickable on [shape]: clipped, rippled, sinking and with a haptic tick, the way every Morphe control answers. */
 @Composable
 fun Modifier.pressClickable(

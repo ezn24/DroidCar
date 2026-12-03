@@ -50,6 +50,10 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Car App Library apps (navigation apps' Android Auto car UI hosted on the map display, see carapp/) -->
+        <intent>
+            <action android:name="androidx.car.app.CarAppService" />
+        </intent>
     </queries>
 
     <application
@@ -203,6 +207,18 @@
             android:excludeFromRecents="true"
             android:theme="@style/Theme.CarPlaySender.Settings" />
 
+        <!-- A navigation app's Android Auto car UI on the car's map display (Car App Library host ported from AARE).
+             Exported only for the shell launch onto the virtual display; it hosts nothing but navigation car apps
+             found on the phone. -->
+        <activity
+            android:name=".carapp.CarAppMapActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.carmap"
+            android:excludeFromRecents="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:theme="@style/Theme.CarPlaySender.Grid" />
         <activity
             android:name=".launcher.RecentAppsActivity"
             android:exported="false"

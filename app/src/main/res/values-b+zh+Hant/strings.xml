@@ -1,54 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" formatted="false">DroidCar</string>
-    <string name="app_subtitle" formatted="false">非官方實驗性 CarPlay 相容傳送端</string>
     <string name="car_settings" formatted="false">車機設定</string>
-    <string name="accessibility_description" formatted="false">映象模式：把車機觸控手勢注入手機螢幕，不讀取螢幕內容</string>
     <string name="ui_001" formatted="false">回到桌面</string>
-    <string name="ui_002" formatted="false">裝置檢測中</string>
-    <string name="ui_003" formatted="false">車機服務線上</string>
-    <string name="ui_004" formatted="false">車機</string>
     <string name="ui_005" formatted="false">未連線</string>
     <string name="ui_006" formatted="false">清理殘留屏</string>
     <string name="ui_007" formatted="false">與車機藍芽完成配對後，點選下方按鈕發起無線連線</string>
-    <string name="ui_008" formatted="false">解析度 100% · 30/30 fps</string>
-    <string name="ui_009" formatted="false">操作</string>
     <string name="ui_010" formatted="false">啟動連線</string>
     <string name="ui_011" formatted="false">車機側聲音 · 開啟</string>
     <string name="ui_012" formatted="false">連線準備</string>
-    <string name="ui_013" formatted="false">檢查中…</string>
     <string name="ui_014" formatted="false">就緒</string>
-    <string name="ui_015" formatted="false">藍芽</string>
     <string name="ui_016" formatted="false">藍芽配對</string>
-    <string name="ui_017" formatted="false">選擇裝置</string>
-    <string name="ui_018" formatted="false">與車機藍芽配對後 · 連線自動回連</string>
-    <string name="ui_019" formatted="false">熱點</string>
     <string name="ui_020" formatted="false">車機熱點</string>
-    <string name="ui_021" formatted="false">接收端熱點 SSID（0x5703 下發）</string>
     <string name="ui_022" formatted="false">去連線</string>
-    <string name="ui_023" formatted="false">聲音</string>
-    <string name="ui_024" formatted="false">車機側聲音</string>
-    <string name="ui_025" formatted="false">需要「投屏」許可權，可選 · 關閉時車機無聲音</string>
-    <string name="ui_026" formatted="false">授權</string>
-    <string name="ui_028" formatted="false">常亮</string>
     <string name="ui_029" formatted="false">假鎖屏（常亮 + 暗幕）</string>
-    <string name="ui_030" formatted="false">開：手機不鎖屏，閒置時蓋上暗幕並關閉面板。關：手機照常鎖屏（電源鍵也行），車機畫面不受影響（Android 14+）</string>
-    <string name="ui_031" formatted="false">假息屏</string>
-    <string name="ui_032" formatted="false">立即假息屏</string>
-    <string name="ui_033" formatted="false">點選手機螢幕任意處恢復</string>
-    <string name="ui_034" formatted="false">進入</string>
-    <string name="ui_035" formatted="false">桌布</string>
-    <string name="ui_036" formatted="false">車機桌布</string>
+    <string name="ui_030" formatted="false">開：手機不鎖屏，閒置時蓋上暗幕（點兩下喚醒，蓋著時手機無法操作）。關：手機照常鎖屏（電源鍵也行），車機畫面不受影響（Android 14+）</string>
     <string name="ui_037" formatted="false">跟隨手機深淺色自動切換</string>
-    <string name="ui_043" formatted="false">終端</string>
     <string name="ui_044" formatted="false">Shell 全域性狀態</string>
     <string name="ui_045" formatted="false">letterbox / 虛擬屏 / wm 覆蓋 —— 除錯排查用</string>
-    <string name="ui_046" formatted="false">展開</string>
-    <string name="ui_047" formatted="false">(點「重新整理」讀取)</string>
     <string name="ui_048" formatted="false">重新整理</string>
-    <string name="ui_049" formatted="false">復位</string>
     <string name="ui_050" formatted="false">復位預設</string>
-    <string name="ui_051" formatted="false">日誌</string>
     <string name="ui_052" formatted="false">執行日誌</string>
     <string name="ui_053" formatted="false">最近日誌 · 可複製反饋問題</string>
     <string name="ui_054" formatted="false">監聽日誌</string>
@@ -69,7 +40,6 @@
     <string name="ui_069" formatted="false">Dock 欄設定</string>
     <string name="ui_070" formatted="false">預設地圖</string>
     <string name="ui_071" formatted="false">顯示</string>
-    <string name="ui_072" formatted="false">首次使用前請完整閱讀。接受後可在主介面底部隨時重看。</string>
     <string name="ui_073" formatted="false">放棄使用</string>
     <string name="ui_074" formatted="false">選擇目標車機</string>
     <string name="ui_075" formatted="false">已配對裝置可直接選用；點選未配對的裝置會發起系統藍芽配對</string>
@@ -80,7 +50,6 @@
     <string name="ui_080" formatted="false">正在掃描附近的藍芽裝置…</string>
     <string name="ui_081" formatted="false">取消</string>
     <string name="ui_082" formatted="false">正在讀取應用列表…</string>
-    <string name="ui_083" formatted="false">影片流按車機解析度的百分比生成虛擬屏與編碼畫面（邏輯佈局不變）。解析度改動下次連線起效；幀率為推流重新整理頻率，切換實時生效。</string>
     <string name="ui_084" formatted="false">連線時真息屏</string>
     <string name="ui_085" formatted="false">開</string>
     <string name="ui_086" formatted="false">關</string>
@@ -106,9 +75,7 @@
     <string name="ui_106" formatted="false">自動</string>
     <string name="ui_107" formatted="false">開啟</string>
     <string name="ui_108" formatted="false">關閉</string>
-    <string name="ui_109" formatted="false">藍芽裝置</string>
     <string name="ui_110" formatted="false">選擇</string>
-    <string name="ui_111" formatted="false">媒體</string>
     <string name="ui_112" formatted="false">未在播放</string>
     <string name="ui_113" formatted="false">媒體資訊未連線</string>
     <string name="ui_114" formatted="false">無法讀取播放資訊</string>
@@ -135,7 +102,6 @@
     <string name="ui_135" formatted="false">已開啟 HID 原始日誌（校準完請關掉）</string>
     <string name="ui_136" formatted="false">已關閉 HID 原始日誌</string>
     <string name="ui_137" formatted="false">儲存後下次連線起效；當前連線按 </string>
-    <string name="ui_138" formatted="false">觸控節流 </string>
     <string name="ui_139" formatted="false">勾選的應用顯示在車機桌面</string>
     <string name="ui_140" formatted="false">豎屏應用渲染更精細，可三態調節</string>
     <string name="ui_141" formatted="false">豎屏應用在車機橫屏全屏顯示</string>
@@ -192,8 +158,6 @@
     <string name="screen_050" formatted="false">未配對</string>
     <string name="screen_051" formatted="false">尚未配對——點「選擇裝置」掃描並配對車機</string>
     <string name="screen_052" formatted="false">需重選</string>
-    <string name="screen_053" formatted="false">已授權</string>
-    <string name="screen_054" formatted="false">投屏許可權已就緒 · 連線時可選開啟</string>
     <string name="screen_055" formatted="false">未就緒</string>
     <string name="screen_056" formatted="false">shell 許可權已就緒 · 虛擬屏與觸控可用</string>
     <string name="screen_057" formatted="false">服務未執行——點此檢視怎麼啟動</string>
@@ -214,7 +178,6 @@
     <string name="screen_072" formatted="false">配對未完成——可再點「配對」重試，或到系統藍芽設定手動配對</string>
     <string name="screen_073" formatted="false">——出站只連該裝置、入站拒絕其它裝置</string>
     <string name="screen_074" formatted="false">未知裝置</string>
-    <string name="screen_075" formatted="false">Shizuku 未就緒</string>
     <string name="screen_076" formatted="false">正在匯出全部日誌…</string>
     <string name="screen_077" formatted="false">正在匯出本次啟動的日誌…</string>
     <string name="screen_078" formatted="false">匯出失敗——請檢查儲存空間後重試</string>
@@ -272,9 +235,6 @@
     <string name="resolution_active">%1$d%% 執行中</string>
     <string name="frame_rate_saved">最高幀率已設為 %1$d fps</string>
     <string name="shizuku_not_ready_hint">Shizuku 未就緒（%1$s）——</string>
-    <string name="device_status">%1$s · Shizuku %2$s</string>
-    <string name="shizuku_ready_label">就緒</string>
-    <string name="shizuku_unavailable_label">未就緒</string>
     <string name="orientation_saved">「%1$s」橫屏：%2$s，應用將重啟</string>
     <string name="touch_off">關閉</string>
     <string name="shizuku_open">開啟 Shizuku</string>
@@ -335,7 +295,6 @@
     <string name="mute_phone_audio">連線時靜音手機媒體輸出</string>
     <string name="mute_phone_audio_note">預設關閉。部分系統會連同播放擷取一起靜音，導致接收端無聲；關閉時手機可能同時播放。下次連線生效。</string>
     <string name="swap_dashboard_panes">對調地圖與音樂位置</string>
-    <string name="back_playback_controls">返回播放控制</string>
     <string name="show_car_notifications">顯示車機通知橫幅</string>
     <string name="car_notifications_note">需要通知使用權。顯示 5 秒，點擊開啟 App；右上角可關閉。鎖屏時隱藏訊息預覽。</string>
     <string name="show_assist_overlay">在車機顯示語音助理（實驗）</string>
@@ -361,7 +320,6 @@
     <string name="md_nav_car">車機</string>
     <string name="md_nav_diag">診斷</string>
     <string name="md_quick_settings">快速設定</string>
-    <string name="md_car_settings">車機設定</string>
     <string name="md_appearance">外觀</string>
     <!-- 车机壁纸：深浅色两套 + 内置图案（2026-11-17） -->
     <string name="wp_dark_title">深色模式</string>
@@ -409,7 +367,6 @@
     <string name="md_car_screenshot_failed">截圖失敗：請先連線車機</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">通知 App</string>
-    <string name="notif_apps_row">通知 App：%1$s</string>
     <string name="notif_apps_all">全部 App</string>
     <string name="notif_apps_count">已選 %1$d 個</string>
     <string name="notif_apps_done">完成</string>
@@ -455,8 +412,6 @@
     <string name="md_hooks_err_class">填了類別名稱就必須填套件名稱</string>
     <string name="md_hooks_err_extra">Extra 值格式不對：%1$s</string>
 
-    <string name="md_car_audio">車機聲音</string>
-    <string name="md_car_audio_desc">連線時把手機聲音推到車機（需投影授權；關閉則只推畫面）</string>
     <string name="md_wait_reconnect">車機斷開後等待回連</string>
     <string name="md_wait_reconnect_desc">關閉時，車機主動斷開就結束連線、收起藍牙與熱點</string>
     <string name="clarity_first">清晰優先</string>
@@ -473,13 +428,8 @@
     <string name="call_unmute">取消靜音</string>
     <string name="setup_next">下一步</string>
     <string name="setup_back">上一步</string>
-    <string name="setup_skip">略過</string>
     <string name="setup_finish">開始使用</string>
     <string name="setup_grant">授權</string>
-    <string name="setup_open">開啟</string>
-    <string name="setup_done_badge">已完成</string>
-    <string name="setup_optional">可選</string>
-    <string name="setup_required">必要</string>
     <string name="setup_menu_title">設定精靈</string>
     <string name="setup_menu_desc">重新走一次首次設定流程</string>
     <string name="setup_welcome_title">歡迎使用 DroidCar</string>
@@ -487,7 +437,6 @@
     <string name="setup_disclaimer_title">免責聲明</string>
     <string name="setup_disclaimer_body">DroidCar 是非官方的實驗專案，與 Apple 及任何車廠無關，也不是 MFi 產品。請只在停車時連線和更改設定。\n\n繼續之前需要讀完並同意免責聲明。</string>
     <string name="setup_disclaimer_read">閱讀並同意</string>
-    <string name="setup_disclaimer_accepted">已同意免責聲明</string>
     <string name="setup_perm_title">權限</string>
     <string name="setup_perm_body">逐項授權。Shizuku 是必要的，其餘沒有授權時對應功能無法使用。</string>
     <string name="setup_perm_shizuku">Shizuku</string>
@@ -514,7 +463,7 @@
     <string name="setup_auto_connect">上車自動連線</string>
     <string name="setup_auto_connect_desc">車機藍牙連上時自動開始</string>
     <string name="setup_lock_fake">假鎖屏（較流暢）</string>
-    <string name="setup_lock_fake_desc">手機保持亮屏，閒置時蓋上暗幕。車機畫面維持 60 幀，較耗電。</string>
+    <string name="setup_lock_fake_desc">手機保持亮屏，閒置時蓋上暗幕，點兩下喚醒。車機畫面維持 60 幀，較耗電。</string>
     <string name="setup_lock_real">真鎖屏（省電）</string>
     <string name="setup_lock_real_desc">手機照常鎖屏，車機畫面繼續投放，但系統會把畫面限制在約 30 幀。</string>
     <string name="setup_dash_title">儀表板</string>
@@ -618,8 +567,6 @@
     <string name="page_car_subtitle">車機畫面、儀表板與自動化</string>
     <string name="page_diag_title">診斷</string>
     <string name="page_diag_subtitle">回報問題時附上日誌</string>
-    <string name="hero_audio_car">車機播放中</string>
-    <string name="hero_audio_phone">手機播放</string>
     <string name="hero_connected_chip">已連線</string>
     <string name="hotspot_auto_hint">由車機提供，點此可手動輸入</string>
     <string name="sp_back">返回</string>
@@ -632,4 +579,34 @@
     <string name="sp_ori_row_leftover">「%1$s」的系統側橫屏覆蓋仍在生效（可能是解除安裝前的殘留）。</string>
     <string name="rows_on_desktop">在桌面的 App（%1$d）</string>
     <string name="rows_off_desktop">不在桌面的 App（%1$d）</string>
+    <string name="phase_waiting_other_protocol">等待車機連線（所選協議）…</string>
+    <!-- Car app host (ported from AARE) -->
+    <string name="carhost_carapp_error_api_level">%1$s 需要車載 API 級別 %2$d；DroidCar 支援 %3$d</string>
+    <string name="carhost_carapp_error_cant_start">%1$s 無法啟動：%2$s</string>
+    <string name="carhost_carapp_error_google_only">%1$s 只接受 Google 的 Android Auto，需要用補丁讓它接受其他車機主機。</string>
+    <string name="carhost_carapp_error_no_answer">%1$s 沒有回應，它可能只接受 Google 的 Android Auto。</string>
+    <string name="carhost_carapp_error_refused">%1$s 拒絕了連線</string>
+    <string name="carhost_carapp_error_start">無法啟動 %1$s</string>
+    <string name="carhost_carapp_error_stopped">%1$s 已停止</string>
+    <string name="carhost_carapp_error_stopped_repeatedly">%1$s 連續當機三次，不再自動重啟</string>
+    <string name="carhost_common_clear">清除</string>
+    <string name="carhost_common_no_items">沒有項目</string>
+    <string name="carhost_common_nothing_to_show">暫無內容</string>
+    <string name="carhost_common_ok">好</string>
+    <string name="carhost_common_something_went_wrong">發生錯誤</string>
+    <string name="carhost_common_try_again">重試</string>
+    <string name="carhost_common_unsupported_screen">此畫面暫不支援</string>
+    <string name="carhost_kbd_letters_label">ABC</string>
+    <string name="carhost_kbd_symbols_label">\?123</string>
+    <string name="carhost_media_action_search">搜尋</string>
+    <string name="carhost_media_playing_from">正在播放：%1$s</string>
+    <string name="carhost_msg_message_count_many">%1$d 則訊息</string>
+    <string name="carhost_msg_message_count_one">1 則訊息</string>
+    <string name="carhost_nav_next_step_then">然後</string>
+    <string name="carhost_notif_parked_only_text">請停車後使用</string>
+    <string name="carhost_notif_parked_only_title">行駛中無法使用</string>
+    <string name="carhost_tpl_no_results">沒有結果</string>
+    <string name="carhost_tpl_parked_only">停車後才能使用</string>
+    <string name="carhost_tpl_password_hint">密碼</string>
+    <string name="carhost_tpl_sign_in_parked_only">停車後才能登入</string>
 </resources>

@@ -159,7 +159,9 @@ class CarPlayService : Service() {
         if (intent?.action == ACTION_AUTO_START_SESSION) {
             cancelPendingAutoStop()
             if (SessionController.isSessionRunning()) {
-                // The connection attempt itself triggers ACL_CONNECTED: if a session is already running, do not start again
+                // The connection attempt itself triggers ACL_CONNECTED: if a session is already running, do not start again,
+                // but end the outbound client's retry wait (it backs off while the car is away)
+                SessionController.nudgeBluetooth()
                 fileLog("SVC: received \"car-entry auto start\"; session already in progress, ignoring")
                 return START_STICKY
             }

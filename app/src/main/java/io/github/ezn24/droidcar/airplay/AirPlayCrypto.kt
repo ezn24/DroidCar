@@ -124,14 +124,39 @@ object AirPlayCrypto {
         }
     }
 
+    /**
+     * One cipher object per thread, re-initialised per call: seal / open run per video frame, audio packet (~136/s),
+     * control and event message and mic packet, and a new ChaCha20Poly1305 (engine + Poly1305 state) was allocated each
+     * time. Bytes on the wire are unchanged. BouncyCastle refuses to re-init for encryption with the key and nonce it
+     * used last; that never happens with counter nonces, but such a call falls back to a fresh instance instead of failing.
+     */
+    private val sealCipher = ThreadLocal.withInitial { ChaCha20Poly1305() }
+    private val openCipher = ThreadLocal.withInitial { ChaCha20Poly1305() }
+
+    private fun initCipher(
+        pool: ThreadLocal<ChaCha20Poly1305>,
+        encrypt: Boolean,
+        params: AEADParameters,
+    ): ChaCha20Poly1305 {
+        val cached = pool.get()!!
+        return try {
+            cached.init(encrypt, params)
+            cached
+        } catch (_: IllegalArgumentException) {
+            ChaCha20Poly1305().also {
+                it.init(encrypt, params)
+                pool.set(it)
+            }
+        }
+    }
+
     fun chachaSeal(
         key: ByteArray,
         nonce: ByteArray,
         plaintext: ByteArray,
         aad: ByteArray = ByteArray(0),
     ): ByteArray {
-        val cipher = ChaCha20Poly1305()
-        cipher.init(true, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
+        val cipher = initCipher(sealCipher, true, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
         val output = ByteArray(cipher.getOutputSize(plaintext.size))
         val length = cipher.processBytes(plaintext, 0, plaintext.size, output, 0)
         cipher.doFinal(output, length)
@@ -144,8 +169,7 @@ object AirPlayCrypto {
         ciphertextAndTag: ByteArray,
         aad: ByteArray = ByteArray(0),
     ): ByteArray {
-        val cipher = ChaCha20Poly1305()
-        cipher.init(false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
+        val cipher = initCipher(openCipher, false, AEADParameters(KeyParameter(key), MAC_BITS, nonce, aad))
         val output = ByteArray(cipher.getOutputSize(ciphertextAndTag.size))
         val processed = cipher.processBytes(ciphertextAndTag, 0, ciphertextAndTag.size, output, 0)
         val finalized = cipher.doFinal(output, processed)

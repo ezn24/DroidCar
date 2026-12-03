@@ -595,8 +595,15 @@ class NavAccessibilityService : AccessibilityService() {
      * read with [LaneIcon]. The strip only counts when its background matches the turn card's color: without lanes
      * that area shows the map, which the splitter would otherwise slice into fake lanes.
      */
+    /** Last walk of Google Maps' window tree for the lane strip (throttled like the capture itself). */
+    private var lastGoogleLanesScanAt = 0L
+
     private fun readGoogleLanes() {
         if (!CarRouteGuidance.isWanted) return
+        // The full tree walk (up to 400 nodes over binder) used to run on every read, before the capture throttle
+        val scanNow = SystemClock.uptimeMillis()
+        if (scanNow - lastGoogleLanesScanAt < GOOGLE_LANES_MS) return
+        lastGoogleLanesScanAt = scanNow
         val root = navRoots(setOf(GOOGLE_MAPS)).firstOrNull() ?: return
         val displayId = root.window?.displayId ?: return
         val nodes = ArrayList<Node>()

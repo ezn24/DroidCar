@@ -31,6 +31,25 @@ DroidCar lets an Android phone take the iPhone's place in wireless CarPlay. The 
   <br><sub>Say "Hey Google" and Gemini appears right on the head unit, touch included (experimental)</sub>
 </p>
 
+### Map apps
+
+Google Maps and Waze (patched with Morphe) show their Android Auto car screen, see [below](#android-auto-car-screen-for-google-maps-and-waze); the Amap car edition runs as is.
+
+<p align="center">
+  <img src="docs/screenshots/car-ui-google-maps.png" alt="Google Maps (Android Auto car screen)">
+  <br><sub>Google Maps (Android Auto car screen)</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/car-ui-waze.png" alt="Waze (Android Auto car screen)">
+  <br><sub>Waze (Android Auto car screen)</sub>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/car-amap-auto.png" alt="Amap car edition">
+  <br><sub>Amap car edition</sub>
+</p>
+
 ### Different resolutions and aspect ratios
 
 The layout adapts to the head unit's resolution: wide screens split side by side, narrow screens move the Dock to the bottom to give the map more room.
@@ -53,13 +72,14 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 - **Dashboard**: after connecting you land on a map + music split view. The map card can be dragged and zoomed directly; drag left from the dashboard to reach the app pages, and the page follows your finger. Swiping no longer opens the music app by accident.
 - **Layout adapts to resolution**: wide screens (e.g. 1920×720) split side by side; narrow screens (e.g. 800×480, 16:9) default to a bottom Dock, which you can switch back to side by side in settings.
 - **Maps**: remembers the last map app you used and keeps it for the next connection; you can also pick any installed app under **Car settings → Default map**.
+- **Android Auto car screen for maps**: Google Maps and Waze builds patched to accept other car hosts show their Android Auto screen on the car map (search, map buttons, turn cards), and their turn-by-turn data goes to the cluster. See [Android Auto car screen for Google Maps and Waze](#android-auto-car-screen-for-google-maps-and-waze).
 - **Music**: tap the music card to open your music app; steering-wheel media keys skip tracks.
 - **Audio through the car**: with Shizuku ready, system playback audio is captured directly, with no screen-recording consent dialog. Only playback audio is captured; the phone's microphone is not recorded for this.
 - **Gemini in the car (experimental)**: when you say "Hey Google", the Gemini overlay and animation show up on the head unit and respond to touch.
 - **Dock**: shows time, signal, Wi-Fi and battery (green while charging); running apps can be switched or closed from "Recent apps" on the home grid.
 - **Car wallpapers**: built-in wallpapers, set separately for dark and light mode and switched automatically with the phone; you can also pick your own photo.
 - **Phone UI**: Material Design 3 with three tabs at the bottom — Connect / Car / Diagnostics; follows the phone's dark/light mode and system accent color.
-- **Several head-unit protocols**: one Connect waits for CarPlay, Baidu CarLife, ICCOA CarLink and Android Auto head units at the same time; the first one that connects stops the others, and the connection ends with the projection. The last three are experimental, see the [Roadmap](#roadmap).
+- **Several head-unit protocols**: pick CarPlay, Baidu CarLife, ICCOA CarLink or Android Auto under **Start connection**, and only that protocol is started. The last three are experimental, see the [Roadmap](#roadmap).
 - **Languages**: Traditional Chinese, Simplified Chinese and English, switchable under **Car settings → Display → Language**.
 - **Car screen capture**: one tap on the Diagnostics tab saves the current head-unit screen as a PNG (in Download/DroidCar).
 - **Car microphone**: when any app starts recording (voice search, voice messages, Gemini, WhatsApp / Telegram / WeChat calls…), audio comes from the car's microphone instead, and the phone mic is restored afterwards (verified with WinPlay; not yet tested in a real car).
@@ -110,6 +130,18 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 3. Turn on wireless CarPlay (pairing mode) on the head unit, then tap **Start connection** on the phone.
 4. Once connected the head unit shows the dashboard. Car-side settings are on the phone's Car tab or in the settings app on the head unit.
 
+## Android Auto car screen for Google Maps and Waze
+
+The store versions of Google Maps and Waze only show their car screen to Google's Android Auto. Patched with [Morphe](https://github.com/MorpheApp/morphe-manager), they also accept DroidCar, which then shows their Android Auto screen on the car map instead of the phone layout: search and destination lists, map buttons, turn cards and lane guidance, with the app's own turn-by-turn data sent to the cluster / HUD.
+
+
+1. Patch the app with Morphe Manager and install it:
+   - **Google Maps**: a patch bundle with **Native navigation for any Android Auto host**, e.g. [JohnInNL's patches](https://gitlab.com/johninnld/nl-morphe-patches).
+   - **Waze**: a patch bundle with **Accept AARE as car host**, e.g. [Forsigh's patches](https://github.com/Forsigh/waze-patches).
+2. Pick the patched app as the map under **Car settings → Default map** (or switch to it on the car).
+
+There is no switch: DroidCar uses the car screen whenever the map app offers one and accepts DroidCar. An app that refuses (the unpatched store versions) falls back to its phone screen by itself and is not tried again until it is updated.
+
 ## Testing status
 
 DroidCar is developed and checked mainly on these benches; real-car testing is still in progress:
@@ -157,6 +189,7 @@ DroidCar's CarPlay is an independent implementation. Some code for the other pro
 
 - Baidu CarLife and ICCOA CarLink: ported from [FT](https://github.com/OneAboveAll1964/ft-app) (Apache-2.0)
 - Android Auto: protocol module ported from [AARE](https://github.com/prototux/AARE) (GPL-3.0), protobuf definitions from [aasdk](https://github.com/opencardev/aasdk) (GPL-3.0)
+- Android Auto car screen of map apps: the Car App Library host and template renderers are ported from [AARE](https://github.com/prototux/AARE) (GPL-3.0)
 
 The projects below were studied for protocol facts and timing only; apart from the ports above, no code from GPL-licensed or unlicensed projects is copied.
 

@@ -25,8 +25,13 @@ data class AssistWindow(
  * `mViewVisibility=0x0`. Returns the first **visible** assistant window; visible=false if none is visible.
  */
 fun parseAssistWindow(dump: String): AssistWindow {
+    // Polled every ~450 ms while the assistant is up: skip the split and per-window regexes when no assistant window
+    // can be in this dump at all (the dump is hundreds of KB with the car's virtual displays)
+    if (!dump.contains("VOICE_INTERACTION") && !dump.contains("googlequicksearchbox") && !dump.contains("apps.bard")) {
+        return AssistWindow(false)
+    }
     var fallback: AssistWindow? = null
-    for (block in dump.split(Regex("\\n\\s*Window #\\d+ "))) {
+    for (block in dump.split(WINDOW_SPLIT)) {
         val header = block.substringBefore('\n')
         if (!VOICE_TYPE.containsMatchIn(block) && !ASSIST_ACTIVITY.containsMatchIn(header)) continue
         val displayId =
@@ -58,6 +63,8 @@ fun parseAssistWindow(dump: String): AssistWindow {
     }
     return fallback ?: AssistWindow(false)
 }
+
+private val WINDOW_SPLIT = Regex("\\n\\s*Window #\\d+ ")
 
 private val VOICE_TYPE = Regex("\\bty=VOICE_INTERACTION(?!_STARTING)\\b")
 

@@ -61,7 +61,9 @@ object VirtualLauncher {
     /** Closing background apps: at most how many rounds of "remove -> re-check", how long to wait per round, and the re-check interval. */
     private const val CLOSE_ROUNDS = 3
     private const val CLOSE_VERIFY_MS = 1_500L
-    private const val CLOSE_POLL_MS = 250L
+
+    /** Re-check interval while closing car apps (each check is a full `dumpsys activity activities`; was 250 ms). */
+    private const val CLOSE_POLL_MS = 400L
 
     /**
      * Dock width (dp; usable app-display width = total width - the pixels converted from this value). Includes clock / battery since the
@@ -145,8 +147,6 @@ object VirtualLauncher {
 
     const val DASH_SPLIT_MAX_FRACTION = 0.8f
 
-    private const val PREF_KEY_DASH_SPLIT = "dashSplitFraction"
-
     fun clampDashSplitFraction(fraction: Float): Float = fraction.coerceIn(DASH_SPLIT_MIN_FRACTION, DASH_SPLIT_MAX_FRACTION)
 
     /** Split geometry (app-area coordinates: landscape origin = dock right edge, portrait origin = stream top edge). */
@@ -183,9 +183,6 @@ object VirtualLauncher {
             otherStart = edge + DASH_GAP_PX,
         )
     }
-
-    /** Split main-axis length (app-area coordinates): landscape = appAreaWidth, portrait = appAreaHeight. */
-    private fun splitMainLen(): Int = if (splitVertical) appAreaHeight else appAreaWidth
 
     val runningApps = LinkedHashSet<ComponentName>()
 
@@ -643,9 +640,8 @@ object VirtualLauncher {
         private set
 
     /**
-     * Dashboard split handle center (stream pixels, origin at top; landscape = x, portrait = y). <0 = not attached.
-     * During a drag [previewDashSplit] previews continuously; on release [commitDashSplit] settles it and derives
-     * [mapTileWidth]/[mapTileHeight]. All geometry derivation goes through the [dashSplitGeom] pure function.
+     * Dashboard split center between the map tile and the music card (stream pixels, origin at top; landscape = x,
+     * portrait = y). <0 = not attached. Fixed per layout since the drag handle was retired; derived with [dashSplitGeom].
      */
     @Volatile
     var dashSplitPos: Float = -1f
@@ -800,6 +796,9 @@ object VirtualLauncher {
             "com.google.android.apps.maps",
             "com.google.android.apps.mapslite",
             "com.waze",
+            // Morphe-patched builds (renamed packages) whose car service accepts DroidCar as host
+            "org.ungoogled.android.apps.maps.microg",
+            "com.waze.morphe",
             "com.here.app.maps",
             "net.osmand",
             "net.osmand.plus",
@@ -1211,6 +1210,8 @@ object VirtualLauncher {
         detach()
         // New session: user-level decisions such as "no more hints this session" are invalidated
         LetterboxHintController.resetSession()
+        io.github.ezn24.droidcar.carapp.CarUiMaps
+            .onSessionStart()
         // The "force app landscape" override **must be written before any app launch** (settled on a real Audi 3315
         // 2026-10-23): `am compat enable` kills the target app immediately (overrides only take effect in a new process) -
         // if written after the apps are launched, the map/desktop processes just spawned on the displays are killed on the spot and the
@@ -1669,9 +1670,6 @@ object VirtualLauncher {
                 mediaAppBounds().width * mediaSupersample,
                 mediaAppBounds().height * mediaSupersample,
             )
-            // Push the split-handle position to the compositor (overrides the default midline formula; previewDashSplit keeps updating it
-            // during a drag)
-            composer.setTileEdgeOverride(dashSplitPos - DASH_GAP_PX / 2f)
             if (!displaysCreated[0]) {
                 log("LAUNCHER: virtual display creation failed")
                 detach()
@@ -2237,95 +2235,16 @@ object VirtualLauncher {
         if (fullscreen) {
             appContextRef?.let {
                 // The resize has taken effect and the target is the map display (no need to wait for the compositor to switch layout)
-                LetterboxHintController.scheduleProbe(it, "map fullscreen", displayIdHint = mapDisplayId)
+                LetterboxHintController.scheduleProbe(
+                    it,
+                    "map fullscreen",
+                    displayIdHint = mapDisplayId,
+                    pkg = activeMapComponent?.packageName,
+                )
             }
         } else {
             LetterboxHintController.clear()
         }
-    }
-
-    /**
-     * Preview the split position during a drag: **only changes the compositor's draw rectangle** (the map texture is stretched whole, the
-     * buffer and the virtual display are untouched) - the drag stays smooth and triggers no map-app configuration change. The real resize
-     * happens on release in
-     * [commitDashSplit].
-     *
-     * @param streamPos handle center (stream pixels, origin at top; landscape x / portrait y), clamped internally
-     */
-    fun previewDashSplit(streamPos: Float) = Unit
-
-    /**
-     * Settle on release: clamp -> update the handle position and tile-derived sizes -> real resize of the map display (including
-     * consumer-side buffer sync) -> persist the ratio -> notify (the music card wallpaper slice is re-cut).
-     *
-     * @return the clamped handle center (stream pixels) - the UI uses it to correct margins, preventing display/state drift
-     */
-    fun commitDashSplit(streamPos: Float): Float = dashSplitPos
-
-    /** Converts the current handle center to app-display pixels (used by GridActivity layout; returns -1 when not attached). */
-    fun dashSplitScreenPos(): Float = if (dashSplitPos < 0) -1f else dashSplitPos * gridScale()
-
-    /** Handle center in app-display pixels (app-area coordinates, dock offset subtracted; the handle DOWN origin, <0 = not attached). */
-    fun dashHandleCenterScreen(): Float = if (dashSplitPos < 0) -1f else (dashSplitPos - splitMainOffset()) * gridScale()
-
-    /** Content-side start of the music card in app-display pixels (landscape = left edge, portrait = top edge; <0 = not attached). */
-    fun dashMusicStartScreen(): Int =
-        if (dashSplitPos < 0) {
-            -1
-        } else {
-            ((dashSplitPos - splitMainOffset() + DASH_GAP_PX / 2f) * gridScale()).toInt()
-        }
-
-    /**
-     * App-display-pixel input version of [previewDashSplit] (called directly by handle dragging, converted back to stream pixels
-     * internally).
-     */
-    fun previewDashSplitScreen(centerScreen: Float) {
-        previewDashSplit(splitMainOffset() + centerScreen / gridScale().coerceAtLeast(1e-6f))
-    }
-
-    /** App-display-pixel input version of [commitDashSplit]; returns the clamped handle center (app-display pixels). */
-    fun commitDashSplitScreen(centerScreen: Float): Float =
-        (
-            commitDashSplit(splitMainOffset() + centerScreen / gridScale().coerceAtLeast(1e-6f)) -
-                splitMainOffset()
-        ) * gridScale()
-
-    /**
-     * Whether a touch point falls inside the split handle strip (stream pixel coordinates) - used by TouchRouter sticky routing:
-     * once a press hits it, the whole touch stream is routed to the app display (during a drag the handle lags behind the finger and
-     * coordinates go out of bounds without re-routing,
-     * otherwise cross-display re-injection would cut off the drag and mis-touch the map; settled in the 2026-10-21 design review).
-     */
-    fun dashHandleHit(
-        x: Float,
-        y: Float,
-    ): Boolean {
-        return false // Fixed ratio: the gap no longer has a drag hit area.
-    }
-
-    /**
-     * Stream-coordinate handle center -> app-area coordinate offset (landscape subtracts the dock width; in portrait the y origin is the
-     * stream origin).
-     */
-    private fun splitMainOffset(): Float = if (splitVertical || dockAtBottom) 0f else dockWidthPx.toFloat()
-
-    /** Usable main-axis length = app-area main axis - end margins - gap width (same formula as dashSplitGeom). */
-    private fun splitUsableLen(): Int = (if (splitVertical) appAreaHeight else appAreaWidth) - CARD_MARGIN_PX * 2 - DASH_GAP_PX.toInt()
-
-    /**
-     * Clamps the stream-coordinate handle center; returns null when not attached.
-     * The bounds must be converted from the **ratio clamp domain** (20%-80%) - clamping to [margin, margin+usable] is equivalent to
-     * allowing
-     * ratio [0,1], and a card could be dragged into a line (root cause of the 2026-10-22 user report "can be dragged to 0").
-     */
-    private fun clampDashSplitStream(streamPos: Float): Float? {
-        val usable = splitUsableLen()
-        if (usable <= 0) return null
-        val base = splitMainOffset() + CARD_MARGIN_PX + DASH_GAP_PX / 2f
-        val min = base + DASH_SPLIT_MIN_FRACTION * usable
-        val max = base + DASH_SPLIT_MAX_FRACTION * usable
-        return streamPos.coerceIn(min, max)
     }
 
     /**
@@ -2565,11 +2484,19 @@ object VirtualLauncher {
      * restarts the app's activity (Amap dropped its route). The override is kept by the display's unique id across
      * sessions, so every map launch sets or resets it explicitly. Background thread.
      */
+    /** (map display id, density override) last verified by [applyMapDensity]. */
+    @Volatile
+    private var appliedMapDensity: Pair<Int, Int?>? = null
+
     private fun applyMapDensity(
         pkg: String,
         display: Int,
     ) {
         val want = if (pkg in SMALL_UI_MAPS) MAP_DISPLAY_DPI * 3 / 4 else null
+        // Same display already verified at this density this session: skip the 1-3 shell round trips per map launch
+        // (display ids are new each session, so the first launch still reads the persisted override)
+        val known = appliedMapDensity
+        if (known != null && known.first == display && known.second == want) return
 
         fun current() =
             Regex("""Override density: (\d+)""")
@@ -2577,7 +2504,10 @@ object VirtualLauncher {
                 ?.groupValues
                 ?.get(1)
                 ?.toIntOrNull()
-        if (current() == want) return
+        if (current() == want) {
+            appliedMapDensity = display to want
+            return
+        }
         if (want ==
             null
         ) {
@@ -2586,6 +2516,7 @@ object VirtualLauncher {
             Shell.exec("wm density $want -d $display", timeoutMs = 3000)
         }
         val after = current()
+        appliedMapDensity = if (after == want) display to want else null
         logSink?.invoke(
             "MAP: map display density for $pkg -> ${after ?: "default $MAP_DISPLAY_DPI"}${if (after != want) " (not applied)" else ""}",
         )
@@ -2611,6 +2542,12 @@ object VirtualLauncher {
         val context = appContextRef ?: return false
         if (target !in setOf(mapDisplayId, appDisplayId, appHiDisplayId)) return false
         val pkg = component.packageName
+        // Car UI for the map: the app's Android Auto screen, hosted by DroidCar, instead of its phone activity
+        if (target == mapDisplayId) {
+            io.github.ezn24.droidcar.carapp.CarUiMaps
+                .serviceFor(context, pkg)
+                ?.let { return openCarAppMap(context, it, target) }
+        }
         if (target == mapDisplayId) applyMapDensity(pkg, target)
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_RETAINED_MAP, null)
@@ -2639,6 +2576,30 @@ object VirtualLauncher {
                 prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
             }
         }
+        return ok
+    }
+
+    /**
+     * Opens [service]'s car UI in DroidCar's [io.github.ezn24.droidcar.carapp.CarAppMapActivity] on the map display.
+     * The activity is singleTask in its own affinity, so a second launch reuses it and switches the hosted app.
+     */
+    private fun openCarAppMap(
+        context: Context,
+        service: ComponentName,
+        target: Int,
+    ): Boolean {
+        val activity =
+            io.github.ezn24.droidcar.carapp.CarAppMapActivity
+                .component(context)
+        val result =
+            Shell.exec(
+                "am start -n ${activity.flattenToShortString().asShellArgument()} " +
+                    "--es ${io.github.ezn24.droidcar.carapp.CarAppMapActivity.EXTRA_SERVICE} " +
+                    "${service.flattenToShortString().asShellArgument()} --display $target --windowingMode 1",
+                timeoutMs = 8000,
+            )
+        val ok = result.ok && (result.output.contains("Starting:", ignoreCase = true) || result.output.contains("brought to the front"))
+        logSink?.invoke("MAP: car UI of ${service.packageName} on display $target ok=$ok")
         return ok
     }
 
@@ -2758,18 +2719,23 @@ object VirtualLauncher {
     }
 
     /** Background management only views head-unit tasks; a read failure throws and must not be disguised as an empty list. */
-    fun vehicleAppTasks(): Map<String, List<String>> {
+    fun vehicleAppTasks(): Map<String, List<String>> = vehicleTasksOf(readAllTaskDisplays())
+
+    private fun readAllTaskDisplays(): Map<Int, Map<String, List<String>>> {
         val result = Shell.exec("dumpsys activity activities", timeoutMs = 4000)
         check(result.ok && result.output.contains("Display")) {
             logSink?.invoke("RECENTS: head-unit task query failed exit=${result.exitCode}")
             "Unable to read vehicle tasks"
         }
-        return vehicleTasks(
-            parseTaskDisplays(result.output),
+        return parseTaskDisplays(result.output)
+    }
+
+    private fun vehicleTasksOf(displays: Map<Int, Map<String, List<String>>>): Map<String, List<String>> =
+        vehicleTasks(
+            displays,
             setOf(appDisplayId, appHiDisplayId, mapDisplayId, mediaDisplayId),
             appContextRef?.packageName.orEmpty(),
         )
-    }
 
     /**
      * Re-fetch the real tasks and then remove the given head-unit windows, without force-stopping the phone process. Called in the
@@ -2778,12 +2744,14 @@ object VirtualLauncher {
     fun closeVehicleApps(packages: Set<String>): Boolean {
         val requested = packages.intersect(sessionApps().map { it.packageName }.toSet())
         if (requested.isEmpty()) return true
-        val mediaPackages = taskIdsByDisplayPkg()[mediaDisplayId]?.keys.orEmpty()
+        // One task dump serves both the media-pane check and the first removal round (it was two back-to-back dumps)
+        val displays = readAllTaskDisplays()
+        val mediaPackages = displays[mediaDisplayId]?.keys.orEmpty()
         // A re-check right after removal would give false alarms: task removal lags, and navigation / music / chat apps may rebuild the
         // task right after being removed.
         // At most three rounds of "remove -> staged wait and re-check"; only those still present count as failures, and the package and
         // task id are written to the log.
-        var after = vehicleAppTasks()
+        var after = vehicleTasksOf(displays)
         for (round in 1..CLOSE_ROUNDS) {
             val ids = requested.flatMap { after[it].orEmpty() }.distinct()
             if (ids.isEmpty()) break
@@ -3006,7 +2974,7 @@ object VirtualLauncher {
             // letterboxed (the hint card only applies to apps on the "app landscape" list; other apps do not count)
             val ctx = appContextRef
             if (ctx != null) {
-                LetterboxHintController.scheduleProbe(ctx, "app launch", displayIdHint = targetDisplay)
+                LetterboxHintController.scheduleProbe(ctx, "app launch", displayIdHint = targetDisplay, pkg = component.packageName)
             }
         } else {
             Log.w(TAG, "launch failed: ${result.output.take(120)}")
@@ -3032,9 +3000,6 @@ object VirtualLauncher {
      * Sort key: full name to lowercase pinyin, keeping only letters and digits (digits < letters, so the # group naturally comes first).
      */
     private fun pinyinKey(label: String): String = toLatin(label).lowercase().filter { it.isLetterOrDigit() }
-
-    /** Pinyin sort key (used by external lists such as settings pages for letter-grouped sorting). */
-    fun sortKeyOf(label: String): String = pinyinKey(label)
 
     @Volatile
     private var appsCache: List<AppEntry>? = null
@@ -3187,7 +3152,7 @@ object VirtualLauncher {
                 icon =
                     android.graphics.drawable.BitmapDrawable(
                         context.resources,
-                        AppIcons.rounded(info.loadIcon(pm), 144),
+                        AppIcons.rounded(info.loadIcon(pm), 144, cache = false),
                     ),
             ) to pinyinKey(label)
         }.onFailure {

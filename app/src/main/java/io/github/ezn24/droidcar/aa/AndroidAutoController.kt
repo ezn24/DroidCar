@@ -126,16 +126,31 @@ object AndroidAutoController {
             enabled = true
             app = ctx
         }
-        runCatching {
-            server = TcpServer(lan = false) { transport -> runSession(transport, "adb bench", wireless = false) }.also { it.start() }
-            log("AA: developer head-unit server on @${TcpServer.LOCAL_NAME} (adb forward tcp:5277 localabstract:${TcpServer.LOCAL_NAME})")
-        }.onFailure { log("AA: developer head-unit server not started - ${it.message}") }
+        // The bench server is an abstract socket any local app can reach: debug builds only, or opted in from adb with
+        // `adb shell setprop debug.droidcar.aa_bench 1` (release builds used to open it on every connect)
+        if (benchServerAllowed()) {
+            runCatching {
+                server = TcpServer(lan = false) { transport -> runSession(transport, "adb bench", wireless = false) }.also { it.start() }
+                log(
+                    "AA: developer head-unit server on @${TcpServer.LOCAL_NAME} (adb forward tcp:5277 localabstract:${TcpServer.LOCAL_NAME})",
+                )
+            }.onFailure { log("AA: developer head-unit server not started - ${it.message}") }
+        }
         wirelessThread =
             Thread({ wirelessLoop(ctx) }, "aa-wireless").apply {
                 isDaemon = true
                 start()
             }
     }
+
+    private fun benchServerAllowed(): Boolean =
+        io.github.ezn24.droidcar.BuildConfig.DEBUG ||
+            runCatching {
+                Class
+                    .forName("android.os.SystemProperties")
+                    .getMethod("get", String::class.java, String::class.java)
+                    .invoke(null, "debug.droidcar.aa_bench", "0") == "1"
+            }.getOrDefault(false)
 
     fun stop() {
         synchronized(this) {

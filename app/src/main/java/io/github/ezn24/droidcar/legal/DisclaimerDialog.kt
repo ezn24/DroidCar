@@ -101,10 +101,13 @@ object DisclaimerDialog {
         var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
         var scrolledToBottom by remember { mutableStateOf(false) }
         if (requireAcceptance) {
+            // Ticks on the second boundary of the countdown and stops at its end (it recomposed the whole dialog 5x/s forever)
             LaunchedEffect(Unit) {
                 while (true) {
                     now = SystemClock.elapsedRealtime()
-                    delay(200)
+                    val left = deadlineAt - now
+                    if (left <= 0L) break
+                    delay((left % 1_000L).takeIf { it > 0L } ?: 1_000L)
                 }
             }
         }

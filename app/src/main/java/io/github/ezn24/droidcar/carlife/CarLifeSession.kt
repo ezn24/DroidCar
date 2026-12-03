@@ -131,10 +131,6 @@ class CarLifeSession(
         if (matched) media.data(pcm)
     }
 
-    fun goToCarHome() {
-        if (matched) cmd(CarLifeProtocol.CMD_GO_TO_DESKTOP)
-    }
-
     private fun videoClock() = (System.currentTimeMillis() / 1000).toInt()
 
     private fun videoPacket(frame: ByteArray) {

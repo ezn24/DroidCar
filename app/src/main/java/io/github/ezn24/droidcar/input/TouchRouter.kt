@@ -64,9 +64,6 @@ object TouchRouter {
     /** Overlay-card gesture state (after hitting a card it owns the touch exclusively and nothing is injected into the app). */
     private var overlayPressed = false
 
-    /** Split-handle sticky-routing state (after hitting the handle bar the whole touch stream is pinned to the app display). */
-    private var splitHandlePressed = false
-
     /** This press was used to dismiss the voice-assistant overlay (tap on the dock); events are swallowed until lift. */
     private var assistDockSwallow = false
 
@@ -373,31 +370,7 @@ object TouchRouter {
         var routedToMap = false
         // In-display pixels per stream pixel of the chosen display (maps a second finger alongside the first)
         var scaleOut = 1f
-        // Split-handle sticky routing: a press landing in the handle bar -> the whole touch stream is pinned to the
-        // app display (where Grid lives)
-        // until lift. During a fast drag the handle lags behind the finger and coordinates leave the handle bar (even
-        // cross the map tile edge);
-        // re-routing per frame by coordinates would re-inject across displays (pointerUp on the app display +
-        // pointerDown on the map display), cutting the drag
-        // and giving the map a stray touch (pinned by the 2026-10-21 design review). Same mode as the overlay-card gesture ownership above.
-        val handlePin =
-            splitHandlePressed ||
-                (contact.down && !pressed && launcher.dashHandleHit(px.toFloat(), py.toFloat()))
-        if (handlePin) {
-            splitHandlePressed = contact.down
-            inDock = false
-            targetDisplay =
-                if (launcher.gridDisplayId >= 0) launcher.gridDisplayId else launcher.activeAppDisplayId()
-            if (launcher.dockAtBottom) {
-                localX = px
-                localY = py
-            } else {
-                val scale = launcher.gridScale().coerceAtLeast(1f)
-                scaleOut = scale
-                localX = ((px - launcher.displayOriginX(targetDisplay)) * scale).toInt()
-                localY = (py * scale).toInt()
-            }
-        } else if (launcher.dockAtBottom) {
+        if (launcher.dockAtBottom) {
             val appH = launcher.appHeightPx
             inDock = py >= appH
             // Map tile (upper half of the app area; fullscreen = the whole app area). Touch/stream coordinates count from the top:
@@ -582,7 +555,6 @@ object TouchRouter {
         secondarySlots.clear()
         ignoredSlots.clear()
         overlayPressed = false
-        splitHandlePressed = false
         dashboardSwipe.reset()
         touchReleases.reset()
         io.github.ezn24.droidcar.launcher.MediaReturnControl

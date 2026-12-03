@@ -302,11 +302,6 @@ object SessionController {
     @Volatile
     private var boundCarSsid: String? = null
 
-    /** SSIDs already asked about "clear the system-saved hotspot" in this process (avoids repeated dialogs on retry). */
-    private val forgetPromptHandled =
-        java.util.concurrent.ConcurrentHashMap
-            .newKeySet<String>()
-
     /** WiFi bind mutex: auto-join and endpoint handoff may bind the same hotspot concurrently. */
     private val wifiBindLock = Any()
 
@@ -744,7 +739,42 @@ object SessionController {
     fun isSessionRunning(): Boolean =
         videoSender?.isRunning == true ||
             bluetoothServer?.isRunning == true ||
-            bluetoothClient?.isRunning == true
+            bluetoothClient?.isRunning == true ||
+            otherProtocolWaiting
+
+    /** What a head unit's HID descriptor declares, parsed once per descriptor instead of on every report. */
+    private class HidClass(
+        val consumer: ConsumerKeys.KeyMap?,
+        val phone: ConsumerKeys.KeyMap?,
+        val touch: io.github.ezn24.droidcar.input.TouchReports.Format?,
+    )
+
+    /**
+     * Keyed by the descriptor array itself (weak: a new session brings new arrays). Every touch report (60-120 Hz) used
+     * to walk the descriptor three times here for the consumer map, the telephony map and the touch format.
+     */
+    private val hidClasses = java.util.WeakHashMap<ByteArray, HidClass>()
+
+    private fun hidClassOf(descriptor: ByteArray): HidClass =
+        synchronized(hidClasses) {
+            hidClasses.getOrPut(descriptor) {
+                HidClass(
+                    ConsumerKeys.parseDescriptor(descriptor),
+                    ConsumerKeys.parseDescriptor(descriptor, ConsumerKeys.USAGE_PAGE_TELEPHONY),
+                    io.github.ezn24.droidcar.input.TouchReports
+                        .formatFromDescriptor(descriptor),
+                )
+            }
+        }
+
+    /** A paired device's Bluetooth just connected: the outbound iAP2 client tries at once instead of after its backoff. */
+    fun nudgeBluetooth() {
+        bluetoothClient?.nudge()
+    }
+
+    /** A non-CarPlay protocol was chosen and is waiting for its head unit (no CarPlay Bluetooth runs then). */
+    @Volatile
+    private var otherProtocolWaiting = false
 
     /**
      * Wireless CarPlay adapters read the phone's SDP records when they pair, and only later dial
@@ -774,13 +804,24 @@ object SessionController {
             return
         }
         connectCancelled = false
-        // Same switch for every protocol: a CarLife head unit may answer this connection instead of a CarPlay one
-        io.github.ezn24.droidcar.carlife.CarLifeController
-            .start(context)
-        io.github.ezn24.droidcar.iccoa.IccoaController
-            .start(context)
-        io.github.ezn24.droidcar.aa.AndroidAutoController
-            .start(context)
+        // Only the protocol chosen under "Start connection" runs (ConnectProtocolPrefs; ALL = every one, first to answer wins)
+        val protocol =
+            io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+                .get(context)
+        appendLog("SESSION: connecting with protocol ${protocol.name}")
+        if (protocol.carLife) {
+            io.github.ezn24.droidcar.carlife.CarLifeController
+                .start(context)
+        }
+        if (protocol.carLink) {
+            io.github.ezn24.droidcar.iccoa.IccoaController
+                .start(context)
+        }
+        if (protocol.androidAuto) {
+            io.github.ezn24.droidcar.aa.AndroidAutoController
+                .start(context)
+        }
+        otherProtocolWaiting = !protocol.carPlay
         // The desktop's app list takes seconds to scan with hundreds of apps: do it while Bluetooth / Wi-Fi / pairing run
         io.github.ezn24.droidcar.launcher.VirtualLauncher
             .warmAppsCache(context)
@@ -809,6 +850,11 @@ object SessionController {
         }
         CarPlayService
             .start(context)
+        if (!protocol.carPlay) {
+            // No CarPlay this time: no ctrl advertisement, no iAP2 Bluetooth; the chosen protocol waits for its head unit
+            phaseHint = UiStrings.text(R.string.phase_waiting_other_protocol)
+            return
+        }
         // Capability advertisement precedes the connection (catplay's approach: CarPlayCtrlServer advertises
         // `_carplay-ctrl._tcp` from the very start, then force_announce every 1s, and builds AirPlay only on a head-unit invitation).
         // We used to wait for 0x5703 before registering, so "head unit discovers the phone" always landed after the hotspot bind,
@@ -895,6 +941,7 @@ object SessionController {
         byUser: Boolean = false,
     ) {
         val hadProjection = CarPlayService.mediaProjection != null
+        if (!keepOtherProtocols) otherProtocolWaiting = false
         // CarLife follows the same connect / disconnect switch; an internal CarPlay teardown leaves a running
         // CarLife projection alone
         if (!keepOtherProtocols && (byUser || !io.github.ezn24.droidcar.carlife.CarLifeController.streaming)) {
@@ -1724,57 +1771,6 @@ object SessionController {
     /** `cmd wifi` can run only when Shizuku is ready (same guard as the other shell calls). */
     private fun shellWifiReady(): Boolean = appContext?.let { ShizukuGate.state(it) == ShizukuGate.State.READY } == true
 
-    /**
-     * When the system already has a same-named hotspot saved, ask the user whether to clear it (never delete on our own).
-     *
-     * Why ask instead of deleting directly: keeping it has legitimate uses - the user may want the system to auto-connect to the head unit,
-     * or the head-unit hotspot really has internet (some models provide data). Deleting only affects whether the system connects to it
-     * globally and automatically, and has nothing to do with this round's connection; choosing "keep" continues connecting normally.
-     *
-     * Asked once per SSID per process: pairing retries and endpoint handoff re-entry reach here again,
-     * and repeated dialogs would block the connection (measured 2026-10-18). The user's choice is remembered for this process.
-     *
-     * Blocks until the user chooses ([JOIN_DIALOG_TIMEOUT_S] timeout is treated as "keep" - no destructive action).
-     */
-    private fun promptForgetSavedNetworkIfAny(ssid: String) {
-        if (!forgetPromptHandled.add(ssid)) return
-        val ids = savedNetworkIds(ssid)
-        if (ids.isEmpty()) return
-        appendLog(
-            "WIFI: system already has hotspot \"$ssid\" saved (netId=${ids.joinToString(",")})" +
-                " - asking the user whether to clear it (keeping it also connects fine)",
-        )
-        val forget =
-            askWifiJoinChoice(
-                DialogSpec(
-                    title = "已保存该车机热点",
-                    message =
-                        "系统里保存过 \"$ssid\"。保留会让手机在进入范围时自动连接它，" +
-                            "若该热点没有互联网，可能导致手机无法使用移动数据。\n\n" +
-                            "「清除」只是不再自动连接，不影响本次使用；" +
-                            "如果车机热点本身提供网络，选「保留」。",
-                    positive = "清除保存",
-                    negative = "保留",
-                ),
-            )
-        if (connectCancelled) return
-        when (forget) {
-            true -> {
-                ids.forEach { id ->
-                    val result = Shell.exec("cmd wifi forget-network $id", 5_000L)
-                    appendLog(
-                        "WIFI: cleared the system-saved hotspot \"$ssid\" at the user's choice (netId=$id ok=${result.ok})",
-                    )
-                }
-            }
-
-            false -> appendLog("WIFI: the user chose to keep the system-saved \"$ssid\" - continuing with the app-specific network")
-
-            // Nobody answered (UI not in the foreground): treat as "keep", never delete a network without the user's confirmation
-            null -> appendLog("WIFI: nobody answered whether to clear the saved network - treated as keep (user config untouched)")
-        }
-    }
-
     /** Look up the ids of system-saved networks whose SSID exactly matches the target (`cmd wifi list-networks`). */
     private fun savedNetworkIds(ssid: String): List<Int> {
         val listing = Shell.exec("cmd wifi list-networks", 5_000L)
@@ -2226,16 +2222,22 @@ object SessionController {
             val identity = client.receiverIdentity()
             // The audio packaging parameters are settled (see AudioTuning) and no longer switchable
             val tuning = AudioTuning.RAW_SPF
-            val entry = AudioProfileMemory.load(context.applicationContext, identity)
-            if (entry.disabled) {
-                // Previously "all tiers cause teardown" automatically fell back to video only and made the user press
-                // "clear memory" in a dialog. The audio path is now AAC-LC and measured stable for a full 147s,
-                // so the old conclusion is no longer trustworthy: since the user chose "enable sound" on purpose, clear the memory and retry directly.
-                AudioProfileMemory.clearAll(context.applicationContext)
-                appendLog(
-                    "AUDIO: this head unit ($identity) had an old \"all tiers tear down the link\" memory, cleared automatically and retrying",
-                )
-            }
+            val loaded = AudioProfileMemory.load(context.applicationContext, identity)
+            // Previously "all tiers cause teardown" automatically fell back to video only and made the user press
+            // "clear memory" in a dialog. The audio path is now AAC-LC and measured stable for a full 147s,
+            // so the old conclusion is no longer trustworthy: since the user chose "enable sound" on purpose, retry directly.
+            // Only this head unit's memory is reset (clearAll wiped every car's), and this round starts from the
+            // empty entry (it kept the disabled one, so order() came back empty and the round went silent anyway).
+            val entry =
+                if (loaded.disabled) {
+                    AudioProfileMemory.reset(context.applicationContext, identity)
+                    appendLog(
+                        "AUDIO: this head unit ($identity) had an old \"all tiers tear down the link\" memory, cleared automatically and retrying",
+                    )
+                    AudioProfileMemory.Entry()
+                } else {
+                    loaded
+                }
             val candidates = client.audioCandidates(preferCompat = audioPreferCompat)
             val ordered = AudioProfileMemory.order(candidates, entry)
             if (ordered.isEmpty()) {
@@ -2372,14 +2374,14 @@ object SessionController {
             "AUDIO: ⚠ tier ${profile.label} was torn down by the head unit ${lived / 1000}s after streaming started - " +
                 "judged incompatible on this head unit (added to its list). " +
                 if (after.disabled) {
-                    "All tiers incompatible: the next connection will push video only (no head-unit sound)."
+                    "All tiers were torn down: the next connection clears this memory and tries every tier again."
                 } else {
                     "The next \"start connection\" switches to the next tier automatically; you can also pick \"enable sound (compatibility tier)\" directly."
                 },
         )
         uiHintSink?.invoke(
             if (after.disabled) {
-                "本车机音频不兼容，下次连接将自动只推视频"
+                "本车机所有音频档位都导致断开，下次连接会重新尝试"
             } else {
                 "该音频档位导致断开，已记录；重连会自动换档"
             },
@@ -3114,8 +3116,8 @@ object SessionController {
                                         // DiPlay's knob (4B) and telephony (1B) report lengths overlap with media keys,
                                         // so judging by length alone misfires (e.g. telephony usage 0xB3 would wrongly send "fast forward").
                                         val descriptor = uuid?.let { setup.hidDescriptors[it] }
-                                        val keyMap =
-                                            descriptor?.let(ConsumerKeys::parseDescriptor)
+                                        val hidClass = descriptor?.let(::hidClassOf)
+                                        val keyMap = hidClass?.consumer
                                         val rawValue =
                                             report
                                                 ?.takeIf { it.isNotEmpty() }
@@ -3133,9 +3135,7 @@ object SessionController {
                                         // Its 1-byte reports overlap media-key lengths, so it is told apart by descriptor only.
                                         val phoneKeys =
                                             if (consumerUsage == null) {
-                                                descriptor?.let {
-                                                    ConsumerKeys.parseDescriptor(it, ConsumerKeys.USAGE_PAGE_TELEPHONY)
-                                                }
+                                                hidClass?.phone
                                             } else {
                                                 null
                                             }
@@ -3163,8 +3163,7 @@ object SessionController {
                                             if (consumerUsage == null && navKeys.isEmpty() && report != null) {
                                                 // Touch format is decided by the device descriptor (Digitizer page + single-finger/multi-slot),
                                                 // and falls back to report length when no descriptor is available - not dependent on the head-unit model or uuid
-                                                val touchFormat =
-                                                    descriptor?.let(TouchReports::formatFromDescriptor)
+                                                val touchFormat = hidClass?.touch
                                                 TouchReports.parse(report, touchFormat)
                                             } else {
                                                 null

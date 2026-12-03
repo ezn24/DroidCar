@@ -55,7 +55,8 @@ class RecentAppsActivity : AppCompatActivity() {
 
     /**
      * iOS edit-mode wiggle: each icon rocks about ±1.5° with its own phase, which says "these can be removed" the way
-     * the home screen does. Stopped with the page (onDestroy), and only runs while this short-lived page is open.
+     * the home screen does. It runs for ~2.6 s after the page opens and then settles: an endless wiggle redrew the
+     * display on every vsync, so the compositor and encoder ran at full rate and bitrate the whole time the page was open.
      */
     private fun jiggle(view: View) {
         val phase = (jigglers.size % 3) * 40L
@@ -63,10 +64,21 @@ class RecentAppsActivity : AppCompatActivity() {
             .ofFloat(view, View.ROTATION, -1.5f, 1.5f)
             .apply {
                 duration = 130
-                repeatCount = android.animation.ValueAnimator.INFINITE
+                repeatCount = JIGGLE_SWINGS
                 repeatMode = android.animation.ValueAnimator.REVERSE
                 startDelay = phase
                 interpolator = android.view.animation.LinearInterpolator()
+                addListener(
+                    object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            view
+                                .animate()
+                                .rotation(0f)
+                                .setDuration(120)
+                                .start()
+                        }
+                    },
+                )
                 start()
             }.also { jigglers += it }
     }
@@ -293,7 +305,7 @@ class RecentAppsActivity : AppCompatActivity() {
                         val info = runCatching { packageManager.getApplicationInfo(pkg, 0) }.getOrNull()
                         val title = app?.label ?: info?.loadLabel(packageManager)?.toString() ?: pkg
                         val icon = app?.icon ?: info?.loadIcon(packageManager) ?: packageManager.defaultActivityIcon
-                        Entry(component, title, AppIcons.rounded(icon, 144))
+                        Entry(component, title, AppIcons.rounded(icon, 144, cache = false))
                     }
                 }
             runOnUiThread {
@@ -495,6 +507,8 @@ class RecentAppsActivity : AppCompatActivity() {
     }
 
     private companion object {
+        /** Swings of the edit-mode wiggle (130 ms each) before the icons settle. */
+        const val JIGGLE_SWINGS = 19
         const val COLUMNS = 4
         const val ENTER_MS = 260L
         const val EXIT_MS = 170L

@@ -1,7 +1,6 @@
 package io.github.ezn24.droidcar.transport
 
 import java.io.Closeable
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.PipedInputStream
@@ -96,7 +95,3 @@ class InMemoryStreamPair {
         }
     }
 }
-
-class DuplexClosedException(
-    message: String,
-) : IOException(message)
