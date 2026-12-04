@@ -14,7 +14,7 @@
     <string name="ui_020" formatted="false">車機熱點</string>
     <string name="ui_022" formatted="false">去連線</string>
     <string name="ui_029" formatted="false">假鎖屏（常亮 + 暗幕）</string>
-    <string name="ui_030" formatted="false">開：手機不鎖屏，閒置時蓋上暗幕（點兩下喚醒，蓋著時手機無法操作）。關：手機照常鎖屏（電源鍵也行），車機畫面不受影響（Android 14+）</string>
+    <string name="ui_030" formatted="false">開：不鎖屏，閒置時蓋上暗幕，點兩下喚醒。關：照常鎖屏，車機畫面不受影響。</string>
     <string name="ui_037" formatted="false">跟隨手機深淺色自動切換</string>
     <string name="ui_044" formatted="false">Shell 全域性狀態</string>
     <string name="ui_045" formatted="false">letterbox / 虛擬屏 / wm 覆蓋 —— 除錯排查用</string>
@@ -53,25 +53,25 @@
     <string name="ui_084" formatted="false">連線時真息屏</string>
     <string name="ui_085" formatted="false">開</string>
     <string name="ui_086" formatted="false">關</string>
-    <string name="ui_087" formatted="false">連線成功後物理斷電手機面板（系統保持喚醒、虛擬屏照常渲染）；關閉則只用暗幕。按電源鍵兩次可恢復螢幕。</string>
+    <string name="ui_087" formatted="false">連線後關閉手機面板，車機照常顯示。關閉則只蓋暗幕。</string>
     <string name="ui_088" formatted="false">上車自動連線</string>
-    <string name="ui_089" formatted="false">車機藍芽連上時自動拉起會話（需 Shizuku 已啟動）。需要「顯示在其他應用上層」許可權才能在後臺啟動；該許可權缺失時會自動補授。</string>
+    <string name="ui_089" formatted="false">車機藍牙連上時自動連線（需 Shizuku）。</string>
     <string name="ui_090" formatted="false">HID 原始日誌</string>
-    <string name="ui_091" formatted="false">鍵位校準用：開啟後每幀 HID 報文寫一行 HID-RAW（uuid + hex 位元組），對照按下方向盤/旋鈕時列印的位元組調整鍵位對映。平時請關閉，避免日誌刷屏。</string>
+    <string name="ui_091" formatted="false">校準按鍵用，把每個 HID 報文寫進日誌。平時請關閉。</string>
     <string name="ui_092" formatted="false">流解析度</string>
     <string name="ui_093" formatted="false">儲存後下次連線起效</string>
     <string name="ui_094" formatted="false">最高幀率</string>
     <string name="ui_095" formatted="false">實際幀率取車機支援的上限，最高不超過這裡；連線中切換即時生效</string>
     <string name="ui_096" formatted="false">觸控注入節流</string>
     <string name="ui_097" formatted="false">互動滯後但幀率正常（事件派發堆積）時調高試驗；拖動即時生效</string>
-    <string name="ui_098" formatted="false">調整 dock 欄桌布的暗幕透明度與高斯模糊程度，拖動即時生效。</string>
+    <string name="ui_098" formatted="false">Dock 後方桌布的暗度與模糊，即時生效。</string>
     <string name="ui_099" formatted="false">暗幕透明度</string>
     <string name="ui_100" formatted="false">背景模糊程度</string>
     <string name="ui_101" formatted="false">欄寬度</string>
-    <string name="ui_102" formatted="false">整條 Dock（圖示/時鐘/文字）等比縮放，50%–100%；儲存後下次連線起效</string>
+    <string name="ui_102" formatted="false">Dock 整體縮放 50%–100%，下次連線生效</string>
     <string name="ui_103" formatted="false">儀表盤地圖屏使用的地圖應用，選中即生效。</string>
-    <string name="ui_104" formatted="false">開啟後豎屏應用在車機屏以橫屏全屏渲染。開關本身持久儲存，下次連線自動生效；系統覆蓋僅在會話期間生效，會話結束自動復原，應用回到正常方向，無需手動處理。注意：部分介面文字可能變大或變小。切換開關時系統會立即重啟目標應用使其生效（正在執行的應用會丟失未儲存的介面狀態）。</string>
-    <string name="ui_105" formatted="false">超取樣以 1.5× 解析度渲染再縮回，豎屏應用頂部空帶更小；橫屏應用建議關閉（更清晰流暢）。自動 = 檢測為豎屏應用時開啟。</string>
+    <string name="ui_104" formatted="false">直式 App 在車機上以橫向全螢幕顯示，斷線後自動還原。切換時 App 會重啟，未儲存的內容可能遺失。</string>
+    <string name="ui_105" formatted="false">以 1.5 倍解析度渲染，減少直式 App 的黑邊；橫式 App 建議關閉。自動 = 直式 App 才開啟。</string>
     <string name="ui_106" formatted="false">自動</string>
     <string name="ui_107" formatted="false">開啟</string>
     <string name="ui_108" formatted="false">關閉</string>
@@ -287,18 +287,18 @@
     <string name="nav_accessibility_label">DroidCar 導航資訊</string>
     <string name="nav_accessibility_description">讓車機儀表板/抬頭顯示顯示 Waze、高德地圖的轉彎提示：只在連接車機時讀取這兩個 App 導航畫面上的距離、轉彎與到達時間文字，不讀取其他 App，也不會記錄或上傳。</string>
     <string name="ui_nav_cluster_title">儀表板導航資訊</string>
-    <string name="ui_nav_cluster_note">在支援的儀表板顯示轉彎提示。讀取高德和 Waze 需要無障礙權限。</string>
+    <string name="ui_nav_cluster_note">在支援的儀表板顯示轉彎提示。讀取高德和 Waze 用的無障礙服務只在連線時開啟。</string>
     <string name="phase_paired">配對完成，建立 CarPlay 會話…</string>
     <string name="phase_legacy">建立明文會話…</string>
     <string name="search_desktop_apps">搜尋應用名稱或套件名稱</string>
     <string name="no_matching_apps">沒有符合的應用程式</string>
     <string name="mute_phone_audio">連線時靜音手機媒體輸出</string>
-    <string name="mute_phone_audio_note">預設關閉。部分系統會連同播放擷取一起靜音，導致接收端無聲；關閉時手機可能同時播放。下次連線生效。</string>
+    <string name="mute_phone_audio_note">部分手機會連車機的聲音也一起靜音。下次連線生效。</string>
     <string name="swap_dashboard_panes">對調地圖與音樂位置</string>
     <string name="show_car_notifications">顯示車機通知橫幅</string>
-    <string name="car_notifications_note">需要通知使用權。顯示 5 秒，點擊開啟 App；右上角可關閉。鎖屏時隱藏訊息預覽。</string>
+    <string name="car_notifications_note">需要通知使用權。點橫幅開啟 App，鎖屏時隱藏內容。</string>
     <string name="show_assist_overlay">在車機顯示語音助理（實驗）</string>
-    <string name="assist_overlay_note">「Hey Google」喚出 Gemini 時，把它的原生浮層搬到車機上顯示，並暫時讓出儀表板卡片；點車機空白處或 dock 即關閉。需要 Shizuku。</string>
+    <string name="assist_overlay_note">說「Hey Google」時，Gemini 顯示在車機上；點空白處或 Dock 關閉。需要 Shizuku。</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">背景應用</string>
     <string name="recent_back">返回</string>
@@ -313,7 +313,7 @@
     <string name="dash_layout">窄螢幕儀表板版面</string>
     <string name="dash_layout_side">左右分屏</string>
     <string name="dash_layout_dock_bottom">Dock 在底部</string>
-    <string name="dash_layout_note">只在窄螢幕車機（如 800×480、16:9）生效，寬螢幕車機始終左右分屏；直式車機不受影響。下次連線生效。</string>
+    <string name="dash_layout_note">只影響窄螢幕車機，寬螢幕一律左右分屏。下次連線生效。</string>
     <string name="ui_041" formatted="false">車機設定</string>
     <!-- 手机侧 MD3 分页（2026-11-17） -->
     <string name="md_nav_connect">連線</string>
@@ -363,7 +363,7 @@
     <string name="disclaimer_hint_wait">請等待 %1$d 秒後接受</string>
     <string name="disclaimer_hint_scroll">請捲動閱讀至底部</string>
     <string name="md_car_screenshot">截取車機畫面</string>
-    <string name="md_car_screenshot_desc">把目前的車機畫面存成 PNG 到「下載/DroidCar」（需已連線）</string>
+    <string name="md_car_screenshot_desc">存成 PNG 到「下載/DroidCar」（需已連線）</string>
     <string name="md_car_screenshot_failed">截圖失敗：請先連線車機</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">通知 App</string>
@@ -372,13 +372,13 @@
     <string name="notif_apps_done">完成</string>
     <string name="notif_now">現在</string>
     <string name="chat_mode">平板版面</string>
-    <string name="chat_mode_note">WhatsApp、Telegram、LINE、Instagram、ChatGPT、YouTube 等 App 在車機上改用平板版面（字會小一些）；微信改用超取樣畫面，顯示聊天列表加對話的雙欄版面。下次打開 App 時生效。</string>
+    <string name="chat_mode_note">WhatsApp、Telegram、微信、ChatGPT、YouTube 等改用平板版面。下次打開 App 時生效。</string>
     <string name="assistive_dot">輔助小白點</string>
     <string name="assistive_dot_note">車機畫面頂部的小圓點，可拖動；點開有 返回 / 主頁 / 後台 三鍵。</string>
     <string name="assistive_dot_size">小白點大小</string>
 
     <string name="md_hooks">連線自動化</string>
-    <string name="md_hooks_desc">連上 / 斷開車機時發出你指定的 Intent（Tasker 等）</string>
+    <string name="md_hooks_desc">連上或斷開時發出自訂 Intent（如 Tasker）</string>
     <string name="md_hooks_connected">連線成功時</string>
     <string name="md_hooks_disconnected">斷開連線時</string>
     <string name="md_hooks_test">測試</string>
@@ -415,9 +415,9 @@
     <string name="md_wait_reconnect">車機斷開後等待回連</string>
     <string name="md_wait_reconnect_desc">關閉時，車機主動斷開就結束連線、收起藍牙與熱點</string>
     <string name="clarity_first">清晰優先</string>
-    <string name="clarity_first_note">畫面編碼改用 High profile，文字更清晰。少數車機可能因此黑屏，遇到請關閉。下次連線生效。</string>
+    <string name="clarity_first_note">文字更清晰；少數車機會黑屏，遇到請關閉。下次連線生效。</string>
     <string name="hevc_video">HEVC 編碼（車機支援時自動）</string>
-    <string name="hevc_video_note">車機宣告支援 H.265 時自動使用，同畫質下流量約省三到五成；關閉則一律用 H.264。只在測試台驗證過，車機黑屏請關閉。下次連線生效。</string>
+    <string name="hevc_video_note">車機支援時改用 H.265，省三到五成流量。車機黑屏請關閉。下次連線生效。</string>
     <string name="call_incoming">來電</string>
     <string name="call_active">通話中</string>
     <string name="call_unknown">未知來電</string>

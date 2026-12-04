@@ -11,7 +11,7 @@
 
 ---
 
-DroidCar 讓 Android 手機在無線 CarPlay 裡取代 iPhone 的角色。車機看到的是一支 CarPlay 手機，照平常的方式連線：不用轉接盒，也不用改車。車機螢幕上是 DroidCar 的車機桌面，有地圖、音樂和手機上的 App，直接用車機的觸控螢幕和旋鈕操作。不需 root，只需要 [Shizuku](https://shizuku.rikka.app/)。百度 CarLife、ICCOA CarLink 與 Android Auto 車機也有實驗性支援，共用同一套車機桌面。
+DroidCar 讓 Android 手機在無線 CarPlay 裡取代 iPhone：車機照常連線，不用轉接盒也不用改車。車機上是 DroidCar 的桌面，有地圖、音樂和手機上的 App，用車機觸控與旋鈕操作。不需 root，只需要 [Shizuku](https://shizuku.rikka.app/)。CarLife、ICCOA CarLink 與 Android Auto 車機為實驗性支援。
 
 > **非官方專案**：與 Apple Inc. 及任何汽車製造商無關，未獲授權或認證，**不是 MFi 產品**。CarPlay / AirPlay 是 Apple Inc. 的商標，僅用於說明相容目標。
 >
@@ -69,33 +69,18 @@ Google 地圖和 Waze（以 Morphe 打補丁）會顯示它們的 Android Auto �
 
 ## 功能
 
-- **儀表板**：連線後直接進入地圖與音樂分屏。地圖卡可以直接拖動、縮放；從儀表板往左拖可翻到應用頁，頁面跟著手指移動。翻頁時不會誤觸音樂卡。
-- **依解析度自動排版**：寬螢幕（如 1920×720）左右分屏；窄螢幕（如 800×480、16:9）預設 Dock 在底部，也可以在設定改回左右分屏。
-- **地圖**：記住最後使用的地圖 App，下次連線沿用；也可以在 **車機設定 → 預設地圖** 手動選擇任何已安裝的 App。
-- **地圖的 Android Auto 車機介面**：打過補丁、接受其他車機主機的 Google 地圖與 Waze，會在車機地圖上顯示它們在 Android Auto 的車機介面（搜尋、地圖按鈕、轉彎卡），導航資訊也會送到儀表。見 [Google 地圖與 Waze 的 Android Auto 車機介面](#google-地圖與-waze-的-android-auto-車機介面)。
-- **音樂**：點音樂卡開啟音樂 App；方向盤媒體鍵可切歌。
-- **聲音走車機**：Shizuku 就緒時直接擷取系統播放的聲音，不需要螢幕錄製授權彈窗；只擷取播放的聲音，不會為此錄製手機麥克風。
-- **Gemini 上車（實驗性）**：說「Hey Google」時，Gemini 的浮層與動畫直接顯示在車機上，可觸控操作。
-- **Dock**：顯示時間、訊號、Wi-Fi 與電量（充電時顯示綠色），背景應用可從主畫面的「背景應用」切換或關閉。
-- **車機桌布**：內建多款桌布，深色與淺色模式可分別設定，跟隨手機自動切換；也能從相簿選圖。
-- **手機介面**：Material Design 3，底部分為「連線 / 車機 / 診斷」三頁；深淺色跟隨手機，主色跟隨系統。
-- **多種車機協定**：在「啟動連線」下方選擇 CarPlay、百度 CarLife、ICCOA CarLink 或 Android Auto，連線時只啟動所選的協定。後三者為實驗性功能，見[路線圖](#路線圖)。
-- **多語言**：繁體中文、簡體中文、英文，可在 **車機設定 → 顯示 → 語言** 切換。
-- **車機畫面截圖**：在「診斷」頁一鍵把目前車機畫面存成 PNG（存到「下載/DroidCar」）。
-- **車機麥克風**：任何 App 開始錄音（語音搜尋、語音訊息、Gemini、WhatsApp / Telegram / 微信通話等）時，自動改用車機麥克風收音，結束後還原手機麥克風（已在 WinPlay 驗證，真車待測）。
-- **車機接聽電話**：手機來電與通話中（一般電話、WhatsApp、Telegram、微信）會在儀表板的音樂卡位置顯示來電者名稱、頭像，以及接聽 / 拒接或靜音 / 掛斷按鈕；WhatsApp、Telegram、微信主動撥出也會顯示。沒有通話按鈕的 App（微信）會在車機上開啟它自己的通話畫面。網路通話時對方的聲音從車機播出，並改用車機麥克風（已在 WinPlay 驗證，尚未實車測試）。
-- **車輛儀表與 HUD**：把 Google 地圖、Waze、高德地圖的轉彎導航（轉彎方向、距離、道路名稱、預計到達時間與車道指示）以及正在播放的歌曲與專輯封面，送到支援在儀表或抬頭顯示器顯示 CarPlay 資訊的車上。在 **快速設定 → 儀表板導航資訊** 開啟；Waze 與高德需要的無障礙服務由本應用透過 Shizuku 開啟（已在 WinPlay 驗證，尚未實車測試）。
-- **儀表副螢幕**：有第二塊儀表螢幕（alternate screen）的車機會收到獨立的畫面串流，依車機要求顯示地圖、轉向卡片或兩者並排（已用 ChairPlay 驗證，尚未實車測試）。
-- **旋鈕與實體按鍵**：旋鈕、搖桿與 Home / 返回鍵會在 Dock、主畫面、儀表板、車機設定和後台管理上移動外框，按下即開啟；在儀表板上按一次確定才操作地圖或音樂 App 本身。實體返回鍵的邏輯與輔助小白點相同（已用 ChairPlay 驗證，尚未實車測試）。
-- **多指觸控**：車機回報多指時，可雙指縮放地圖與相片。
-- **鎖屏繼續投放**：手機鎖屏時畫面照常投到車機；可在主頁選擇真鎖屏或假鎖屏（螢幕常亮 + 暗幕）。
-- **回到車機原廠選單**：桌面上帶車廠標誌的圖示可把畫面交還車機，按車機的 CarPlay 鍵即回到 DroidCar。
-- **輔助小白點**：車機畫面最上層的小圓點，可拖動，點開有返回 / 主頁 / 後台三鍵；在儀表板時「返回」會發給最後操作的地圖或音樂 App。大小可在 **車機設定 → 顯示** 調整，深淺色跟隨手機。
-- **手機快速設定**：在手機主頁的 **快速設定** 可開關輔助小白點、儀表板導航資訊及車機通知橫幅。
-- **車機通知**：CarPlay 風格橫幅，顯示 App 圖示，從上方滑入，可點 × 或往上滑關閉；可另外指定只顯示哪些 App 的通知。
-- **平板版面**：WhatsApp、Telegram、LINE、Instagram、ChatGPT、YouTube 等在車機上改用平板雙欄版面；Discord 以手機密度渲染，修正文字被截斷。
-- **連線自動化**：連線成功 / 斷開時發出自訂 Intent（類似 MacroDroid「傳送 Intent」：廣播 / Activity / 服務、Action、套件、Extras 等），可搭配 Tasker 使用。
-- **連線頁開關**：「車機聲音」決定是否推送聲音，不再每次連線前詢問；「車機斷開後等待回連」預設關閉，車機斷開即收起藍牙與熱點。斷線後會自動清除 App 存入系統的車機熱點，手機最近任務也不會留下車機上的 App。
+- **儀表板**：地圖與音樂分屏，地圖可直接操作，往左拖進入應用頁。版面依螢幕調整（寬螢幕左右分屏，窄螢幕 Dock 在底部）。
+- **地圖**：可用任何已安裝的 App；打過補丁的 Google 地圖與 Waze 會顯示 Android Auto 車機介面（[說明](#google-地圖與-waze-的-android-auto-車機介面)）。
+- **聲音與麥克風**：播放的聲音直接送到車機，不需授權彈窗；App 錄音時改用車機麥克風。
+- **通話**：一般電話、WhatsApp、Telegram、微信的通話顯示在儀表板，可接聽、掛斷；網路通話的聲音從車機播出。
+- **儀表與 HUD**：轉彎導航、車道與正在播放的歌曲送到儀表、抬頭顯示器或儀表副螢幕。
+- **Gemini**：說「Hey Google」，Gemini 顯示在車機上（實驗性）。
+- **操作**：多指觸控、旋鈕與 Home / 返回鍵、方向盤媒體鍵、輔助小白點。
+- **車機通知**：CarPlay 風格橫幅，可只顯示指定 App。
+- **平板版面**：WhatsApp、Telegram、微信、ChatGPT、YouTube 等改用平板版面。
+- **鎖屏投放**：手機鎖屏時繼續投放；假鎖屏雙擊喚醒。
+- **協定**：CarPlay，以及實驗性的 CarLife、ICCOA CarLink、Android Auto（[路線圖](#路線圖)）。
+- **其他**：車機桌布、連線自動化（可搭配 Tasker 的 Intent）、車機截圖、繁中 / 簡中 / 英文。
 
 ## 路線圖
 
@@ -132,15 +117,14 @@ Google 地圖和 Waze（以 Morphe 打補丁）會顯示它們的 Android Auto �
 
 ## Google 地圖與 Waze 的 Android Auto 車機介面
 
-商店版的 Google 地圖和 Waze 只對 Google 的 Android Auto 顯示車機介面。用 [Morphe](https://github.com/MorpheApp/morphe-manager) 打補丁後，它們也會接受 DroidCar，車機地圖就會顯示它們在 Android Auto 的車機介面，而不是手機版畫面：搜尋與目的地清單、地圖按鈕、轉彎卡與車道指示，App 自己的導航資訊也會送到儀表 / HUD。
-
+商店版的 Google 地圖和 Waze 只對 Google 的 Android Auto 顯示車機介面。用 [Morphe](https://github.com/MorpheApp/morphe-manager) 打補丁後也會接受 DroidCar：車機地圖改顯示它們的 Android Auto 介面，導航資訊也送到儀表。
 
 1. 用 Morphe Manager 為 App 打補丁並安裝：
    - **Google 地圖**：帶有 **Native navigation for any Android Auto host** 補丁的補丁包，例如 [JohnInNL 的補丁](https://gitlab.com/johninnld/nl-morphe-patches)。
    - **Waze**：帶有 **Accept AARE as car host** 補丁的補丁包，例如 [Forsigh 的補丁](https://github.com/Forsigh/waze-patches)。
 2. 在 **車機設定 → 預設地圖** 選擇打過補丁的 App（或在車機上切換過去）。
 
-不需要任何開關：只要地圖 App 提供車機介面並接受 DroidCar，就會自動使用。拒絕的 App（未打補丁的商店版）會自動改用手機版畫面，直到 App 更新前不會再嘗試。
+不需要開關。拒絕 DroidCar 的 App 會改用手機版畫面，App 更新前不再嘗試。
 
 ## 測試狀況
 

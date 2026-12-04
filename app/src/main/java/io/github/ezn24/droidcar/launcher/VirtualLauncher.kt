@@ -1528,9 +1528,6 @@ object VirtualLauncher {
                 // Covers the whole path "Shizuku was not ready at app start and became ready later".
                 Bg.run("notification-access-session") {
                     NotificationAccess.ensureGranted(context.applicationContext, log)
-                    // Cluster navigation info (only if the user opted in): a reinstall / force-stop drops the service
-                    io.github.ezn24.droidcar.nav.NavAccessibilityAccess
-                        .ensureEnabled(context.applicationContext, log)
                 }
                 // Delete again 8 seconds later: session start is busy creating displays / launching the map / producing the first frame,
                 // and dumpsys competes with it for CPU and binder

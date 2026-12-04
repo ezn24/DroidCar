@@ -14,7 +14,7 @@
     <string name="ui_020" formatted="false">车机热点</string>
     <string name="ui_022" formatted="false">去连接</string>
     <string name="ui_029" formatted="false">假锁屏（常亮 + 暗幕）</string>
-    <string name="ui_030" formatted="false">开：手机不锁屏，闲置时盖上暗幕（点两下唤醒，盖着时手机无法操作）。关：手机照常锁屏（电源键也行），车机画面不受影响（Android 14+）</string>
+    <string name="ui_030" formatted="false">开：不锁屏，闲置时盖上暗幕，点两下唤醒。关：照常锁屏，车机画面不受影响。</string>
     <string name="ui_037" formatted="false">跟随手机深浅色自动切换</string>
     <string name="ui_044" formatted="false">Shell 全局状态</string>
     <string name="ui_045" formatted="false">letterbox / 虚拟屏 / wm 覆盖 —— 调试排查用</string>
@@ -53,25 +53,25 @@
     <string name="ui_084" formatted="false">连接时真息屏</string>
     <string name="ui_085" formatted="false">开</string>
     <string name="ui_086" formatted="false">关</string>
-    <string name="ui_087" formatted="false">连接成功后物理断电手机面板（系统保持唤醒、虚拟屏照常渲染）；关闭则只用暗幕。按电源键两次可恢复屏幕。</string>
+    <string name="ui_087" formatted="false">连接后关闭手机面板，车机照常显示。关闭则只盖暗幕。</string>
     <string name="ui_088" formatted="false">上车自动连接</string>
-    <string name="ui_089" formatted="false">车机蓝牙连上时自动拉起会话（需 Shizuku 已启动）。需要「显示在其他应用上层」权限才能在后台启动；该权限缺失时会自动补授。</string>
+    <string name="ui_089" formatted="false">车机蓝牙连上时自动连接（需 Shizuku）。</string>
     <string name="ui_090" formatted="false">HID 原始日志</string>
-    <string name="ui_091" formatted="false">键位校准用：打开后每帧 HID 报文写一行 HID-RAW（uuid + hex 字节），对照按下方向盘/旋钮时打印的字节调整键位映射。平时请关闭，避免日志刷屏。</string>
+    <string name="ui_091" formatted="false">校准按键用，把每个 HID 报文写进日志。平时请关闭。</string>
     <string name="ui_092" formatted="false">流分辨率</string>
     <string name="ui_093" formatted="false">保存后下次连接起效</string>
     <string name="ui_094" formatted="false">最高帧率</string>
     <string name="ui_095" formatted="false">实际帧率取车机支持的上限，最高不超过这里；连接中切换实时生效</string>
     <string name="ui_096" formatted="false">触摸注入节流</string>
     <string name="ui_097" formatted="false">交互滞后但帧率正常（事件派发堆积）时调高试验；拖动即时生效</string>
-    <string name="ui_098" formatted="false">调整 dock 栏壁纸的暗幕透明度与高斯模糊程度，拖动即时生效。</string>
+    <string name="ui_098" formatted="false">Dock 后方壁纸的暗度与模糊，实时生效。</string>
     <string name="ui_099" formatted="false">暗幕透明度</string>
     <string name="ui_100" formatted="false">背景模糊程度</string>
     <string name="ui_101" formatted="false">栏宽度</string>
-    <string name="ui_102" formatted="false">整条 Dock（图标/时钟/文字）等比缩放，50%–100%；保存后下次连接起效</string>
+    <string name="ui_102" formatted="false">Dock 整体缩放 50%–100%，下次连接生效</string>
     <string name="ui_103" formatted="false">仪表盘地图屏使用的地图应用，选中即生效。</string>
-    <string name="ui_104" formatted="false">开启后竖屏应用在车机屏以横屏全屏渲染。开关本身持久保存，下次连接自动生效；系统覆盖仅在会话期间生效，会话结束自动复原，应用回到正常方向，无需手动处理。注意：部分界面文字可能变大或变小。切换开关时系统会立即重启目标应用使其生效（正在运行的应用会丢失未保存的界面状态）。</string>
-    <string name="ui_105" formatted="false">超采样以 1.5× 分辨率渲染再缩回，竖屏应用顶部空带更小；横屏应用建议关闭（更清晰流畅）。自动 = 检测为竖屏应用时开启。</string>
+    <string name="ui_104" formatted="false">竖屏应用在车机上以横屏全屏显示，断开后自动还原。切换时应用会重启，未保存的内容可能丢失。</string>
+    <string name="ui_105" formatted="false">以 1.5 倍分辨率渲染，减少竖屏应用的黑边；横屏应用建议关闭。自动 = 竖屏应用才开启。</string>
     <string name="ui_106" formatted="false">自动</string>
     <string name="ui_107" formatted="false">开启</string>
     <string name="ui_108" formatted="false">关闭</string>
@@ -287,18 +287,18 @@
     <string name="nav_accessibility_label">DroidCar 导航资讯</string>
     <string name="nav_accessibility_description">让车机仪表盘/抬头显示显示 Waze、高德地图的转弯提示：只在连接车机时读取这两个 App 导航画面上的距离、转弯与到达时间文字，不读取其他 App，也不会记录或上传。</string>
     <string name="ui_nav_cluster_title">仪表盘导航资讯</string>
-    <string name="ui_nav_cluster_note">在支持的仪表盘显示转弯提示。读取高德和 Waze 需要无障碍权限。</string>
+    <string name="ui_nav_cluster_note">在支持的仪表盘显示转弯提示。读取高德和 Waze 用的无障碍服务只在连接时开启。</string>
     <string name="phase_paired">配对完成，建立 CarPlay 会话…</string>
     <string name="phase_legacy">建立明文会话…</string>
     <string name="search_desktop_apps">搜索应用名称或包名</string>
     <string name="no_matching_apps">没有匹配的应用</string>
     <string name="mute_phone_audio">连接时静音手机媒体输出</string>
-    <string name="mute_phone_audio_note">默认关闭。部分系统会把播放捕获一并静音，导致接收端无声；关闭时手机可能同时播放。下次连接生效。</string>
+    <string name="mute_phone_audio_note">部分手机会连车机的声音也一起静音。下次连接生效。</string>
     <string name="swap_dashboard_panes">对调地图与音乐位置</string>
     <string name="show_car_notifications">显示车机通知横幅</string>
-    <string name="car_notifications_note">需要通知使用权。显示 5 秒，点击打开应用；右上角可关闭。锁屏时隐藏消息预览。</string>
+    <string name="car_notifications_note">需要通知使用权。点横幅打开应用，锁屏时隐藏内容。</string>
     <string name="show_assist_overlay">在车机显示语音助理（实验）</string>
-    <string name="assist_overlay_note">「Hey Google」唤出 Gemini 时，把它的原生浮层搬到车机上显示，并暂时让出仪表盘卡片；点车机空白处或 dock 即关闭。需要 Shizuku。</string>
+    <string name="assist_overlay_note">说「Hey Google」时，Gemini 显示在车机上；点空白处或 Dock 关闭。需要 Shizuku。</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">后台应用</string>
     <string name="recent_back">返回</string>
@@ -313,7 +313,7 @@
     <string name="dash_layout">窄屏仪表盘版面</string>
     <string name="dash_layout_side">左右分屏</string>
     <string name="dash_layout_dock_bottom">Dock 在底部</string>
-    <string name="dash_layout_note">只在窄屏车机（如 800×480、16:9）生效，宽屏车机始终左右分屏；竖屏车机不受影响。下次连接生效。</string>
+    <string name="dash_layout_note">只影响窄屏车机，宽屏一律左右分屏。下次连接生效。</string>
     <string name="ui_041" formatted="false">车机设置</string>
     <!-- 手机侧 MD3 分页（2026-11-17） -->
     <string name="md_nav_connect">连线</string>
@@ -363,7 +363,7 @@
     <string name="disclaimer_hint_wait">请等待 %1$d 秒后接受</string>
     <string name="disclaimer_hint_scroll">请滑动阅读至底部</string>
     <string name="md_car_screenshot">截取车机画面</string>
-    <string name="md_car_screenshot_desc">把当前车机画面存成 PNG 到「下载/DroidCar」（需已连接）</string>
+    <string name="md_car_screenshot_desc">存成 PNG 到「下载/DroidCar」（需已连接）</string>
     <string name="md_car_screenshot_failed">截图失败：请先连接车机</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">通知 App</string>
@@ -372,13 +372,13 @@
     <string name="notif_apps_done">完成</string>
     <string name="notif_now">现在</string>
     <string name="chat_mode">平板版面</string>
-    <string name="chat_mode_note">WhatsApp、Telegram、LINE、Instagram、ChatGPT、YouTube 等 App 在车机上改用平板版面（字会小一些）；微信改用超采样画面，显示聊天列表加对话的双栏版面。下次打开 App 时生效。</string>
+    <string name="chat_mode_note">WhatsApp、Telegram、微信、ChatGPT、YouTube 等改用平板布局。下次打开 App 时生效。</string>
     <string name="assistive_dot">辅助小白点</string>
     <string name="assistive_dot_note">车机画面顶部的小圆点，可拖动；点开有 返回 / 主页 / 后台 三键。</string>
     <string name="assistive_dot_size">小白点大小</string>
 
     <string name="md_hooks">连接自动化</string>
-    <string name="md_hooks_desc">连上 / 断开车机时发出你指定的 Intent（Tasker 等）</string>
+    <string name="md_hooks_desc">连上或断开时发出自定义 Intent（如 Tasker）</string>
     <string name="md_hooks_connected">连接成功时</string>
     <string name="md_hooks_disconnected">断开连接时</string>
     <string name="md_hooks_test">测试</string>
@@ -415,9 +415,9 @@
     <string name="md_wait_reconnect">车机断开后等待回连</string>
     <string name="md_wait_reconnect_desc">关闭时，车机主动断开就结束连接、收起蓝牙与热点</string>
     <string name="clarity_first">清晰优先</string>
-    <string name="clarity_first_note">画面编码改用 High profile，文字更清晰。少数车机可能因此黑屏，遇到请关闭。下次连接生效。</string>
+    <string name="clarity_first_note">文字更清晰；少数车机会黑屏，遇到请关闭。下次连接生效。</string>
     <string name="hevc_video">HEVC 编码（车机支持时自动）</string>
-    <string name="hevc_video_note">车机声明支持 H.265 时自动使用，同画质下流量约省三到五成；关闭则一律用 H.264。只在测试台验证过，车机黑屏请关闭。下次连接生效。</string>
+    <string name="hevc_video_note">车机支持时改用 H.265，省三到五成流量。车机黑屏请关闭。下次连接生效。</string>
     <string name="call_incoming">来电</string>
     <string name="call_active">通话中</string>
     <string name="call_unknown">未知来电</string>

@@ -263,7 +263,16 @@ class Iap2BluetoothClient(
                         }
                     }
                 }
-                val socket = tryConnect(device)
+                var socket = tryConnect(device)
+                // An explicitly chosen head unit whose SDP has no iAP2 record (#33): try RFCOMM channels directly.
+                if (socket == null &&
+                    targetProvider() != null &&
+                    running &&
+                    generation.get() == myGeneration &&
+                    !awaitIap2Service(device)
+                ) {
+                    socket = connectWithoutSdp(device, name, myGeneration)
+                }
                 if (socket != null) {
                     log("BT-C: connected to the wireless iAP2 service of $name (RFCOMM established)")
                     BtSessionGate.lastPeerAddress = device.address
@@ -351,6 +360,92 @@ class Iap2BluetoothClient(
             runCatching { socket.close() }
             null
         }
+    }
+
+    /** Address -> uptime of the last full channel scan without a hit ([RfcommChannelScan.RESCAN_AFTER_MILLIS]). */
+    private val lastChannelScanAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * The head unit lists no iAP2 service in SDP (some hide it from non-Apple phones, upstream #33): try RFCOMM
+     * channels directly and keep the first one that answers the iAP2 detect marker. The channel that worked before is
+     * tried every round; a full scan runs at most once per [RfcommChannelScan.RESCAN_AFTER_MILLIS].
+     */
+    @SuppressLint("MissingPermission")
+    private fun connectWithoutSdp(
+        device: BluetoothDevice,
+        name: String,
+        myGeneration: Long,
+    ): BluetoothSocket? {
+        val address = device.address
+        val remembered = RfcommChannelScan.remembered(context, address)
+        val now = android.os.SystemClock.uptimeMillis()
+        val fullScan = now - (lastChannelScanAt[address] ?: Long.MIN_VALUE / 2) >= RfcommChannelScan.RESCAN_AFTER_MILLIS
+        val channels =
+            when {
+                fullScan -> RfcommChannelScan.order(remembered)
+                remembered != null -> listOf(remembered)
+                else -> return null
+            }
+        if (fullScan) {
+            val listed = runCatching { device.uuids?.joinToString { it.uuid.toString() } }.getOrNull() ?: "none"
+            log("BT-C: $name lists no iAP2 service in SDP (listed: $listed); trying RFCOMM channels directly")
+        }
+        for (channel in channels) {
+            if (!running || generation.get() != myGeneration) return null
+            probeChannel(device, channel)?.let { socket ->
+                RfcommChannelScan.remember(context, address, channel)
+                lastChannelScanAt.remove(address)
+                log("BT-C: $name answered iAP2 on RFCOMM channel $channel (no SDP record)")
+                return socket
+            }
+        }
+        if (fullScan) {
+            lastChannelScanAt[address] = android.os.SystemClock.uptimeMillis()
+            log("BT-C: no RFCOMM channel of $name answered iAP2; next scan in ${RfcommChannelScan.RESCAN_AFTER_MILLIS / 1000} s")
+        }
+        return null
+    }
+
+    /** Connect to one RFCOMM channel (hidden `createRfcommSocket(int)`), send the detect marker and wait for an iAP2 answer. */
+    @SuppressLint("MissingPermission", "DiscouragedPrivateApi")
+    private fun probeChannel(
+        device: BluetoothDevice,
+        channel: Int,
+    ): BluetoothSocket? {
+        val socket =
+            runCatching {
+                BluetoothDevice::class.java
+                    .getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                    .invoke(device, channel) as BluetoothSocket
+            }.getOrNull() ?: return null
+        currentSocket.set(socket)
+        try {
+            socket.connect()
+            socket.outputStream.write(RfcommChannelScan.DETECT)
+            socket.outputStream.flush()
+            val input = socket.inputStream
+            val buf = ByteArray(64)
+            var length = 0
+            val deadline = android.os.SystemClock.uptimeMillis() + RfcommChannelScan.ANSWER_TIMEOUT_MILLIS
+            // BluetoothSocket has no read timeout: poll available() so a silent channel cannot hang the loop.
+            while (android.os.SystemClock.uptimeMillis() < deadline && length < buf.size) {
+                val available = input.available()
+                if (available <= 0) {
+                    Thread.sleep(40)
+                    continue
+                }
+                val read = input.read(buf, length, minOf(available, buf.size - length))
+                if (read < 0) break
+                length += read
+                if (RfcommChannelScan.looksLikeIap2(buf, length)) return socket
+            }
+        } catch (_: IOException) {
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        currentSocket.compareAndSet(socket, null)
+        runCatching { socket.close() }
+        return null
     }
 
     private fun runSession(socket: BluetoothSocket) {

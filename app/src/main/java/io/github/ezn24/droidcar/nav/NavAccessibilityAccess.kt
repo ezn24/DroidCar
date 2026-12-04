@@ -6,8 +6,9 @@ import io.github.ezn24.droidcar.shizuku.Shell
 /**
  * Turns [NavAccessibilityService] on through Shizuku, the same way notification access is granted
  * (shell holds WRITE_SECURE_SETTINGS). Opt-in: only when the user switched "cluster navigation info" on
- * ([enabledByUser]); then every session attach re-checks it, because a force-stop or reinstall removes the service
- * from the system list (measured on the S24).
+ * ([enabledByUser]), and only while a car session runs ([sessionActive], user request 2026-12-04): the service is put
+ * in the system list when a session connects and taken out when it ends, so it is not left on between drives. App
+ * start removes a leftover from a crashed session ([sync] outside a session).
  *
  * The system setting is one `:`-joined list shared by every accessibility service: entries are compared exactly and
  * only our own entry is ever added or removed, never the user's other services.
@@ -15,6 +16,10 @@ import io.github.ezn24.droidcar.shizuku.Shell
 object NavAccessibilityAccess {
     private const val PREFS = "settings"
     private const val KEY = "nav_cluster"
+
+    /** A car session is connected (set by SessionHooks for every protocol). */
+    @Volatile
+    var sessionActive = false
 
     fun enabledByUser(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
@@ -30,13 +35,13 @@ object NavAccessibilityAccess {
         CarRouteGuidance.setEnabled(enabled)
     }
 
-    /** Apply the current preference on a worker, including after rapid switch changes. */
+    /** Apply the preference and session state on a worker, including after rapid switch changes. */
     @Synchronized
     fun sync(
         context: Context,
         log: (String) -> Unit,
     ): Boolean {
-        if (enabledByUser(context)) return ensureEnabled(context, log)
+        if (enabledByUser(context) && sessionActive) return ensureEnabled(context, log)
         disable(context, log)
         return false
     }
@@ -75,7 +80,7 @@ object NavAccessibilityAccess {
         context: Context,
         log: (String) -> Unit,
     ): Boolean {
-        if (!enabledByUser(context)) return false
+        if (!enabledByUser(context) || !sessionActive) return false
         val entry = NavAccessibilityService.component(context).flattenToString()
         val current = read()
         if (entriesOf(current).any { it.equals(entry, ignoreCase = true) }) return true
@@ -93,8 +98,9 @@ object NavAccessibilityAccess {
         return false
     }
 
-    /** User switched it off: remove only our entry. */
-    private fun disable(
+    /** Switched off or the session ended: remove only our entry. */
+    @Synchronized
+    fun disable(
         context: Context,
         log: (String) -> Unit,
     ) {

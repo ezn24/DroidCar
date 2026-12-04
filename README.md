@@ -11,7 +11,7 @@
 
 ---
 
-DroidCar lets an Android phone take the iPhone's place in wireless CarPlay. The head unit sees a CarPlay phone and connects the way it always does: no dongle, no changes to the car. On its screen you get DroidCar's car launcher with maps, music and the apps on your phone, controlled with the head unit's touchscreen and knob. No root is needed, only [Shizuku](https://shizuku.rikka.app/). Baidu CarLife, ICCOA CarLink and Android Auto head units have experimental support with the same launcher.
+DroidCar lets an Android phone take the iPhone's place in wireless CarPlay: the car connects as usual, with no dongle and no changes. Its screen shows DroidCar's launcher with maps, music and your phone's apps, run by the car's touchscreen and knob. No root, only [Shizuku](https://shizuku.rikka.app/). CarLife, ICCOA CarLink and Android Auto head units are experimental.
 
 > **Unofficial project**: not affiliated with Apple Inc. or any car manufacturer, not authorized or certified, and **not an MFi product**. CarPlay and AirPlay are trademarks of Apple Inc., mentioned only to describe compatibility.
 >
@@ -69,33 +69,18 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 
 ## Features
 
-- **Dashboard**: after connecting you land on a map + music split view. The map card can be dragged and zoomed directly; drag left from the dashboard to reach the app pages, and the page follows your finger. Swiping no longer opens the music app by accident.
-- **Layout adapts to resolution**: wide screens (e.g. 1920×720) split side by side; narrow screens (e.g. 800×480, 16:9) default to a bottom Dock, which you can switch back to side by side in settings.
-- **Maps**: remembers the last map app you used and keeps it for the next connection; you can also pick any installed app under **Car settings → Default map**.
-- **Android Auto car screen for maps**: Google Maps and Waze builds patched to accept other car hosts show their Android Auto screen on the car map (search, map buttons, turn cards), and their turn-by-turn data goes to the cluster. See [Android Auto car screen for Google Maps and Waze](#android-auto-car-screen-for-google-maps-and-waze).
-- **Music**: tap the music card to open your music app; steering-wheel media keys skip tracks.
-- **Audio through the car**: with Shizuku ready, system playback audio is captured directly, with no screen-recording consent dialog. Only playback audio is captured; the phone's microphone is not recorded for this.
-- **Gemini in the car (experimental)**: when you say "Hey Google", the Gemini overlay and animation show up on the head unit and respond to touch.
-- **Dock**: shows time, signal, Wi-Fi and battery (green while charging); running apps can be switched or closed from "Recent apps" on the home grid.
-- **Car wallpapers**: built-in wallpapers, set separately for dark and light mode and switched automatically with the phone; you can also pick your own photo.
-- **Phone UI**: Material Design 3 with three tabs at the bottom — Connect / Car / Diagnostics; follows the phone's dark/light mode and system accent color.
-- **Several head-unit protocols**: pick CarPlay, Baidu CarLife, ICCOA CarLink or Android Auto under **Start connection**, and only that protocol is started. The last three are experimental, see the [Roadmap](#roadmap).
-- **Languages**: Traditional Chinese, Simplified Chinese and English, switchable under **Car settings → Display → Language**.
-- **Car screen capture**: one tap on the Diagnostics tab saves the current head-unit screen as a PNG (in Download/DroidCar).
-- **Car microphone**: when any app starts recording (voice search, voice messages, Gemini, WhatsApp / Telegram / WeChat calls…), audio comes from the car's microphone instead, and the phone mic is restored afterwards (verified with WinPlay; not yet tested in a real car).
-- **Calls on the car**: incoming and ongoing calls (phone, WhatsApp, Telegram, WeChat) replace the dashboard music card with the caller's name and photo and answer / decline or mute / hang-up buttons. Outgoing calls in WhatsApp, Telegram and WeChat show up too; apps without call buttons (WeChat) open their own call screen on the car. During internet calls the other party's voice plays through the car and the car microphone is used (verified with WinPlay; not yet tested in a real car).
-- **Instrument cluster and HUD**: turn-by-turn guidance from Google Maps, Waze and Amap (maneuver, distance, road name, arrival time and lane guidance) and the current track with album art are sent to cars that show CarPlay info on the cluster or head-up display. Turn it on with **Quick settings → Cluster navigation info**; Waze and Amap need the accessibility service the app grants through Shizuku (verified with WinPlay; not yet tested in a real car).
-- **Cluster screen**: receivers with a second cluster display (alternate screen) get their own stream of the map, a turn card, or both side by side, as the car asks for it (tested with ChairPlay; not yet tested in a real car).
-- **Knob and buttons**: rotary knobs, joysticks and Home / Back buttons move a highlight frame over the Dock, home grid, dashboard, car settings and recent apps; press to open. On the dashboard, press once to control the map or music app itself. Physical Back follows the same rules as the assistive dot (tested with ChairPlay; not yet tested in a real car).
-- **Multi-touch**: pinch to zoom maps and photos on head units that report more than one finger.
-- **Locked phone**: streaming keeps going while the phone is locked. On the home page you choose between a real lock and a fake lock (screen stays on under a dark overlay).
-- **Back to the car's own menu**: a launcher icon with the car's logo hands the screen back to the head unit; the car's CarPlay button returns to DroidCar.
-- **Assistive dot**: a small draggable dot on top of the car screen with Back / Home / Recents. On the dashboard, Back goes to the map or music app you touched last. Size is adjustable in **Car settings → Display**; follows the phone's dark/light mode.
-- **Phone quick settings**: On the phone home screen, use **Quick settings** to toggle Assistive Dot, cluster navigation info and car notification banners.
-- **Car notifications**: CarPlay-style banners with the app icon that slide in from the top; dismiss with × or by swiping up. You can limit notifications to selected apps.
-- **Tablet layouts**: WhatsApp, Telegram, LINE, Instagram, ChatGPT, YouTube and others use their tablet layout on the car screen; Discord renders at the phone's density so text is no longer clipped.
-- **Connection automation**: send your own Intents when the car connects or disconnects (MacroDroid-style: broadcast / activity / service, action, package, extras…), e.g. for Tasker.
-- **Connect-tab switches**: "Car audio" decides whether audio is sent, with no prompt before each connection; "Wait for the car to reconnect" is off by default, so a disconnect from the car releases Bluetooth and the hotspot. The car hotspot the app saved is forgotten on disconnect, and car apps no longer pile up in the phone's recents.
+- **Dashboard**: map + music split view; the map is directly usable, drag left for the app pages. The layout adapts to the screen (side by side on wide screens, Dock at the bottom on narrow ones).
+- **Maps**: any installed app; patched Google Maps and Waze show their Android Auto car screen ([details](#android-auto-car-screen-for-google-maps-and-waze)).
+- **Audio and microphone**: playback audio goes to the car without a consent dialog; apps that record use the car's microphone.
+- **Calls**: phone, WhatsApp, Telegram and WeChat calls show on the dashboard with answer / hang-up buttons; internet-call voice plays in the car.
+- **Cluster and HUD**: turn-by-turn guidance, lanes and the current track go to the instrument cluster, HUD or a second cluster screen.
+- **Gemini**: "Hey Google" brings Gemini onto the car screen (experimental).
+- **Controls**: multi-touch, knob and Home / Back buttons, steering-wheel media keys, an assistive dot.
+- **Car notifications**: CarPlay-style banners, optionally limited to selected apps.
+- **Tablet layouts**: WhatsApp, Telegram, WeChat, ChatGPT, YouTube and others use their tablet layout.
+- **Locked phone**: streaming continues while locked; the fake lock wakes with a double tap.
+- **Protocols**: CarPlay, plus experimental CarLife, ICCOA CarLink and Android Auto ([Roadmap](#roadmap)).
+- **Also**: car wallpapers, connection automation (Intents for Tasker), car screenshots, Traditional / Simplified Chinese and English.
 
 ## Roadmap
 
@@ -132,15 +117,14 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 
 ## Android Auto car screen for Google Maps and Waze
 
-The store versions of Google Maps and Waze only show their car screen to Google's Android Auto. Patched with [Morphe](https://github.com/MorpheApp/morphe-manager), they also accept DroidCar, which then shows their Android Auto screen on the car map instead of the phone layout: search and destination lists, map buttons, turn cards and lane guidance, with the app's own turn-by-turn data sent to the cluster / HUD.
-
+The store versions of Google Maps and Waze show their car screen only to Google's Android Auto. Patched with [Morphe](https://github.com/MorpheApp/morphe-manager) they accept DroidCar too: the car map then shows their Android Auto screen, and their guidance goes to the cluster.
 
 1. Patch the app with Morphe Manager and install it:
    - **Google Maps**: a patch bundle with **Native navigation for any Android Auto host**, e.g. [JohnInNL's patches](https://gitlab.com/johninnld/nl-morphe-patches).
    - **Waze**: a patch bundle with **Accept AARE as car host**, e.g. [Forsigh's patches](https://github.com/Forsigh/waze-patches).
 2. Pick the patched app as the map under **Car settings → Default map** (or switch to it on the car).
 
-There is no switch: DroidCar uses the car screen whenever the map app offers one and accepts DroidCar. An app that refuses (the unpatched store versions) falls back to its phone screen by itself and is not tried again until it is updated.
+No switch is needed. An app that refuses DroidCar falls back to its phone screen and is not tried again until it updates.
 
 ## Testing status
 

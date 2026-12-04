@@ -1117,7 +1117,7 @@ class SetupActivity : AppCompatActivity() {
         NavAccessibilityAccess.setEnabledByUser(app, enabled)
         Bg.run("setup-nav-a11y") {
             val active = NavAccessibilityAccess.sync(app) {}
-            if (enabled && !active) {
+            if (enabled && NavAccessibilityAccess.sessionActive && !active) {
                 runOnUiThread { runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } }
             }
         }

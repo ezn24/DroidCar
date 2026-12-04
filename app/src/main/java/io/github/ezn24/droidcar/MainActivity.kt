@@ -700,6 +700,8 @@ class MainActivity : AppCompatActivity() {
                 return@run
             }
             NotificationAccess.ensureGranted(this, ::log)
+            // Outside a session this removes a navigation accessibility entry left by a crashed session
+            NavAccessibilityAccess.sync(applicationContext, ::log)
         }
     }
 
@@ -708,7 +710,8 @@ class MainActivity : AppCompatActivity() {
         NavAccessibilityAccess.setEnabledByUser(app, enabled)
         Bg.run("nav-a11y-toggle") {
             val active = NavAccessibilityAccess.sync(app, ::log)
-            if (enabled && !active) {
+            // Outside a session the service is not enabled yet by design; only a failed grant during one needs the settings
+            if (enabled && NavAccessibilityAccess.sessionActive && !active) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed || !NavAccessibilityAccess.enabledByUser(app)) return@runOnUiThread
                     runCatching { startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }

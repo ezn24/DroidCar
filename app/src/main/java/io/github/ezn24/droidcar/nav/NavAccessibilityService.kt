@@ -34,6 +34,8 @@ class NavAccessibilityService : AccessibilityService() {
         worker = Handler(HandlerThread("nav-a11y").apply { start() }.looper)
         instance = this
         log("NAV-A11Y: service connected")
+        // The service is enabled only once a session connects, often after the car already subscribed over Bluetooth
+        if (CarRouteGuidance.isWanted) startPolling()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

@@ -22,10 +22,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val BaseTypography = Typography()
+
+/**
+ * Balanced line breaking: lines of a paragraph get similar lengths, so a Chinese description does not end on a
+ * line of one or two characters (the greedy default filled every line and left that orphan).
+ */
+private val Balanced =
+    LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
 
 /** Material 3 type scale with Morphe's body line, CJK-friendly line heights (Chinese glyphs sit taller). */
 val PhoneTypography =
@@ -37,9 +45,14 @@ val PhoneTypography =
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
                 letterSpacing = 0.5.sp,
+                lineBreak = Balanced,
             ),
-        bodyMedium = BaseTypography.bodyMedium.copy(lineHeight = 21.sp),
-        bodySmall = BaseTypography.bodySmall.copy(lineHeight = 18.sp),
+        bodyMedium = BaseTypography.bodyMedium.copy(lineHeight = 21.sp, lineBreak = Balanced),
+        bodySmall = BaseTypography.bodySmall.copy(lineHeight = 18.sp, lineBreak = Balanced),
+        titleMedium = BaseTypography.titleMedium.copy(lineBreak = Balanced),
+        titleSmall = BaseTypography.titleSmall.copy(lineBreak = Balanced),
+        labelLarge = BaseTypography.labelLarge.copy(lineBreak = Balanced),
+        labelMedium = BaseTypography.labelMedium.copy(lineBreak = Balanced),
     )
 
 /** Name heading a card or dialog, a step under titleLarge (Morphe headerTitle). */

@@ -14,7 +14,7 @@
     <string name="ui_020" formatted="false">Car Wi-Fi</string>
     <string name="ui_022" formatted="false">Join</string>
     <string name="ui_029" formatted="false">Fake lock (keep awake + dim)</string>
-    <string name="ui_030" formatted="false">On: the phone never locks; when idle a dark cover goes on (double-tap it to wake; the phone cannot be operated under it). Off: the phone locks as usual (power key too) and the car display keeps running (Android 14+).</string>
+    <string name="ui_030" formatted="false">On: the phone stays unlocked under a dark cover; double-tap to wake. Off: it locks as usual and the car screen keeps running.</string>
     <string name="ui_037" formatted="false">Follows the phone dark/light mode</string>
     <string name="ui_044" formatted="false">System state</string>
     <string name="ui_045" formatted="false">Letterboxing, virtual displays and window overrides for troubleshooting</string>
@@ -53,25 +53,25 @@
     <string name="ui_084" formatted="false">Turn phone screen off on connection</string>
     <string name="ui_085" formatted="false">On</string>
     <string name="ui_086" formatted="false">Off</string>
-    <string name="ui_087" formatted="false">Turn off the phone panel while keeping the system and car display active. Press the power button twice to restore. When disabled, the phone is only dimmed.</string>
+    <string name="ui_087" formatted="false">Turn the phone panel off while the car screen keeps running. When off, the phone is only dimmed.</string>
     <string name="ui_088" formatted="false">Auto-connect to car</string>
-    <string name="ui_089" formatted="false">Connect when your car connects over Bluetooth. Shizuku must be running. Background launch requires permission to display over other apps.</string>
+    <string name="ui_089" formatted="false">Connect when the car connects over Bluetooth (needs Shizuku).</string>
     <string name="ui_090" formatted="false">Raw HID logs</string>
-    <string name="ui_091" formatted="false">For button calibration: record raw HID reports while pressing steering wheel buttons or turning the controller. Keep disabled during normal use.</string>
+    <string name="ui_091" formatted="false">For button calibration: log every raw HID report. Keep it off normally.</string>
     <string name="ui_092" formatted="false">Video resolution</string>
     <string name="ui_093" formatted="false">Applies next connection</string>
     <string name="ui_094" formatted="false">Maximum frame rate</string>
     <string name="ui_095" formatted="false">The stream runs at the head unit\'s maximum, capped here; changes apply live</string>
     <string name="ui_096" formatted="false">Touch event throttling</string>
     <string name="ui_097" formatted="false">Increase if touch input lags while video is smooth. Applies immediately.</string>
-    <string name="ui_098" formatted="false">Adjust wallpaper dimming and blur behind the Dock. Applies immediately.</string>
+    <string name="ui_098" formatted="false">Dimming and blur behind the Dock. Applies immediately.</string>
     <string name="ui_099" formatted="false">Dimming opacity</string>
     <string name="ui_100" formatted="false">Background blur</string>
     <string name="ui_101" formatted="false">Dock size</string>
-    <string name="ui_102" formatted="false">Scale the Dock, including icons and clock, from 50% to 100%. Applies next connection.</string>
+    <string name="ui_102" formatted="false">Scale the Dock from 50% to 100%. Applies next connection.</string>
     <string name="ui_103" formatted="false">Choose the dashboard map. You can also select any other installed app.</string>
-    <string name="ui_104" formatted="false">Show portrait apps in landscape on the car display. Preferences are saved; system overrides are restored after disconnection. Text size may change. Switching restarts the target app and may discard unsaved screen state.</string>
-    <string name="ui_105" formatted="false">Render at 1.5× resolution and scale down to reduce letterboxing in portrait apps. Disable for landscape apps. Auto enables it for portrait apps.</string>
+    <string name="ui_104" formatted="false">Show portrait apps in landscape on the car; restored after disconnect. Switching restarts the app and may lose unsaved state.</string>
+    <string name="ui_105" formatted="false">Render at 1.5× to shrink letterboxing in portrait apps; turn off for landscape apps. Auto = portrait apps only.</string>
     <string name="ui_106" formatted="false">Auto</string>
     <string name="ui_107" formatted="false">Enable</string>
     <string name="ui_108" formatted="false">Disable</string>
@@ -287,18 +287,18 @@
     <string name="nav_accessibility_label">DroidCar navigation info</string>
     <string name="nav_accessibility_description">Shows Waze and Amap turn-by-turn prompts on the car\'s instrument cluster / HUD: only while connected to a car, it reads the distance, turn and arrival text on those two apps\' navigation screens. No other app is read, and nothing is logged or uploaded.</string>
     <string name="ui_nav_cluster_title">Cluster navigation info</string>
-    <string name="ui_nav_cluster_note">Show turns on supported instrument clusters. Amap and Waze need accessibility access.</string>
+    <string name="ui_nav_cluster_note">Show turns on supported instrument clusters. The accessibility service that reads Amap and Waze is on only while connected.</string>
     <string name="phase_paired">Paired. Starting CarPlay…</string>
     <string name="phase_legacy">Starting a legacy session…</string>
     <string name="search_desktop_apps">Search app name or package</string>
     <string name="no_matching_apps">No matching apps</string>
     <string name="mute_phone_audio">Mute phone media on connection</string>
-    <string name="mute_phone_audio_note">Off by default. Some systems also mute captured audio, leaving the receiver silent. When off, the phone may also play audio. Applies next connection.</string>
+    <string name="mute_phone_audio_note">On some phones this also mutes the car audio. Applies next connection.</string>
     <string name="swap_dashboard_panes">Swap map and music positions</string>
     <string name="show_car_notifications">Show car notification banners</string>
-    <string name="car_notifications_note">Requires notification access. Shown for 5 seconds; tap to open the app or close from the top right. Message previews are hidden while locked.</string>
+    <string name="car_notifications_note">Requires notification access. Tap a banner to open the app; content is hidden while locked.</string>
     <string name="show_assist_overlay">Show voice assistant on car (experimental)</string>
-    <string name="assist_overlay_note">When \"Hey Google\" brings up Gemini, its native overlay is moved to the car screen and the dashboard cards step aside. Tap empty space or the dock on the car to close it. Requires Shizuku.</string>
+    <string name="assist_overlay_note">Shows Gemini on the car screen when you say \"Hey Google\". Tap empty space or the Dock to close. Requires Shizuku.</string>
     <string name="new_notification">New notification</string>
     <string name="recent_apps">Background apps</string>
     <string name="recent_back">Back</string>
@@ -313,7 +313,7 @@
     <string name="dash_layout">Narrow-screen dashboard layout</string>
     <string name="dash_layout_side">Side by side</string>
     <string name="dash_layout_dock_bottom">Dock at bottom</string>
-    <string name="dash_layout_note">Only applies to narrow head units (e.g. 800×480, 16:9); wide ones always use side by side. Portrait head units are not affected. Applies on next connection.</string>
+    <string name="dash_layout_note">Only for narrow head units; wide ones always split side by side. Applies next connection.</string>
     <string name="ui_041" formatted="false">Car settings</string>
     <!-- 手机侧 MD3 分页（2026-11-17） -->
     <string name="md_nav_connect">Connect</string>
@@ -363,7 +363,7 @@
     <string name="disclaimer_hint_wait">Please wait %1$d s before accepting</string>
     <string name="disclaimer_hint_scroll">Scroll to the bottom to continue</string>
     <string name="md_car_screenshot">Capture car screen</string>
-    <string name="md_car_screenshot_desc">Save the current car screen as a PNG to Download/DroidCar (while connected)</string>
+    <string name="md_car_screenshot_desc">Saved as PNG to Download/DroidCar (while connected)</string>
     <string name="md_car_screenshot_failed">Capture failed: connect to a car first</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">Notification apps</string>
@@ -372,13 +372,13 @@
     <string name="notif_apps_done">Done</string>
     <string name="notif_now">now</string>
     <string name="chat_mode">Tablet layout</string>
-    <string name="chat_mode_note">WhatsApp, Telegram, LINE, Instagram, ChatGPT, YouTube and similar apps use their tablet layout on the car screen (text is a bit smaller); WeChat moves to the supersampled screen, where it shows the chat list and the conversation side by side. Applies the next time the app opens.</string>
+    <string name="chat_mode_note">WhatsApp, Telegram, WeChat, ChatGPT, YouTube and others use their tablet layout. Applies the next time the app opens.</string>
     <string name="assistive_dot">Assistive dot</string>
     <string name="assistive_dot_note">A small draggable dot at the top of the car screen; tap it for Back / Home / Recents.</string>
     <string name="assistive_dot_size">Assistive dot size</string>
 
     <string name="md_hooks">Connection automation</string>
-    <string name="md_hooks_desc">Send your own Intent when the car connects / disconnects (Tasker etc.)</string>
+    <string name="md_hooks_desc">Send your own Intent on connect or disconnect (e.g. Tasker)</string>
     <string name="md_hooks_connected">On connect</string>
     <string name="md_hooks_disconnected">On disconnect</string>
     <string name="md_hooks_test">Test</string>
@@ -415,9 +415,9 @@
     <string name="md_wait_reconnect">Wait for the car to reconnect</string>
     <string name="md_wait_reconnect_desc">When off, a disconnect from the car ends the session and releases Bluetooth and the hotspot</string>
     <string name="clarity_first">Sharper picture</string>
-    <string name="clarity_first_note">Encode with H.264 High profile for crisper text. A few head units may show a black screen; turn this off if that happens. Applies on the next connection.</string>
+    <string name="clarity_first_note">Crisper text. A few head units show a black screen; turn it off if so. Applies next connection.</string>
     <string name="hevc_video">HEVC video (automatic when supported)</string>
-    <string name="hevc_video_note">Used automatically when the head unit declares H.265, for roughly 30–50% less data at the same quality; off = always H.264. Only tested on a test bench: turn it off if the car screen stays black. Applies from the next connection.</string>
+    <string name="hevc_video_note">Uses H.265 when the head unit supports it, saving 30–50% data. Turn off if the car screen stays black. Applies next connection.</string>
     <string name="call_incoming">Incoming call</string>
     <string name="call_active">On call</string>
     <string name="call_unknown">Unknown caller</string>

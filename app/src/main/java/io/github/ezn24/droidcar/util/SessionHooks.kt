@@ -99,7 +99,13 @@ object SessionHooks {
     fun onConnected(context: Context) {
         connectedFired = true
         val app = context.applicationContext
-        Bg.run("hook-connected") { fireAll(app, EVENT_CONNECTED) }
+        io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = true
+        Bg.run("hook-connected") {
+            // Cluster navigation info: the accessibility service is in the system list only during a session
+            io.github.ezn24.droidcar.nav.NavAccessibilityAccess
+                .ensureEnabled(app, io.github.ezn24.droidcar.SessionController::appendLog)
+            fireAll(app, EVENT_CONNECTED)
+        }
     }
 
     fun onDisconnected(context: Context) {
@@ -109,7 +115,12 @@ object SessionHooks {
         io.github.ezn24.droidcar.SessionController
             .pauseMusicAfterSession()
         val app = context.applicationContext
-        Bg.run("hook-disconnected") { fireAll(app, EVENT_DISCONNECTED) }
+        io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = false
+        Bg.run("hook-disconnected") {
+            io.github.ezn24.droidcar.nav.NavAccessibilityAccess
+                .disable(app, io.github.ezn24.droidcar.SessionController::appendLog)
+            fireAll(app, EVENT_DISCONNECTED)
+        }
     }
 
     private fun fireAll(
