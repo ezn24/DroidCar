@@ -27,22 +27,26 @@ object ShizukuGate {
     /** Shizuku app package name (shared by launch/detection). */
     const val PACKAGE_NAME = "moe.shizuku.privileged.api"
 
+    /**
+     * The service is checked before the app: Sui (root + Zygisk, issue #2) serves the same Shizuku API with no Shizuku
+     * app installed, so "app missing" only means not installed when no service answers either.
+     */
     fun state(context: Context): State {
-        return try {
-            context.packageManager.getPackageInfo(PACKAGE_NAME, 0)
-        } catch (_: PackageManager.NameNotFoundException) {
-            return State.NOT_INSTALLED
-        }.let {
-            try {
-                if (!rikka.shizuku.Shizuku.pingBinder()) return State.NOT_RUNNING
-                if (rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+        try {
+            if (rikka.shizuku.Shizuku.pingBinder()) {
+                return if (rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                     State.READY
                 } else {
                     State.UNAUTHORIZED
                 }
-            } catch (_: Throwable) {
-                State.NOT_RUNNING
             }
+        } catch (_: Throwable) {
+        }
+        return try {
+            context.packageManager.getPackageInfo(PACKAGE_NAME, 0)
+            State.NOT_RUNNING
+        } catch (_: PackageManager.NameNotFoundException) {
+            State.NOT_INSTALLED
         }
     }
 

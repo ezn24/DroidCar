@@ -115,6 +115,9 @@ class PhoneUiModel {
     /** Protocol for the next connection, an index into [io.github.ezn24.droidcar.launcher.settings.ConnectProtocol]. */
     var connectProtocol by mutableIntStateOf(0)
     var onConnectProtocol: (Int) -> Unit = {}
+
+    /** Steps for turning off the phone's own wireless Android Auto (shown under the protocol choice when Auto is picked). */
+    var onAndroidAutoHelp: () -> Unit = {}
     var ctaKind by mutableStateOf(CtaKind.START)
     var ctaLabel by mutableStateOf<CharSequence>("")
     var ctaEnabled by mutableStateOf(true)
@@ -173,6 +176,7 @@ class PhoneUiModel {
     var bridgeVisible by mutableStateOf(false)
     var onBridge: () -> Unit = {}
     var onDisclaimer: () -> Unit = {}
+    var onCheckUpdate: () -> Unit = {}
     val appVersion = UiText()
 
     // ---- Snackbar ----

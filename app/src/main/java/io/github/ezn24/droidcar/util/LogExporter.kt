@@ -28,8 +28,8 @@ object LogExporter {
         val label: String,
         val fileNameTag: String,
     ) {
-        CURRENT_SESSION("仅本次启动", ""),
-        ALL("全部历史日志", "-all"),
+        CURRENT_SESSION("current process only", ""),
+        ALL("all history", "-all"),
     }
 
     data class Result(

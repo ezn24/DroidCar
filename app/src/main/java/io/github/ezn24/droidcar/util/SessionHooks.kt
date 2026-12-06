@@ -60,6 +60,9 @@ object SessionHooks {
 
     @Volatile private var connectedFired = false
 
+    /** A head unit is projecting right now (any protocol). */
+    val isConnected: Boolean get() = connectedFired
+
     // ---- Storage ----
 
     fun load(
@@ -158,7 +161,7 @@ object SessionHooks {
                             runCatching { app.startService(intent) }
                                 .recoverCatching { app.startForegroundService(intent) }
                                 .getOrThrow()
-                        if (started == null) "找不到服务" else "OK"
+                        if (started == null) "service not found" else "OK"
                     }
                 }
             }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }

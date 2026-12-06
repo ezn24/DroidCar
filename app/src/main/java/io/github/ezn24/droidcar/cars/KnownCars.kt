@@ -108,6 +108,19 @@ object KnownCars {
         return list(context).firstOrNull { it.key == key }
     }
 
+    /**
+     * The protocol this car projected with most recently, null for a car that never did. Auto-connect on the car's
+     * Bluetooth uses it, so a car that runs Android Auto is not answered with CarPlay just because the home page
+     * selector says CarPlay (user report 2026-12-07).
+     */
+    fun lastProtocolFor(
+        context: Context,
+        key: String,
+    ): ConnectProtocol? {
+        val id = normalise(key)
+        return list(context).filter { it.key == id }.maxByOrNull { it.lastMillis }?.protocol
+    }
+
     /** A successful projection: adds the car to the list or updates it. */
     fun recordConnected(
         context: Context,

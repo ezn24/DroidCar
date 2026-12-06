@@ -4,6 +4,8 @@
     <!-- 无线 CarPlay 全链路：蓝牙 RFCOMM（iAP2 控制通道）+ WiFi（热点加入 / mDNS） -->
     <uses-feature android:name="android.hardware.usb.accessory" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app update from GitHub releases (update/UpdateInstaller): the system still asks the user to confirm -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -39,6 +41,8 @@
 
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- Android Auto settings: the phone's own wireless Android Auto has to be off for DroidCar's -->
+        <package android:name="com.google.android.projection.gearhead" />
         <package android:name="com.autonavi.amapauto" />
         <package android:name="com.autonavi.minimap" />
         <!-- 判断「音乐 App」：查各包是否提供媒体浏览服务（仪表盘媒体区只收音乐 App） -->
@@ -230,6 +234,16 @@
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.CarPlaySender.Recents" />
+
+        <!-- In-app update: PackageInstaller session result. Honor delivers session results only to a receiver with an
+             intent-filter (remote-debug bridge finding), so it has one, but stays unexported. -->
+        <receiver
+            android:name=".update.UpdateInstallReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.ezn24.droidcar.UPDATE_INSTALL_RESULT" />
+            </intent-filter>
+        </receiver>
 
         <!-- Shizuku（隐形屏模式：am start 指定 display + MotionEvent 直注） -->
         <provider

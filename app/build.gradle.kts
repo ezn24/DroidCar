@@ -19,7 +19,7 @@ plugins {
  * Local builds must pass the same value, so that the same commit gets the same version number on both sides
  * (for a **release-signed** package, see [buildNumber] below); no commit needs to be written to the repository.
  */
-val appVersionName = "1.44"
+val appVersionName = "1.45"
 
 /**
  * `major.minor` (from 1.43 on; shown as v1.43.<build>). 1.43 maps to the same 143 the old three-part 0.1.43 did, so

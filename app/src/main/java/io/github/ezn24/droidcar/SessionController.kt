@@ -816,7 +816,10 @@ object SessionController {
      * Body of "start connection" (called after the Activity completes the permission checks): foreground keep-alive service + bidirectional Bluetooth.
      * Idempotent: with an existing session the BT components' start() short-circuits and never doubles up.
      */
-    fun startConnection(context: Context) {
+    fun startConnection(
+        context: Context,
+        protocolOverride: io.github.ezn24.droidcar.launcher.settings.ConnectProtocol? = null,
+    ) {
         // A CarLife head unit is drawing the launcher: the virtual displays and audio capture are taken
         if (io.github.ezn24.droidcar.carlife.CarLifeController.streaming ||
             io.github.ezn24.droidcar.iccoa.IccoaController.streaming ||
@@ -827,10 +830,14 @@ object SessionController {
         }
         connectCancelled = false
         // Only the protocol chosen under "Start connection" runs (ConnectProtocolPrefs; ALL = every one, first to answer wins)
+        // Auto-connect passes the protocol the car last projected with
         val protocol =
-            io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+            protocolOverride ?: io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
                 .get(context)
-        appendLog("SESSION: connecting with protocol ${protocol.name}")
+        appendLog(
+            "SESSION: connecting with protocol ${protocol.name}" +
+                if (protocolOverride != null) " (the one this car last connected with)" else "",
+        )
         if (protocol.carLife) {
             io.github.ezn24.droidcar.carlife.CarLifeController
                 .start(context)

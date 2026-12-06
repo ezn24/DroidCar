@@ -18,7 +18,7 @@ class HiddenDisplaySource(
     private val context: Context,
     private val log: (String) -> Unit = {},
 ) : ScreenSource {
-    override val name: String = "隐形屏"
+    override val name: String = "hidden display"
 
     /** Compatibility field: points at the app display's displayId in the multi-display architecture. */
     var displayId: Int = -1

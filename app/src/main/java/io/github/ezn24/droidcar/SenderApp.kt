@@ -23,6 +23,9 @@ open class SenderApp : Application() {
         // Head-unit wallpaper follows the phone's light/dark mode: notify the head-unit side to reload on config change
         io.github.ezn24.droidcar.ui.WallpaperStore
             .attach(this)
+        // Sui (root + Zygisk) hands its Shizuku binder only to apps that ask; ShizukuProvider asks too, this covers a
+        // process start that does not create the provider first. A no-op without Sui.
+        runCatching { rikka.sui.Sui.init(packageName) }
         // Retry pending restoration after process restart or Shizuku reconnect.
         rikka.shizuku.Shizuku.addBinderReceivedListenerSticky {
             ScreenDimmer.syncScreenTimeout(this)

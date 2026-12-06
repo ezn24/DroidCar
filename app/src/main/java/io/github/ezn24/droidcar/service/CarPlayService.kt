@@ -172,6 +172,7 @@ class CarPlayService : Service() {
             }
             fileLog("SVC: received \"car-entry auto start\"; starting session")
             val app = applicationContext
+            val carAddress = intent.getStringExtra(EXTRA_CAR_ADDRESS)
             Bg.run("auto-session-start") {
                 SessionController.ensure(app)
                 // Auto-connect has audio by default: silently acquire the projection token first; on failure fall back to video only
@@ -183,7 +184,12 @@ class CarPlayService : Service() {
                         .state(applicationContext) ==
                     io.github.ezn24.droidcar.shizuku.ShizukuGate.State.READY ||
                     acquireProjectionSilently()
-                SessionController.startConnection(app)
+                val lastProtocol =
+                    carAddress?.let {
+                        io.github.ezn24.droidcar.cars.KnownCars
+                            .lastProtocolFor(app, it)
+                    }
+                SessionController.startConnection(app, lastProtocol)
             }
         }
         return START_STICKY
@@ -289,6 +295,9 @@ class CarPlayService : Service() {
 
         /** Auto-connect when getting in the car: delivered by CarBluetoothReceiver when the car Bluetooth ACL connects. */
         const val ACTION_AUTO_START_SESSION = "io.github.ezn24.droidcar.action.AUTO_START"
+
+        /** Bluetooth address of the car whose connection triggered [ACTION_AUTO_START_SESSION]. */
+        const val EXTRA_CAR_ADDRESS = "io.github.ezn24.droidcar.extra.CAR_ADDRESS"
 
         /**
          * Auto-teardown when leaving the car: delivered on ACL disconnect (only sent when the service is running, see

@@ -65,7 +65,8 @@ class CarBluetoothReceiver : BroadcastReceiver() {
             runCatching {
                 context.startForegroundService(
                     Intent(context, CarPlayService::class.java)
-                        .setAction(CarPlayService.ACTION_AUTO_START_SESSION),
+                        .setAction(CarPlayService.ACTION_AUTO_START_SESSION)
+                        .putExtra(CarPlayService.EXTRA_CAR_ADDRESS, address),
                 )
             }.onFailure { error ->
                 DebugFileLog.append(

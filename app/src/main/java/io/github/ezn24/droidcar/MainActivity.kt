@@ -44,6 +44,8 @@ import io.github.ezn24.droidcar.ui.DarkMessageDialog
 import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.ui.UiStrings
 import io.github.ezn24.droidcar.ui.WallpaperStore
+import io.github.ezn24.droidcar.update.UpdateCheck
+import io.github.ezn24.droidcar.update.UpdateInstaller
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.LogExporter
 import java.util.Locale
@@ -59,6 +61,8 @@ class MainActivity : AppCompatActivity() {
 
     /** Default subtitle while connecting (when there is no phase hint). */
     private companion object {
+        const val KEY_AA_HELP_SEEN = "aa_help_seen"
+
         val DEFAULT_CONNECTING_HINT get() =
             UiStrings.text(
                 R.string.screen_001,
@@ -648,6 +652,186 @@ class MainActivity : AppCompatActivity() {
      * "Disconnect" confirmation dialog (guards against accidental taps): disconnecting cuts the head-unit picture immediately,
      * and the capture grant lapses when the keep-alive service stops (head-unit audio needs a new grant next time).
      */
+
+    /**
+     * How to turn off the phone's own wireless Android Auto: a car takes one wireless Android Auto phone and usually the
+     * phone's own app first (RAV4, 2026-12-05). The button opens Android Auto's settings where the system offers them.
+     */
+    private fun showAndroidAutoHelp() {
+        val open = androidAutoSettingsIntent()
+        val actions =
+            buildList {
+                if (open != null) {
+                    add(
+                        DarkMessageDialog.Action(UiStrings.text(R.string.aa_help_open), DarkMessageDialog.Emphasis.PRIMARY) {
+                            runCatching {
+                                startActivity(
+                                    open,
+                                )
+                            }.onFailure { log("MODE: could not open Android Auto settings - ${it.message}") }
+                        },
+                    )
+                }
+                add(DarkMessageDialog.Action(UiStrings.text(R.string.aa_help_ok)) {})
+            }
+        DarkMessageDialog.show(this, UiStrings.text(R.string.aa_help_title), UiStrings.text(R.string.aa_help_body), actions)
+    }
+
+    // ---- In-app update (GitHub releases) ----
+
+    private var updateAutoTried = false
+
+    /** Once per process, on the first resume: only release builds, after setup and disclaimer, never during a session. */
+    private fun maybeAutoCheckUpdate() {
+        if (updateAutoTried) return
+        updateAutoTried = true
+        if (BuildConfig.DEBUG || packageName.endsWith(".rd")) return
+        if (!io.github.ezn24.droidcar.setup.SetupPrefs
+                .done(this) ||
+            needsDisclaimerAtLaunch(DisclaimerPrefs.acceptedVersion(this), DisclaimerPrefs.CURRENT_VERSION)
+        ) {
+            return
+        }
+        if (io.github.ezn24.droidcar.util.SessionHooks.isConnected) return
+        if (!UpdateCheck.autoCheckDue(this)) return
+        UpdateCheck.markAutoChecked(this)
+        checkForUpdate(manual = false)
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (manual) snack(UiStrings.text(R.string.update_checking))
+        Bg.run("update-check") {
+            val result = runCatching { UpdateCheck.fetchNewer(BuildConfig.VERSION_NAME) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                result
+                    .onFailure {
+                        log("UPDATE: check failed - ${it.message}")
+                        if (manual) snack(UiStrings.text(R.string.update_check_failed))
+                    }.onSuccess { update ->
+                        when {
+                            update == null -> {
+                                log("UPDATE: ${BuildConfig.VERSION_NAME} is up to date")
+                                if (manual) snack(UiStrings.text(R.string.update_none))
+                            }
+                            !manual && UpdateCheck.isIgnored(this, update.version) ->
+                                log("UPDATE: ${update.version} available, ignored by the user")
+                            else -> {
+                                log("UPDATE: ${update.version} available (installed ${BuildConfig.VERSION_NAME})")
+                                showUpdateDialog(update)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(update: UpdateCheck.Update) {
+        val message =
+            getString(R.string.update_current, BuildConfig.VERSION_NAME) +
+                if (update.notes.isBlank()) "" else "\n\n" + update.notes
+        DarkMessageDialog.show(
+            this,
+            getString(R.string.update_title, update.version),
+            message,
+            listOf(
+                DarkMessageDialog.Action(UiStrings.text(R.string.update_install), DarkMessageDialog.Emphasis.PRIMARY) {
+                    startUpdate(update)
+                },
+                DarkMessageDialog.Action(UiStrings.text(R.string.update_not_today)) {
+                    UpdateCheck.snoozeToday(this)
+                },
+                DarkMessageDialog.Action(UiStrings.text(R.string.update_ignore)) {
+                    UpdateCheck.ignore(this, update.version)
+                },
+            ),
+        )
+    }
+
+    private fun startUpdate(update: UpdateCheck.Update) {
+        // The system's install confirmation opens on the focused display, which is a car display during a session
+        if (io.github.ezn24.droidcar.util.SessionHooks.isConnected) {
+            snack(UiStrings.text(R.string.update_disconnect_first))
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            DarkMessageDialog.show(
+                this,
+                UiStrings.text(R.string.update_allow_title),
+                UiStrings.text(R.string.update_allow_body),
+                listOf(
+                    DarkMessageDialog.Action(UiStrings.text(R.string.update_allow_open), DarkMessageDialog.Emphasis.PRIMARY) {
+                        runCatching {
+                            startActivity(
+                                Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                            )
+                        }
+                    },
+                    DarkMessageDialog.Action(UiStrings.text(R.string.aa_help_ok)) {},
+                ),
+            )
+            return
+        }
+        val cancelled =
+            java.util.concurrent.atomic
+                .AtomicBoolean(false)
+        val bar =
+            android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                isIndeterminate = true
+                val pad = (16 * resources.displayMetrics.density).toInt()
+                setPadding(0, pad / 2, 0, pad / 2)
+            }
+        val dialog =
+            DarkMessageDialog.show(
+                this,
+                getString(R.string.update_downloading_title, update.version),
+                UiStrings.text(R.string.update_downloading_body),
+                listOf(DarkMessageDialog.Action(UiStrings.text(R.string.update_cancel)) { cancelled.set(true) }),
+                cancelable = false,
+                extra = bar,
+            )
+        log("UPDATE: downloading ${update.version}")
+        Bg.run("update-download") {
+            val result =
+                runCatching {
+                    val apk =
+                        UpdateInstaller.download(this, update, { cancelled.get() }) { pct ->
+                            runOnUiThread {
+                                bar.isIndeterminate = pct < 0
+                                if (pct >= 0) bar.progress = pct
+                            }
+                        }
+                    UpdateInstaller.install(this, apk)
+                }
+            runOnUiThread {
+                runCatching { dialog.dismiss() }
+                result.onFailure {
+                    if (it is UpdateInstaller.Cancelled) {
+                        log("UPDATE: download cancelled")
+                        return@onFailure
+                    }
+                    log("UPDATE: update failed - ${it.message}")
+                    val text =
+                        if (it.message == "SHA-256 mismatch") R.string.update_failed_verify else R.string.update_failed_download
+                    snack(UiStrings.text(text), 4_000L)
+                }
+            }
+        }
+    }
+
+    /** Android Auto's own settings screen, else its app info page, else null (not installed). */
+    private fun androidAutoSettingsIntent(): Intent? {
+        val pkg = "com.google.android.projection.gearhead"
+        return listOf(
+            Intent(Intent.ACTION_APPLICATION_PREFERENCES).setPackage(pkg),
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg")),
+        ).firstOrNull { intent ->
+            intent.resolveActivity(packageManager) != null &&
+                runCatching { packageManager.getPackageInfo(pkg, 0) }.isSuccess
+        }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
     private fun promptDisconnect() {
         DarkMessageDialog.show(
             activity = this,
@@ -874,6 +1058,7 @@ class MainActivity : AppCompatActivity() {
         disclaimerDeadlineAt = savedInstanceState?.getLong(KEY_DISCLAIMER_DEADLINE, 0L) ?: 0L
 
         appVersionFooter.text = "DroidCar v${BuildConfig.VERSION_NAME}"
+        ui.onCheckUpdate = { checkForUpdate(manual = true) }
         btnResidualCleanup.setOnClickListener {
             pendingResidualDisplays?.let { promptResidualDisplays(it) }
         }
@@ -980,6 +1165,7 @@ class MainActivity : AppCompatActivity() {
         ) {
             showDisclaimer(requireAcceptance = true)
         }
+        maybeAutoCheckUpdate()
     }
 
     /** Bottom "Disclaimer" entry: read-only review (no time limit, no scroll-to-bottom requirement). */
@@ -1084,7 +1270,16 @@ class MainActivity : AppCompatActivity() {
                 .set(this, chosen)
             ui.connectProtocol = index
             log("MODE: next connection uses ${chosen.name}")
+            // First time Auto is picked: the steps come up by themselves (the car prefers the phone's own Android Auto)
+            if (chosen == io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.ANDROID_AUTO) {
+                val prefs = getSharedPreferences("hints", MODE_PRIVATE)
+                if (!prefs.getBoolean(KEY_AA_HELP_SEEN, false)) {
+                    prefs.edit().putBoolean(KEY_AA_HELP_SEEN, true).apply()
+                    showAndroidAutoHelp()
+                }
+            }
         }
+        ui.onAndroidAutoHelp = { showAndroidAutoHelp() }
 
         // ---- Hero card primary action ----
         ui.onCta = {
@@ -1109,8 +1304,7 @@ class MainActivity : AppCompatActivity() {
                 snack(UiStrings.format(R.string.wifi_password_copied, psk.length))
                 log(
                     "WiFi: hotspot password copied to clipboard, pick \"$ssid\" and paste it; " +
-                        UiStrings
-                            .text(R.string.screen_034),
+                        "if asked about no internet access, choose to stay connected",
                 )
             } else {
                 snack(
@@ -2034,8 +2228,7 @@ class MainActivity : AppCompatActivity() {
                         if (dropped.isNotEmpty()) {
                             log(
                                 "BT-PAIR: dropped ${dropped.joinToString("/")} connection(s) auto-established after pairing" +
-                                    UiStrings
-                                        .text(R.string.screen_071),
+                                    " (kept paired without other Bluetooth profiles for CarPlay compatibility)",
                             )
                         }
                         if (attempt == 0) {
@@ -2078,8 +2271,7 @@ class MainActivity : AppCompatActivity() {
         TargetDevicePrefs.set(this, TargetDevicePrefs.Target(device.address, name))
         log(
             "TARGET: target head unit set to \"$name\" (${device.address})" +
-                UiStrings
-                    .text(R.string.screen_073) +
+                " - only connect to and accept connections from this device " +
                 if (previous != null && previous.address != device.address) {
                     "(previous target \"${previous.name}\")"
                 } else {

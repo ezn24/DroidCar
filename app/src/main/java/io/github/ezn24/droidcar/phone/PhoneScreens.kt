@@ -444,12 +444,48 @@ private fun HeroCard(model: PhoneUiModel) {
                 // Protocol for the next connection: only while idle (a running connection keeps the one it started with)
                 AnimatedVisibility(phase == HeroPhase.IDLE, enter = Animations.expandFadeEnter, exit = Animations.shrinkFadeExit) {
                     // The same connected segmented control as the settings pages (Morphe connected button group)
-                    io.github.ezn24.droidcar.phone.ui.SegmentedChoice(
-                        options = PROTOCOL_LABELS,
-                        selected = model.connectProtocol,
-                        onSelect = model.onConnectProtocol,
-                        modifier = Modifier.padding(top = Defaults.SpaceMedium),
-                    )
+                    Column {
+                        io.github.ezn24.droidcar.phone.ui.SegmentedChoice(
+                            options = PROTOCOL_LABELS,
+                            selected = model.connectProtocol,
+                            onSelect = model.onConnectProtocol,
+                            modifier = Modifier.padding(top = Defaults.SpaceMedium),
+                        )
+                        // The car takes the phone's own Android Auto first: point to the switch that has to be off
+                        AnimatedVisibility(
+                            model.connectProtocol == PROTOCOL_LABELS.lastIndex,
+                            enter = Animations.expandFadeEnter,
+                            exit = Animations.shrinkFadeExit,
+                        ) {
+                            Row(
+                                Modifier
+                                    .padding(top = Defaults.SpaceSmall)
+                                    .fillMaxWidth()
+                                    .pressClickable(RoundedCornerShape(12.dp)) { model.onAndroidAutoHelp() }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.ic_info_circle),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    stringResource(R.string.aa_help_hint),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 8.dp).weight(1f),
+                                )
+                                Icon(
+                                    painterResource(R.drawable.ic_chevron_right),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -811,7 +847,16 @@ private fun DiagPage(
                     shape = s,
                 )
             }
-            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, disclaimer)
+            val update: @Composable (Shape) -> Unit = { s ->
+                SettingsItem(
+                    stringResource(R.string.update_check_title),
+                    model.onCheckUpdate,
+                    icon = R.drawable.ic_refresh,
+                    subtitle = model.appVersion.text.toString(),
+                    shape = s,
+                )
+            }
+            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, update, disclaimer)
             SettingsGroup(rows)
         }
         item {

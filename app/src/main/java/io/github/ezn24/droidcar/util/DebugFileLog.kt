@@ -46,7 +46,7 @@ object DebugFileLog {
      * logs from earlier rounds drown the useful part, so export defaults to content after the last marker only.
      * The marker is written into the file rather than kept as an in-memory offset: the file may be truncated at 2MB, invalidating offsets.
      */
-    const val SESSION_MARKER = "===== DroidCar 进程启动（本次日志起点）====="
+    const val SESSION_MARKER = "===== DroidCar process started (this run's log begins here) ====="
 
     private const val FILE_NAME = "main_debug.log"
     private const val MAX_BYTES = 2_000_000L
