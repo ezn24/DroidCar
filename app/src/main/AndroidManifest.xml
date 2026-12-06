@@ -165,6 +165,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.cardock"
             android:theme="@style/Theme.CarPlaySender.Launcher" />
 
         <activity
@@ -172,6 +173,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.cargrid"
             android:theme="@style/Theme.CarPlaySender.Grid" />
 
         <!-- 通知监听（媒体会话枚举）：音乐卡需要「通知使用权」；
@@ -205,6 +207,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.cargrid"
             android:theme="@style/Theme.CarPlaySender.Settings" />
 
         <!-- A navigation app's Android Auto car UI on the car's map display (Car App Library host ported from AARE).
@@ -218,6 +221,7 @@
             android:excludeFromRecents="true"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|keyboardHidden|navigation"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.CarPlaySender.Grid" />
         <activity
             android:name=".launcher.RecentAppsActivity"

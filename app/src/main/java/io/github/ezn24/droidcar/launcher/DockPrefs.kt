@@ -41,11 +41,14 @@ object DockPrefs {
         context: Context,
         percent: Int,
     ) {
+        val changed = widthPercent(context) != percent.coerceIn(WIDTH_MIN, WIDTH_MAX)
         context
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_WIDTH, percent.coerceIn(WIDTH_MIN, WIDTH_MAX))
             .apply()
+        // A running session rebuilds its car screen at once (user request 2026-12-06)
+        if (changed) VirtualLauncher.requestRelayout("dock size")
     }
 
     /** Default blur strength (%). */

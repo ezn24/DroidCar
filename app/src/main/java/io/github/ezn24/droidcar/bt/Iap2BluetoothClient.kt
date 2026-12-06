@@ -108,7 +108,9 @@ class Iap2BluetoothClient(
 
         fun cachedHas(): Boolean =
             runCatching {
-                device.uuids?.any { it == ACCESSORY_IAP2_UUID } == true
+                // uuids are ParcelUuid: compare their .uuid (a ParcelUuid never equals a UUID, so this was always false:
+                // auto mode skipped every car and an explicit target ran the no-SDP channel scan for nothing, Toyota RAV4 2026-12-05)
+                device.uuids?.any { it.uuid == ACCESSORY_IAP2_UUID } == true
             }.getOrDefault(false)
 
         if (cachedHas()) {
@@ -276,6 +278,8 @@ class Iap2BluetoothClient(
                 if (socket != null) {
                     log("BT-C: connected to the wireless iAP2 service of $name (RFCOMM established)")
                     BtSessionGate.lastPeerAddress = device.address
+                    io.github.ezn24.droidcar.cars.KnownCars
+                        .selectCar(context, device.address, name)
                     connected = socket
                     break
                 } else {

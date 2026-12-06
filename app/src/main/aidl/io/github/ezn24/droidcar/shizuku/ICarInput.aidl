@@ -115,4 +115,11 @@ interface ICarInput {
     // settings, home, recents, back) through IStatusBarService.disable as shell. Held until unlocked or [client] dies
     // (DroidCar crashed: the cover is gone, so the gestures must come back too). Returns false when the ROM refuses.
     boolean setSystemGesturesLocked(boolean locked, IBinder client);
+
+    // Tasks on a display through ActivityTaskManager (one binder call instead of a whole `dumpsys activity activities`);
+    // -1 when the hidden API is missing. Appended last: old transaction numbers stay.
+    int taskCountOnDisplay(int displayId);
+
+    // Visible root tasks on a display (RootTaskInfo.visible); -1 when the hidden API is missing. Appended last.
+    int visibleTaskCountOnDisplay(int displayId);
 }

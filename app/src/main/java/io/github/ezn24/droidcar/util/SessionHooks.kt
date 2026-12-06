@@ -115,6 +115,8 @@ object SessionHooks {
         io.github.ezn24.droidcar.SessionController
             .pauseMusicAfterSession()
         val app = context.applicationContext
+        io.github.ezn24.droidcar.carapp.CarNight
+            .clearCar()
         io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = false
         Bg.run("hook-disconnected") {
             io.github.ezn24.droidcar.nav.NavAccessibilityAccess

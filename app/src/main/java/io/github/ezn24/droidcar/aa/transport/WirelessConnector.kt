@@ -98,7 +98,18 @@ class WirelessConnector(
          * Android's dialog; the handle it returns is closed once the request is answered.
          */
         val preApproveWifi: ((WifiCredentials) -> AutoCloseable?)? = null,
+        /** Progress for the phone's status line: the step and its detail (the network name for [Step.JOINING_WIFI]). */
+        val onStep: ((Step, String?) -> Unit)? = null,
     )
+
+    enum class Step { BLUETOOTH, NEGOTIATING, JOINING_WIFI, CONNECTING_SERVER }
+
+    private fun step(
+        s: Step,
+        detail: String? = null,
+    ) {
+        options.onStep?.let { runCatching { it(s, detail) } }
+    }
 
     private val context = context.applicationContext
     private val adapter: BluetoothAdapter? = context.getSystemService(BluetoothManager::class.java)?.adapter
@@ -241,7 +252,9 @@ class WirelessConnector(
                 throw WirelessException("${device.address} is not paired: pair the head unit in Bluetooth settings first")
             }
             try {
+                step(Step.BLUETOOTH, runCatching { device.name }.getOrNull())
                 val socket = openRfcomm(adapter)
+                step(Step.NEGOTIATING)
                 val net =
                     HeadUnitNetwork(context, log, options.joinTimeoutMs, options.matchBssid, options.preApproveWifi).also {
                         network =
@@ -249,6 +262,7 @@ class WirelessConnector(
                     }
                 val (ip, port) = bootstrap(socket, net)
                 val headUnitNetwork = net.network ?: throw WirelessException("lost the head unit's network")
+                step(Step.CONNECTING_SERVER)
                 val tcpSocket = connectTcp(headUnitNetwork, ip, port)
                 // From here a new request from the head unit is ignored again, unless it came first.
                 if (bootstrap?.sessionConnected() == false) {
@@ -335,7 +349,10 @@ class WirelessConnector(
                     socket.inputStream,
                     socket.outputStream,
                     object : WirelessBootstrap.Listener {
-                        override fun connectWifi(credentials: WifiCredentials): JoinResult = net.join(credentials)
+                        override fun connectWifi(credentials: WifiCredentials): JoinResult {
+                            step(Step.JOINING_WIFI, credentials.ssid)
+                            return net.join(credentials)
+                        }
 
                         override fun onReady(
                             ip: String,
@@ -458,7 +475,10 @@ class WirelessConnector(
                 result = result.copy(firstMessageTimeoutMs = WirelessBootstrap.DONGLE_FIRST_MESSAGE_TIMEOUT_MS)
                 quickTry = true
             }
-            if (device.address in waitingForPhone && result.phoneStartDelayMs <= 0) {
+            // Ask on the first attempt too: a Toyota RAV4 (DENSO TEN T2, WPP 1.7) answered the version exchange, sent no
+            // WifiStartRequest for 15 s and then refused every later RFCOMM connect, so the redial that would have asked
+            // never got through (2026-12-05). A head unit that starts by itself does so well within the 5 s.
+            if (result.phoneStartDelayMs <= 0) {
                 result = result.copy(phoneStartDelayMs = WirelessBootstrap.PHONE_START_DELAY_MS)
             }
             return result

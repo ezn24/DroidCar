@@ -47,11 +47,23 @@ internal object TemplateQuirks {
     private fun isWaze(packageName: String) = packageName == WAZE || packageName.startsWith("$WAZE.")
 
     /**
-     * Density factor the app is told on top of the map display's: Waze laid its car screen out noticeably smaller than
-     * Google Maps on the same 200 dpi display (user report 2026-12-03, ChairPlay 1920x720), so it gets a 25% larger
-     * density (configuration and map surface; our own cards keep theirs).
+     * Density factor the app is told on top of the map display's. Waze laid its car screen out noticeably smaller than
+     * Google Maps on a wide 1920x720 screen (user report 2026-12-03, ChairPlay), where 1.25 suited it; on a 1280x720
+     * Toyota RAV4 the same 1.25 left a 512 dp wide map whose cards and road-name pill covered the road ahead (user
+     * report 2026-12-06). So Waze's factor follows the full-screen map width: 1.25 at the ChairPlay map (~890 dp),
+     * down to 0.9 on narrow screens (640 dp map -> 0.9). [fullMapWidthDp] <= 0 (unknown) keeps 1.
      */
-    fun densityScale(packageName: String): Float = if (isWaze(packageName)) 1.25f else 1f
+    fun densityScale(
+        packageName: String,
+        fullMapWidthDp: Float = 0f,
+    ): Float {
+        if (!isWaze(packageName)) return 1f
+        if (fullMapWidthDp <= 0f) return 1f
+        return (fullMapWidthDp / WAZE_FULL_SCALE_WIDTH_DP).coerceIn(0.9f, 1.25f)
+    }
+
+    /** Full-screen map width (dp) at which Waze gets the full 1.25 (ChairPlay's ~890 dp map / 1.25). */
+    private const val WAZE_FULL_SCALE_WIDTH_DP = 712f
 
     /**
      * Apps whose cluster map stays the whole map display instead of the area free of cards: cropped, Waze's map looked

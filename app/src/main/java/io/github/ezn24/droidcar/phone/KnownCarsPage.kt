@@ -1,0 +1,171 @@
+/*
+ * Phone-only page: the head units that connected at least once, per protocol, with what each one keeps for itself.
+ * Layout follows Morphe Manager's settings lists (GPL-3.0, https://github.com/MorpheApp/morphe-manager).
+ */
+package io.github.ezn24.droidcar.phone
+
+import android.text.format.DateUtils
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.ezn24.droidcar.R
+import io.github.ezn24.droidcar.cars.KnownCars
+import io.github.ezn24.droidcar.launcher.settings.ConnectProtocol
+import io.github.ezn24.droidcar.phone.ui.DialogButton
+import io.github.ezn24.droidcar.phone.ui.PhoneDialog
+import io.github.ezn24.droidcar.phone.ui.SectionTitle
+import io.github.ezn24.droidcar.phone.ui.SettingsGroup
+import io.github.ezn24.droidcar.phone.ui.SettingsItem
+
+/** [PhoneUiModel.route] of this page: outside the car menu ids, so the car's settings never list it. */
+const val KNOWN_CARS_ROUTE = 100
+
+internal fun protocolLabel(p: ConnectProtocol): String =
+    when (p) {
+        ConnectProtocol.CARPLAY -> "CarPlay"
+        ConnectProtocol.ANDROID_AUTO -> "Android Auto"
+        ConnectProtocol.CARLIFE -> "CarLife"
+        ConnectProtocol.CARLINK -> "CarLink"
+        else -> p.name
+    }
+
+@Composable
+internal fun KnownCarsPage(onBack: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    var cars by remember { mutableStateOf(KnownCars.list(context)) }
+    DisposableEffect(Unit) {
+        val l: () -> Unit = { cars = KnownCars.list(context) }
+        KnownCars.addListener(l)
+        onDispose { KnownCars.removeListener(l) }
+    }
+    var forget by remember { mutableStateOf<KnownCars.Car?>(null) }
+    SubpageScaffold(stringResource(R.string.known_cars_title), onBack) {
+        if (cars.isEmpty()) {
+            item { SectionTitle(stringResource(R.string.known_cars_empty)) }
+        }
+        item { SectionTitle(stringResource(R.string.known_cars_note)) }
+        for (protocol in ConnectProtocol.entries) {
+            val group = cars.filter { it.protocol == protocol }
+            if (group.isEmpty()) continue
+            item { SectionTitle(protocolLabel(protocol)) }
+            item {
+                SettingsGroup(
+                    group.map { car ->
+                        val row: @Composable (Shape) -> Unit = { s ->
+                            val last =
+                                DateUtils
+                                    .getRelativeTimeSpanString(car.lastMillis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
+                                    .toString()
+                            val sub =
+                                listOfNotNull(
+                                    car.detail.takeIf { it.isNotBlank() },
+                                    stringResource(R.string.known_cars_last, last, car.count),
+                                ).joinToString("\n")
+                            SettingsItem(
+                                title = car.name,
+                                subtitle = sub,
+                                icon = R.drawable.ic_car,
+                                onClick = { forget = car },
+                                shape = s,
+                            )
+                        }
+                        row
+                    },
+                )
+            }
+        }
+    }
+    forget?.let { car ->
+        PhoneDialog(
+            onDismiss = { forget = null },
+            title = stringResource(R.string.known_cars_forget_title, car.name),
+            message = stringResource(R.string.known_cars_forget_msg),
+            actions = {
+                DialogButton(stringResource(R.string.ui_081), { forget = null })
+                DialogButton(stringResource(R.string.known_cars_forget), {
+                    forget = null
+                    KnownCars.forget(context, car.protocol, car.key)
+                }, danger = true)
+            },
+        )
+    }
+}
+
+/** Size slider of every installed map app on the car [carKey] (the Map settings page). */
+@Composable
+internal fun MapScaleList(carKey: String) {
+    val context = LocalContext.current.applicationContext
+    // Every installed map app: car screens (Waze, Google Maps) get a density for their car UI, the others for the map display
+    val apps by androidx.compose.runtime.produceState<List<Pair<String, String>>?>(null) {
+        value =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val pm = context.packageManager
+                    val carUi =
+                        io.github.ezn24.droidcar.carapp.CarAppCatalog
+                            .query(context, 48)
+                            .filter { it.isNavigation }
+                            .map { it.packageName }
+                    (
+                        carUi +
+                            io.github.ezn24.droidcar.launcher.VirtualLauncher
+                                .installedMapPackages(context)
+                    ).distinct()
+                        .mapNotNull { pkg ->
+                            runCatching { pkg to pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+                        }.sortedBy { it.second.lowercase() }
+                }.getOrDefault(emptyList())
+            }
+    }
+    val list = apps ?: return
+    if (list.isEmpty()) {
+        androidx.compose.material3.Text(
+            stringResource(R.string.car_ui_scale_none),
+            style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    androidx.compose.foundation.layout.Column(
+        verticalArrangement =
+            androidx.compose.foundation.layout.Arrangement
+                .spacedBy(8.dp),
+    ) {
+        list.forEach { (pkg, label) -> ScaleRow(carKey, pkg, label) }
+    }
+}
+
+@Composable
+private fun ScaleRow(
+    carKey: String,
+    pkg: String,
+    label: String,
+) {
+    val context = LocalContext.current.applicationContext
+    var value by remember { mutableStateOf(KnownCars.carUiScale(context, carKey, pkg)) }
+    val shown = value ?: 1f
+    androidx.compose.foundation.layout.Column {
+        io.github.ezn24.droidcar.phone.ui.SettingsSliderItem(
+            title = label,
+            value = shown,
+            range = 0.6f..1.5f,
+            steps = 17,
+            valueText =
+                value?.let { "${(it * 100).toInt()}%" } ?: stringResource(R.string.car_ui_scale_auto),
+            onChange = { value = Math.round(it * 20f) / 20f },
+            onFinished = { KnownCars.setCarUiScale(context, carKey, pkg, value) },
+        )
+        if (value != null) {
+            DialogButton(stringResource(R.string.car_ui_scale_reset), {
+                value = null
+                KnownCars.setCarUiScale(context, carKey, pkg, null)
+            })
+        }
+    }
+}

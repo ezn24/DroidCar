@@ -68,7 +68,7 @@
     <string name="ui_099" formatted="false">暗幕透明度</string>
     <string name="ui_100" formatted="false">背景模糊程度</string>
     <string name="ui_101" formatted="false">欄寬度</string>
-    <string name="ui_102" formatted="false">Dock 整體縮放 50%–100%，下次連線生效</string>
+    <string name="ui_102" formatted="false">Dock 整體縮放 50%–100%，連線中立即重排車機畫面（車機上除地圖外開著的 App 會關閉）</string>
     <string name="ui_103" formatted="false">儀表盤地圖屏使用的地圖應用，選中即生效。</string>
     <string name="ui_104" formatted="false">直式 App 在車機上以橫向全螢幕顯示，斷線後自動還原。切換時 App 會重啟，未儲存的內容可能遺失。</string>
     <string name="ui_105" formatted="false">以 1.5 倍解析度渲染，減少直式 App 的黑邊；橫式 App 建議關閉。自動 = 直式 App 才開啟。</string>
@@ -230,7 +230,7 @@
     <string name="supersampling_saved">「%1$s」超取樣：%2$s（下次啟動生效）</string>
     <string name="overrides_cleared">已清除 %1$d/%2$d 個橫屏殘留</string>
     <string name="orientation_cleared">「%1$s」橫屏殘留已清除，應用將重啟</string>
-    <string name="dock_scale_saved">Dock 大小 %1$d%% 已儲存，下次連線起效</string>
+    <string name="dock_scale_saved">Dock 大小 %1$d%% 已儲存</string>
     <string name="resolution_saved">解析度 %1$d%% 已儲存，下次連線起效</string>
     <string name="resolution_active">%1$d%% 執行中</string>
     <string name="frame_rate_saved">最高幀率已設為 %1$d fps</string>
@@ -313,7 +313,7 @@
     <string name="dash_layout">窄螢幕儀表板版面</string>
     <string name="dash_layout_side">左右分屏</string>
     <string name="dash_layout_dock_bottom">Dock 在底部</string>
-    <string name="dash_layout_note">只影響窄螢幕車機，寬螢幕一律左右分屏。下次連線生效。</string>
+    <string name="dash_layout_note">只影響窄螢幕車機，寬螢幕一律左右分屏。連線中立即重排車機畫面（除地圖外開著的 App 會關閉）。</string>
     <string name="ui_041" formatted="false">車機設定</string>
     <!-- 手机侧 MD3 分页（2026-11-17） -->
     <string name="md_nav_connect">連線</string>
@@ -568,7 +568,7 @@
     <string name="page_diag_title">診斷</string>
     <string name="page_diag_subtitle">回報問題時附上日誌</string>
     <string name="hero_connected_chip">已連線</string>
-    <string name="hotspot_auto_hint">由車機提供，點此可手動輸入</string>
+    <string name="hotspot_auto_hint">連上車機後自動取得</string>
     <string name="sp_back">返回</string>
     <string name="sp_sec_general">一般</string>
     <string name="sp_sec_dashboard">儀表板</string>
@@ -579,7 +579,7 @@
     <string name="sp_ori_row_leftover">「%1$s」的系統側橫屏覆蓋仍在生效（可能是解除安裝前的殘留）。</string>
     <string name="rows_on_desktop">在桌面的 App（%1$d）</string>
     <string name="rows_off_desktop">不在桌面的 App（%1$d）</string>
-    <string name="phase_waiting_other_protocol">等待車機連線（所選協議）…</string>
+    <string name="phase_waiting_other_protocol">等待 %1$s 車機連線…</string>
     <!-- Car app host (ported from AARE) -->
     <string name="carhost_carapp_error_api_level">%1$s 需要車載 API 級別 %2$d；DroidCar 支援 %3$d</string>
     <string name="carhost_carapp_error_cant_start">%1$s 無法啟動：%2$s</string>
@@ -609,4 +609,28 @@
     <string name="carhost_tpl_parked_only">停車後才能使用</string>
     <string name="carhost_tpl_password_hint">密碼</string>
     <string name="carhost_tpl_sign_in_parked_only">停車後才能登入</string>
+    <string name="aa_exit_to_car">車機</string>
+    <string name="known_cars_title">連接過的車機</string>
+    <string name="known_cars_desc">各協議成功連接過的車機，及每台車機記住的設定</string>
+    <string name="known_cars_empty">還沒有成功連接過的車機</string>
+    <string name="known_cars_note">顯示與連線設定（儀表板版面、縮放、幀率、HEVC、清晰優先、車機音訊、等待重連、觸控節流）按車機分別記住：連上哪台就用哪台的設定。</string>
+    <string name="known_cars_last">上次連接 %1$s · 共 %2$d 次</string>
+    <string name="known_cars_forget_title">忘記「%1$s」？</string>
+    <string name="known_cars_forget_msg">從清單移除，也刪掉這台車機記住的設定。下次連接會用目前設定重新開始。</string>
+    <string name="known_cars_forget">忘記</string>
+    <string name="aa_phase_waiting">等待 Android Auto 車機（藍牙已配對並連上）…</string>
+    <string name="aa_phase_bluetooth">透過藍牙連線 %1$s…</string>
+    <string name="aa_phase_negotiating">與車機協商無線 Android Auto…</string>
+    <string name="aa_phase_wifi">加入車機熱點 %1$s…</string>
+    <string name="aa_phase_server">連線車機的 Android Auto 服務…</string>
+    <string name="aa_phase_session">建立 Android Auto 工作階段…</string>
+    <string name="aa_phase_retry">車機沒有回應，%1$d 秒後重試…</string>
+    <string name="car_ui_scale_note">各地圖 App 在這台車機上的顯示大小。預設自動（有車機介面的依螢幕寬度，其他依地圖畫面密度）。正在車機上顯示的地圖會立即套用；高德車機版改大小會重開、丟失路線。</string>
+    <string name="car_ui_scale_done">完成</string>
+    <string name="car_ui_scale_none">沒有安裝地圖 App</string>
+    <string name="car_ui_scale_auto">自動</string>
+    <string name="car_ui_scale_reset">恢復自動</string>
+    <string name="map_size_title">地圖大小</string>
+    <string name="map_size_title_car">地圖大小（%1$s）</string>
+    <string name="map_size_no_car">連上車機後，可以依車機分別調整各地圖 App 的大小。</string>
 </resources>

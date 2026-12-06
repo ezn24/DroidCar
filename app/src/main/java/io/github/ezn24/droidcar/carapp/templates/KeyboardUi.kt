@@ -10,9 +10,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,209 +39,40 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.ezn24.droidcar.R
-import io.github.ezn24.droidcar.carapp.CarIcons
 import io.github.ezn24.droidcar.carapp.LocalCarDimens
 import io.github.ezn24.droidcar.carapp.carClickable
 
 /** Layout of the on-screen keyboard, from InputSignInMethod.KEYBOARD_* or search. */
 internal enum class KeyboardMode { Text, Email, Number, Phone }
 
-/** The edit operations the keyboard produces. */
-internal interface KeyboardSink {
-    fun type(text: String)
-
-    fun backspace()
-
-    fun submit()
-
-    fun hide()
-}
-
-private sealed interface Key {
-    val weight: Float
-
-    data class Char(
-        val c: String,
-        override val weight: Float = 1f,
-    ) : Key
-
-    data class Fn(
-        val kind: FnKind,
-        override val weight: Float,
-    ) : Key
-
-    data class Gap(
-        override val weight: Float,
-    ) : Key
-}
-
-private enum class FnKind { Shift, Backspace, Symbols, Letters, Space, Submit, Hide }
-
-private val LETTERS = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
-private val SYMBOLS = listOf("1234567890", "@#&_-+()/", "*\"':;!?")
-
 /**
- * A car-sized on-screen keyboard. The app is drawn on a virtual display streamed to the car,
- * where the phone's IME cannot appear, so text entry needs its own keyboard.
+ * Typing through the system input method (user request 2026-12-06: our keyboard had no Chinese and was
+ * not the user's keyboard). [onChange] gets every edit, composing text included, as an IME field does.
  */
-@Composable
-internal fun CarKeyboard(
-    mode: KeyboardMode,
-    sink: KeyboardSink,
-    submitIcon: ImageVector,
-    modifier: Modifier = Modifier,
-    keyHeight: Dp = 58.dp,
-) {
-    var symbols by remember { mutableStateOf(false) }
-    var shift by remember { mutableStateOf(false) }
-    val rows: List<List<Key>> =
-        when (mode) {
-            KeyboardMode.Number, KeyboardMode.Phone ->
-                listOf(
-                    listOf(Key.Char("1"), Key.Char("2"), Key.Char("3"), Key.Fn(FnKind.Backspace, 1f)),
-                    listOf(Key.Char("4"), Key.Char("5"), Key.Char("6"), Key.Fn(FnKind.Submit, 1f)),
-                    listOf(Key.Char("7"), Key.Char("8"), Key.Char("9"), Key.Fn(FnKind.Hide, 1f)),
-                    listOf(
-                        Key.Char(
-                            if (mode ==
-                                KeyboardMode.Phone
-                            ) {
-                                "+"
-                            } else {
-                                "."
-                            },
-                        ),
-                        Key.Char("0"),
-                        Key.Char(if (mode == KeyboardMode.Phone) "#" else "-"),
-                        Key.Gap(1f),
-                    ),
-                )
-            else -> {
-                val src = if (symbols) SYMBOLS else LETTERS
-                val r1 = src[0].map { Key.Char(it.toString()) }
-                val r2 =
-                    listOf(Key.Gap(0.5f)) + src[1].map { Key.Char(it.toString()) } +
-                        listOf(Key.Gap(if (symbols) 0.5f + (9 - src[1].length) else 0.5f))
-                val r3 =
-                    listOf(Key.Fn(if (symbols) FnKind.Letters else FnKind.Shift, 1.5f)) +
-                        src[2].map { Key.Char(it.toString()) } + listOf(Key.Fn(FnKind.Backspace, 1.5f))
-                val email = mode == KeyboardMode.Email
-                val r4 =
-                    listOfNotNull(
-                        Key.Fn(if (symbols) FnKind.Letters else FnKind.Symbols, 1.5f),
-                        if (email) Key.Char("@") else Key.Char(","),
-                        Key.Fn(FnKind.Space, if (email) 3.5f else 4.5f),
-                        if (email) Key.Char(".com", 1f) else null,
-                        Key.Char("."),
-                        Key.Fn(FnKind.Hide, 1f),
-                        Key.Fn(FnKind.Submit, 1.5f),
-                    )
-                listOf(r1, r2, r3, r4)
-            }
-        }
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier.fillMaxWidth().background(scheme.surfaceContainerLow).padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        rows.forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { key ->
-                    val m = Modifier.weight(key.weight).height(keyHeight)
-                    when (key) {
-                        is Key.Gap -> Spacer(m)
-                        is Key.Char -> {
-                            val label = if (shift && !symbols) key.c.uppercase() else key.c
-                            KeyCap(m, scheme.surfaceContainerHighest, onClick = {
-                                sink.type(label)
-                                shift = false
-                            }) {
-                                Text(
-                                    label,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Clip,
-                                )
-                            }
-                        }
-                        is Key.Fn -> {
-                            val (bg, fg) =
-                                when {
-                                    key.kind == FnKind.Submit -> scheme.primary to scheme.onPrimary
-                                    key.kind == FnKind.Shift && shift -> scheme.primaryContainer to scheme.onPrimaryContainer
-                                    else -> scheme.surfaceContainerHigh to scheme.onSurface
-                                }
-                            KeyCap(m, bg, onClick = {
-                                when (key.kind) {
-                                    FnKind.Shift -> shift = !shift
-                                    FnKind.Backspace -> sink.backspace()
-                                    FnKind.Symbols -> symbols = true
-                                    FnKind.Letters -> symbols = false
-                                    FnKind.Space -> sink.type(" ")
-                                    FnKind.Submit -> sink.submit()
-                                    FnKind.Hide -> sink.hide()
-                                }
-                            }) {
-                                when (key.kind) {
-                                    FnKind.Symbols ->
-                                        Text(
-                                            stringResource(R.string.carhost_kbd_symbols_label),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = fg,
-                                        )
-                                    FnKind.Letters ->
-                                        Text(
-                                            stringResource(R.string.carhost_kbd_letters_label),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = fg,
-                                        )
-                                    else -> Icon(fnIcon(key.kind, submitIcon), null, tint = fg, modifier = Modifier.size(30.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun fnIcon(
-    kind: FnKind,
-    submit: ImageVector,
-): ImageVector =
-    when (kind) {
-        FnKind.Shift -> CarIcons.KeyboardCapslock
-        FnKind.Backspace -> CarIcons.Backspace
-        FnKind.Space -> CarIcons.SpaceBar
-        FnKind.Submit -> submit
-        FnKind.Hide -> CarIcons.KeyboardHide
-        else -> CarIcons.KeyboardReturn
-    }
-
-@Composable
-private fun KeyCap(
-    modifier: Modifier,
-    bg: Color,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit,
-) {
-    Box(
-        modifier
-            .clip(MaterialTheme.shapes.small)
-            .background(bg)
-            .carClickable(MaterialTheme.shapes.small, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) { content() }
-}
+internal class ImeInput(
+    val mode: KeyboardMode,
+    val submitAction: ImeAction,
+    val onChange: (String) -> Unit,
+    val onSubmit: () -> Unit,
+    val onFocusLost: () -> Unit,
+)
 
 /**
  * A read-only text field look: the text (or hint), a blinking caret while the keyboard is open,
@@ -256,6 +89,7 @@ internal fun CarTextField(
     leadingIcon: ImageVector? = Icons.Rounded.Search,
     password: Boolean = false,
     error: Boolean = false,
+    ime: ImeInput? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val d = LocalCarDimens.current
@@ -295,44 +129,48 @@ internal fun CarTextField(
             Spacer(Modifier.width(14.dp))
         }
         val shown = if (password) "•".repeat(value.length) else value
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            if (shown.isEmpty() && !editing) {
-                Text(
-                    hint,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                // keep the end (where the caret is) visible for long text
-                Text(
-                    shown.takeLast(60),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (editing) {
-                    Box(
-                        Modifier
-                            .padding(start = 2.dp)
-                            .width(3.dp)
-                            .height(30.dp)
-                            .alpha(caretAlpha)
-                            .background(scheme.primary),
-                    )
-                }
-                if (shown.isEmpty()) {
+        if (ime != null && editing) {
+            ImeTextField(value, hint, password, ime, Modifier.weight(1f))
+        } else {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                if (shown.isEmpty() && !editing) {
                     Text(
                         hint,
                         style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = 8.dp),
                     )
+                } else {
+                    // keep the end (where the caret is) visible for long text
+                    Text(
+                        shown.takeLast(60),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (editing) {
+                        Box(
+                            Modifier
+                                .padding(start = 2.dp)
+                                .width(3.dp)
+                                .height(30.dp)
+                                .alpha(caretAlpha)
+                                .background(scheme.primary),
+                        )
+                    }
+                    if (shown.isEmpty()) {
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -352,5 +190,76 @@ internal fun CarTextField(
                 )
             }
         }
+    }
+}
+
+/** The editable part of [CarTextField] while the system input method types into it. */
+@Composable
+private fun ImeTextField(
+    value: String,
+    hint: String,
+    password: Boolean,
+    ime: ImeInput,
+    modifier: Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Kept here so the IME's composing region and the caret survive; the app only sees the text
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    var hadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    val style = MaterialTheme.typography.titleMedium.copy(color = scheme.onSurface)
+    Box(modifier, contentAlignment = Alignment.CenterStart) {
+        if (value.isEmpty()) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BasicTextField(
+            value = field,
+            onValueChange = {
+                val changed = it.text != field.text
+                field = it
+                if (changed) ime.onChange(it.text)
+            },
+            singleLine = true,
+            textStyle = style,
+            cursorBrush = SolidColor(scheme.primary),
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType =
+                        when {
+                            password -> KeyboardType.Password
+                            ime.mode == KeyboardMode.Email -> KeyboardType.Email
+                            ime.mode == KeyboardMode.Number -> KeyboardType.Number
+                            ime.mode == KeyboardMode.Phone -> KeyboardType.Phone
+                            else -> KeyboardType.Text
+                        },
+                    imeAction = ime.submitAction,
+                ),
+            keyboardActions = KeyboardActions(onAny = { ime.onSubmit() }),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus)
+                    .onFocusChanged {
+                        if (it.isFocused) {
+                            hadFocus = true
+                        } else if (hadFocus) {
+                            hadFocus = false
+                            ime.onFocusLost()
+                        }
+                    },
+        )
     }
 }

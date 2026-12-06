@@ -43,6 +43,12 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         }
         val device = deviceOf(intent) ?: return
         val app = context.applicationContext
+        // A running Android Auto wait polls for a connected head unit every 5 s: look now instead (the car's ACL usually
+        // comes up seconds after the user pressed connect, 2026-12-06)
+        if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+            io.github.ezn24.droidcar.aa.AndroidAutoController
+                .nudge()
+        }
         // "Auto-connect when getting in the car" switch (Settings -> Display, default on)
         if (!AutoConnectPrefs.enabled(app)) return
         // These accesses need BLUETOOTH_CONNECT; give up when not granted (cannot tell whether it is the target head unit)

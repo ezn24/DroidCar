@@ -353,7 +353,23 @@ object VirtualLauncher {
      */
     fun dockApps(): List<ComponentName> {
         val hidden = setOfNotNull(activeMapComponent?.packageName, activeMediaComponent?.packageName)
-        return synchronized(runningApps) { runningApps.filter { it.packageName !in hidden } }
+        // The session's map leads the dock, like CarPlay's dock keeps the navigation app: one tap between the full-screen map and
+        // the dashboard (user request 2026-12-06: before, the map went full screen only by tapping its dashboard card)
+        return listOfNotNull(activeMapComponent) + synchronized(runningApps) { runningApps.filter { it.packageName !in hidden } }
+    }
+
+    /** Whether [component] is the dock's map entry (see [dockApps]). */
+    fun isDockMap(component: ComponentName): Boolean = component.packageName == activeMapComponent?.packageName
+
+    /** The dock's map entry: full-screen map <-> dashboard. Background thread, like the home key. */
+    fun toggleMapFullscreen() {
+        if (mapFullscreen) {
+            setMapFullscreen(false)
+            showDashboard()
+            return
+        }
+        val map = activeMapComponent ?: return
+        launchApp(map)
     }
 
     fun setDashboardPanesSwapped(
@@ -693,6 +709,10 @@ object VirtualLauncher {
      * filled the height and left only a sliver of map; after scaling it is ~800x408dp, the same proportions as 1920x720.
      * resize does not change density (logical size scales with pixels). Lower bound 120 so the ROM does not reject an abnormal density.
      */
+
+    /** Width of the full-screen map in dp (app area at the map display's density); 0 before a session laid it out. */
+    fun fullMapWidthDp(): Float = if (appAreaWidth <= 0) 0f else appAreaWidth * 160f / MAP_DISPLAY_DPI
+
     private val MAP_DISPLAY_DPI: Int get() = (200f * DashMetrics.scale).toInt().coerceIn(120, 600)
 
     /**
@@ -723,7 +743,10 @@ object VirtualLauncher {
     /** Whether dashboard (split) mode is active. */
     @Volatile
     var dashboardMode: Boolean = false
-        private set
+        private set(value) {
+            field = value
+            refreshDockSolid()
+        }
 
     /** Dashboard mode change listener (GridActivity switches layout). */
     private val dashboardListeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
@@ -832,6 +855,14 @@ object VirtualLauncher {
         return runCatching { pm.queryIntentServices(browser, 0).isNotEmpty() }.getOrDefault(false)
     }
 
+    /** Installed map apps the user can size per car: the built-in list, the chosen default map and the session's map. */
+    fun installedMapPackages(context: Context): List<String> {
+        val pm = context.packageManager
+        val candidates =
+            MAP_PACKAGES_PRIORITY + listOfNotNull(DefaultMapPrefs.manualPackage(context), activeMapComponent?.packageName)
+        return candidates.distinct().filter { pm.getLaunchIntentForPackage(it) != null }
+    }
+
     fun isMapPackage(packageName: String): Boolean =
         packageName in MAP_PACKAGES_PRIORITY ||
             packageName == activeMapComponent?.packageName ||
@@ -876,6 +907,18 @@ object VirtualLauncher {
     /** Set by GridActivity onResume / onPause. */
     @Volatile
     var desktopInFront = false
+        set(value) {
+            field = value
+            refreshDockSolid()
+        }
+
+    /**
+     * The dock is solid while a full-screen app or the full-screen map is up, glass only over the dashboard and the desktop
+     * (user request 2026-12-06, as CarPlay's sidebar does): our own screens are the only ones the glass looks right over.
+     */
+    private fun refreshDockSolid() {
+        composer?.dockSolid = mapFullscreen || (!dashboardMode && !desktopInFront)
+    }
 
     @Volatile
     private var hiNarrowedAt = 0L
@@ -1014,6 +1057,7 @@ object VirtualLauncher {
         // Dock design px = stream px x (short side / 540) = DashMetrics.scale x 4/3
         c.glassSigmaPx = glassSigmaPx(percent)
         c.dockGlass = percent > 0
+        refreshDockSolid()
         val app = context.applicationContext
         val w = (streamWidthPx / 4).coerceAtLeast(1)
         val h = (streamHeightPx / 4).coerceAtLeast(1)
@@ -1023,8 +1067,43 @@ object VirtualLauncher {
                     io.github.ezn24.droidcar.ui.WallpaperStore
                         .aspectFillCanvas(app, w, h)
                 }.getOrNull()
-            if (composer === c) c.backdropWallpaper = bitmap
+            if (composer === c) {
+                c.backdropWallpaper = bitmap
+                c.dockSolidColor = bitmap?.let { dockToneOf(it) } ?: DualDisplayComposer.DEFAULT_DOCK_SOLID
+            }
         }
+    }
+
+    /**
+     * The solid dock's colour, picked from the wallpaper (user request 2026-12-06): the average of the quarter-size wallpaper the
+     * glass already decodes, once per wallpaper change (no per-frame cost), kept dark and muted so the dock's white icons and
+     * clock stay readable on it.
+     */
+    internal fun dockToneOf(bitmap: android.graphics.Bitmap): Int {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return DualDisplayComposer.DEFAULT_DOCK_SOLID
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        var n = 0L
+        val stepX = (w / 32).coerceAtLeast(1)
+        val stepY = (h / 32).coerceAtLeast(1)
+        for (y in 0 until h step stepY) {
+            for (x in 0 until w step stepX) {
+                val p = bitmap.getPixel(x, y)
+                r += (p shr 16) and 0xFF
+                g += (p shr 8) and 0xFF
+                b += p and 0xFF
+                n++
+            }
+        }
+        if (n == 0L) return DualDisplayComposer.DEFAULT_DOCK_SOLID
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV((r / n).toInt(), (g / n).toInt(), (b / n).toInt(), hsv)
+        hsv[1] = hsv[1].coerceAtMost(0.45f)
+        hsv[2] = 0.17f
+        return android.graphics.Color.HSVToColor(hsv)
     }
 
     /**
@@ -1208,6 +1287,10 @@ object VirtualLauncher {
         log: (String) -> Unit,
     ): Boolean {
         detach()
+        stoppingComposer?.awaitStopped(3_000L)
+        stoppingComposer = null
+        lastAttach = AttachArgs(context.applicationContext, encoderSurface, totalWidth, totalHeight, densityDpi, log)
+        startMapWatch()
         // New session: user-level decisions such as "no more hints this session" are invalidated
         LetterboxHintController.resetSession()
         io.github.ezn24.droidcar.carapp.CarUiMaps
@@ -1829,7 +1912,68 @@ object VirtualLauncher {
     /** These displays are handled by detach/reconnect and must be excluded from residual cleanup. */
     fun preservedDisplayIds(): Set<Int> = detachingDisplays + listOfNotNull(parkedMap?.displayId)
 
+    private class AttachArgs(
+        val context: Context,
+        val surface: Surface,
+        val width: Int,
+        val height: Int,
+        val densityDpi: Int,
+        val log: (String) -> Unit,
+    )
+
+    /** The running session's attach arguments, for [requestRelayout]; null when detached. */
+    @Volatile private var lastAttach: AttachArgs? = null
+
+    @Volatile private var stoppingComposer: DualDisplayComposer? = null
+    private val relayoutGeneration =
+        java.util.concurrent.atomic
+            .AtomicInteger()
+    private val relayoutLock = Any()
+
+    /**
+     * Rebuilds the car screen at once after a setting that shapes it changed (dock size, dashboard layout; user
+     * request 2026-12-06: these used to wait for the next connection). The protocol session and the encoder keep
+     * running: the launcher is detached and attached again on the same encoder Surface, like a reconnect without
+     * one. The navigation map is parked and comes back as on a reconnect; other apps on the car close (their tasks
+     * are removed with the displays). Several changes within [RELAYOUT_SETTLE_MS] make one rebuild.
+     */
+    fun requestRelayout(reason: String) {
+        if (lastAttach == null || composer == null) return
+        val gen = relayoutGeneration.incrementAndGet()
+        Bg.run("car-relayout") {
+            Thread.sleep(RELAYOUT_SETTLE_MS)
+            if (gen != relayoutGeneration.get()) return@run
+            synchronized(relayoutLock) {
+                val a = lastAttach ?: return@run
+                if (composer == null) return@run
+                val dimmerActive = ScreenDimmer.isSessionActive()
+                a.log("LAUNCHER: rebuilding the car screen live ($reason)")
+                val ok = attach(a.context, a.surface, a.width, a.height, a.densityDpi, a.log)
+                if (ok && dimmerActive) ScreenDimmer.setSessionActive(true)
+                a.log("LAUNCHER: live rebuild ${if (ok) "done" else "FAILED - reconnect to recover"}")
+            }
+        }
+    }
+
+    private const val RELAYOUT_SETTLE_MS = 600L
+
+    /**
+     * The user changed [pkg]'s map size (Map settings): applied to the map on the car right away when it is the one
+     * showing (user request 2026-12-06). A phone map app gets its new display density (the app recreates its activity;
+     * Amap's car edition loses its route on that, as on any density change); a car UI is told its new density.
+     */
+    fun onMapSizeChanged(pkg: String) {
+        if (mapDisplayId < 0) return
+        io.github.ezn24.droidcar.carapp.CarAppMapActivity
+            .rescale(pkg)
+        if (activeMapPackage != pkg) return
+        val display = mapDisplayId
+        Bg.run("map-density") { applyMapDensity(pkg, display) }
+    }
+
     fun detach() {
+        lastAttach = null
+        mapWatchGeneration.incrementAndGet()
         AssistiveDot.detach()
         io.github.ezn24.droidcar.assist.AssistOverlayController
             .stop()
@@ -1947,6 +2091,7 @@ object VirtualLauncher {
         DockPrefs.removeListener(glassPrefsListener)
         io.github.ezn24.droidcar.ui.WallpaperStore
             .removeListener(glassWallpaperListener)
+        composer?.let { stoppingComposer = it }
         runCatching { composer?.stop() }
         composer = null
         dockDisplay = null
@@ -1980,6 +2125,7 @@ object VirtualLauncher {
         appAreaWidth = 0
         appAreaHeight = 0
         mapFullscreen = false
+        refreshDockSolid()
         // The hint card is session state: cleared together when the displays are torn down (the compositor has stopped, and the card
         // texture dies with the GL context)
         LetterboxHintController.clear()
@@ -2216,6 +2362,7 @@ object VirtualLauncher {
         if (fullscreen) setTileSlide(0f)
         if (mapFullscreen == fullscreen) return
         mapFullscreen = fullscreen
+        refreshDockSolid()
         // Binder / screen-configuration operations are always serialized in the background; on fast toggling only the latest target is
         // applied.
         mapResizeExecutor.execute { resizeMapDisplay(mapFullscreen) }
@@ -2463,6 +2610,9 @@ object VirtualLauncher {
      * a spurious launch.
      */
     private fun displayHasVisibleTask(displayId: Int): Boolean {
+        // One binder call (RootTaskInfo.visible); the whole task dump only when that hidden API fails
+        val visible = runCatching { CarInputClient.service?.visibleTaskCountOnDisplay(displayId) }.getOrNull() ?: -1
+        if (visible >= 0) return visible > 0
         val dump = Shell.exec("dumpsys activity activities", timeoutMs = 4000).output
         val header = Regex("""^Display #$displayId\b""", RegexOption.MULTILINE).find(dump) ?: return true
         val rest = dump.substring(header.range.last)
@@ -2489,7 +2639,18 @@ object VirtualLauncher {
         pkg: String,
         display: Int,
     ) {
-        val want = if (pkg in SMALL_UI_MAPS) MAP_DISPLAY_DPI * 3 / 4 else null
+        // The user's size for this map on this car (Connected cars page, user request 2026-12-06) wins over the built-in one
+        val userScale =
+            appContextRef?.let {
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .carUiScale(it, pkg)
+            }
+        val want =
+            when {
+                userScale != null -> (MAP_DISPLAY_DPI * userScale).toInt().takeIf { it != MAP_DISPLAY_DPI }
+                pkg in SMALL_UI_MAPS -> MAP_DISPLAY_DPI * 3 / 4
+                else -> null
+            }
         // Same display already verified at this density this session: skip the 1-3 shell round trips per map launch
         // (display ids are new each session, so the first launch still reads the persisted override)
         val known = appliedMapDensity
@@ -2707,6 +2868,63 @@ object VirtualLauncher {
         return Shell.exec("am stack remove $id", timeoutMs = 4000).ok
     }
 
+    private val mapWatchGeneration =
+        java.util.concurrent.atomic
+            .AtomicInteger()
+
+    /**
+     * Brings the session's map back when its task disappears from the map display: swiping it away in the phone's recents
+     * (the car's map task is listed there) left the map card / full-screen map black until a reconnect (user report
+     * 2026-12-06). Two misses in a row (12 s) relaunch it on the same display; a deliberate map switch keeps the task.
+     */
+    private fun startMapWatch() {
+        val generation = mapWatchGeneration.incrementAndGet()
+        Thread({
+            var misses = 0
+            while (mapWatchGeneration.get() == generation) {
+                try {
+                    Thread.sleep(MAP_WATCH_MS)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                if (mapWatchGeneration.get() != generation) return@Thread
+                val map = activeMapComponent ?: continue
+                val display = mapDisplayId
+                if (display < 0 || parkedMap != null) continue
+                // Any task on the map display counts (only the map ever lives there): a car UI is our own activity, checked
+                // in process; otherwise one ActivityTaskManager binder call, and the full task dump (100s of KB every 6 s
+                // for the whole drive) only where that hidden API is missing. The dump is keyed by task affinity, not
+                // package: matching packages reopened Waze's car UI every 12 s (2026-12-06).
+                val present =
+                    if (io.github.ezn24.droidcar.carapp.CarAppMapActivity
+                            .isShowingOn(display)
+                    ) {
+                        true
+                    } else {
+                        val count =
+                            runCatching { CarInputClient.service?.taskCountOnDisplay(display) }.getOrNull() ?: -1
+                        if (count >= 0) {
+                            count > 0
+                        } else {
+                            val snapshot = readTaskSnapshot() ?: continue
+                            snapshot[display].orEmpty().values.any { it.isNotEmpty() }
+                        }
+                    }
+                misses = if (present) 0 else misses + 1
+                if (misses >= 2 && mapWatchGeneration.get() == generation) {
+                    misses = 0
+                    logSink?.invoke("MAP: ${map.packageName} is gone from the map display (closed from recents?), reopening it")
+                    switchMap(map)
+                }
+            }
+        }, "map-watch").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    private const val MAP_WATCH_MS = 6_000L
+
     private fun taskIdsByDisplayPkg(): Map<Int, Map<String, List<String>>> = readTaskSnapshot().orEmpty()
 
     private fun readTaskSnapshot(): Map<Int, Map<String, List<String>>>? {
@@ -2782,6 +3000,7 @@ object VirtualLauncher {
         dashboardPageAnimating = false
         dashboardMode = false
         mapFullscreen = false
+        refreshDockSolid()
         notifyDashboard()
         composer?.setTileLayout(DualDisplayComposer.TileLayout.HIDDEN)
         composer?.requestActiveApp(display == appHiDisplayId)
@@ -2958,6 +3177,7 @@ object VirtualLauncher {
             if (dashboardMode || mapFullscreen) {
                 dashboardMode = false
                 mapFullscreen = false
+                refreshDockSolid()
                 notifyDashboard()
                 logSink?.invoke("LAUNCHER: leaving dashboard (an ordinary app was opened)")
             }
@@ -3096,6 +3316,7 @@ object VirtualLauncher {
         // Pinyin key computed once per app (previously repeated transliteration per pair inside the comparator, 150 apps ~ thousands of
         // ICU calls)
         val startedAt = android.os.SystemClock.elapsedRealtime()
+        val diskCache = AppScanCache(context)
         val skippedCount =
             java.util.concurrent.atomic
                 .AtomicInteger()
@@ -3109,7 +3330,7 @@ object VirtualLauncher {
                 pool
                     .invokeAll(
                         keepOrder.mapNotNull { firstInfoByPackage[it] }.map { info ->
-                            java.util.concurrent.Callable { loadAppEntry(context, pm, info, skippedCount) }
+                            java.util.concurrent.Callable { loadAppEntry(context, pm, info, skippedCount, diskCache) }
                         },
                     ).map { it.get() }
             } finally {
@@ -3118,8 +3339,10 @@ object VirtualLauncher {
         val apps = loaded.filterNotNull()
         skipped = skippedCount.get()
         logSink?.invoke(
-            "LAUNCHER: app scan ${apps.size} apps in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms ($SCAN_THREADS threads)",
+            "LAUNCHER: app scan ${apps.size} apps in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms " +
+                "($SCAN_THREADS threads, ${diskCache.reused} from the disk cache)",
         )
+        Bg.run("app-scan-save") { diskCache.save() }
         if (skipped > 0 || resolved.size != apps.size) {
             // Diagnostic trace: when users report "missing apps", this single line is enough to tell
             // "the system only returned this many / same-package entries were merged" from "label/icon loading failed and was skipped"
@@ -3138,20 +3361,28 @@ object VirtualLauncher {
         pm: android.content.pm.PackageManager,
         info: android.content.pm.ActivityInfo,
         skipped: java.util.concurrent.atomic.AtomicInteger,
+        diskCache: AppScanCache,
     ): Pair<AppEntry, String>? =
         // A single app's loadLabel/loadIcon throwing must not bring down the whole list
         runCatching {
+            val component = ComponentName(info.packageName, info.name)
+            diskCache.lookup(info)?.let { hit ->
+                return@runCatching AppEntry(
+                    component,
+                    hit.label,
+                    android.graphics.drawable.BitmapDrawable(context.resources, hit.icon),
+                ) to hit.key
+            }
             val label = info.loadLabel(pm).toString().ifBlank { info.packageName }
+            // Do not cache the oversized raw icon of each APK, to avoid hundreds of adaptive icons blowing up memory.
+            val icon = AppIcons.rounded(info.loadIcon(pm), 144, cache = false)
+            val key = pinyinKey(label)
+            diskCache.put(info, label, key, icon)
             AppEntry(
-                component = ComponentName(info.packageName, info.name),
+                component = component,
                 label = label,
-                // Do not cache the oversized raw icon of each APK, to avoid hundreds of adaptive icons blowing up memory.
-                icon =
-                    android.graphics.drawable.BitmapDrawable(
-                        context.resources,
-                        AppIcons.rounded(info.loadIcon(pm), 144, cache = false),
-                    ),
-            ) to pinyinKey(label)
+                icon = android.graphics.drawable.BitmapDrawable(context.resources, icon),
+            ) to key
         }.onFailure {
             skipped.incrementAndGet()
         }.getOrNull()

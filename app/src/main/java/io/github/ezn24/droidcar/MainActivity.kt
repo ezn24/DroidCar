@@ -2818,6 +2818,13 @@ class MainActivity : AppCompatActivity() {
                 io.github.ezn24.droidcar.phone
                     .MenuEntry(item.iconRes, item.title, item.desc) { ui.route = item.id }
         }
+        // Head units that connected, per protocol, and their own settings
+        entries +=
+            io.github.ezn24.droidcar.phone.MenuEntry(
+                R.drawable.ic_car,
+                getString(R.string.known_cars_title),
+                getString(R.string.known_cars_desc),
+            ) { ui.route = io.github.ezn24.droidcar.phone.KNOWN_CARS_ROUTE }
         // Setup guide: run the first-time flow again
         entries +=
             io.github.ezn24.droidcar.phone.MenuEntry(

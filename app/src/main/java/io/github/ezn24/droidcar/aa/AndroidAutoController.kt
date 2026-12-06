@@ -26,6 +26,8 @@ import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.input.TouchReports
 import io.github.ezn24.droidcar.input.TouchRouter
 import io.github.ezn24.droidcar.render.InsetSurface
+import io.github.ezn24.droidcar.shizuku.Shell
+import io.github.ezn24.droidcar.shizuku.ShizukuGate
 import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.SessionHooks
@@ -42,6 +44,7 @@ import net.prototux.aare.aap.channels.MicrophoneChannel
 import net.prototux.aare.aap.channels.SensorChannel
 import net.prototux.aare.aap.channels.VideoChannel
 import net.prototux.aare.aap.channels.WifiProjectionChannel
+import net.prototux.aare.aap.wireless.WirelessBootstrap
 
 /**
  * Android Auto sessions (experimental), phone side, on AARE's AAP stack (`:aap`, ported). Three ways in:
@@ -184,18 +187,56 @@ object AndroidAutoController {
     }
 
     private fun wirelessLoop(ctx: Context) {
-        val connector = WirelessConnector(ctx, aapLog)
+        // The phone's stable id goes into the version response as device_serial and phone_info.instance_id, like
+        // the official phone and AARE: strict head units (AARE #46, a 2024 RAV4) hold back the WifiStartRequest
+        // without the serial, and Google's receiver library ignores every phone message except pings and version
+        // responses until phone_info has an instance id. Without them a Toyota RAV4 (DENSO TEN T2) answered the
+        // version exchange and then neither started nor answered our own WifiStartRequest (2026-12-05).
+        val id = instanceId(ctx)
+        val connector =
+            WirelessConnector(
+                ctx,
+                aapLog,
+                WirelessConnector.Options(
+                    bootstrap =
+                        WirelessBootstrap.Options(
+                            deviceSerial = id,
+                            instanceId = id,
+                            deviceName = Build.MODEL,
+                            phoneWifiFrequencies = { phoneWifiFrequencies(ctx) },
+                        ),
+                    preApproveWifi = { approveWifiRequests(ctx) },
+                    onStep = { step, detail -> showStep(step, detail) },
+                ),
+            )
+        takeBackLeftoverWifiApproval(ctx)
+        var failingSince = 0L
+        var busyHintLogged = false
         while (enabled) {
             try {
                 if (session == null && !otherProjectionRunning()) {
                     val car = connector.findConnectedHeadUnits().firstOrNull()
                     if (car != null) {
                         log("AA: a bonded head unit offers wireless Android Auto, connecting")
+                        // The lock-screen route (VirtualDeviceSession) associates the car by this address; only the
+                        // iAP2 paths set it, so an Android Auto session got the legacy displays that go black on the power key.
+                        io.github.ezn24.droidcar.bt.BtSessionGate.lastPeerAddress = car.address
+                        carAddress = car.address
+                        io.github.ezn24.droidcar.cars.KnownCars
+                            .selectCar(
+                                ctx,
+                                car.address,
+                                io.github.ezn24.droidcar.cars.KnownCars
+                                    .bluetoothName(ctx, car.address),
+                            )
                         val transport = connector.connectBlocking(car)
+                        failingSince = 0L
                         if (enabled) runSession(transport, "wireless", wireless = true) else transport.close()
+                    } else {
+                        hint(io.github.ezn24.droidcar.R.string.aa_phase_waiting)
                     }
                 }
-                Thread.sleep(WIRELESS_POLL_MS)
+                waitForCar(WIRELESS_POLL_MS)
             } catch (_: InterruptedException) {
                 return
             } catch (e: WirelessPermissionException) {
@@ -204,7 +245,26 @@ object AndroidAutoController {
                 runCatching { Thread.sleep(WIRELESS_POLL_MS) }.onFailure { return }
             } catch (e: Exception) {
                 log("AA: wireless attempt failed - ${e.message}")
-                runCatching { Thread.sleep(WIRELESS_POLL_MS) }.onFailure { return }
+                val now = android.os.SystemClock.uptimeMillis()
+                if (failingSince == 0L) failingSince = now
+                // The head unit takes one Android Auto client at a time: the phone's own Android Auto app connects
+                // to it as well (a Toyota RAV4 refused every RFCOMM connect for minutes, 2026-12-05)
+                if (!busyHintLogged && now - failingSince > 60_000L) {
+                    busyHintLogged = true
+                    log(
+                        "AA: the head unit keeps refusing; if the phone's own Android Auto app is connected to it, turn off " +
+                            "wireless Android Auto in that app, then reconnect the car's Bluetooth",
+                    )
+                }
+                // Back off like the CarPlay client: a car that is away or busy was dialled every 9 s for as long as it lasted
+                val wait =
+                    when {
+                        now - failingSince < 3 * 60_000L -> WIRELESS_POLL_MS
+                        now - failingSince < 10 * 60_000L -> 15_000L
+                        else -> 30_000L
+                    }
+                hint(io.github.ezn24.droidcar.R.string.aa_phase_retry, (wait / 1000).toInt())
+                runCatching { Thread.sleep(wait) }.onFailure { return }
             }
         }
     }
@@ -230,6 +290,7 @@ object AndroidAutoController {
             }
         }
         val entry = CertificateStore(ctx).pick(certificateAttempt)
+        hint(io.github.ezn24.droidcar.R.string.aa_phase_session)
         log("AA: $via session starting (certificate '${entry.name}'${if (entry.isGoogleIssued) ", Google-issued" else ""})")
         val s =
             AapSession(
@@ -251,6 +312,12 @@ object AndroidAutoController {
                 response: ServiceDiscoveryResponse,
             ): List<ServiceChannel> {
                 log("AA: head unit '${response.displayName}' offers ${response.channelsCount} services")
+                carDetail = AapSession.describe(response).substringBefore(" [")
+                carMake =
+                    response.headunitInfo.make
+                        .ifEmpty { response.make }
+                        .trim()
+                carLabel = exitLabel(response.displayName, carMake)
                 val channels = ArrayList<ServiceChannel>()
                 audio.clear()
                 for (s in response.channelsList) channelFor(s, channels)
@@ -306,8 +373,13 @@ object AndroidAutoController {
                     SensorChannel(
                         s,
                         object : SensorChannel.Listener {
-                            override fun onSensors(batch: aap_protobuf.service.sensorsource.message.SensorBatchOuterClass.SensorBatch) =
-                                Unit
+                            override fun onSensors(batch: aap_protobuf.service.sensorsource.message.SensorBatchOuterClass.SensorBatch) {
+                                // The car's own day / night (headlights, light sensor) drives the map apps' car UI colours
+                                batch.nightModeDataList.lastOrNull()?.takeIf { it.hasNightMode() }?.let {
+                                    io.github.ezn24.droidcar.carapp.CarNight
+                                        .setFromCar(it.nightMode, "Android Auto head unit")
+                                }
+                            }
                         },
                     )
             s.hasWifiProjectionService() -> channels += WifiProjectionChannel(s)
@@ -417,8 +489,19 @@ object AndroidAutoController {
         source = src
         targetFps = fps
         streaming = true
+        publishExitToCar(ctx)
         ScreenDimmer.setSessionActive(true)
         SessionHooks.onConnected(ctx)
+        carAddress?.let {
+            io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
+                ctx,
+                io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.ANDROID_AUTO,
+                it,
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .bluetoothName(ctx, it) ?: carLabel.orEmpty(),
+                carDetail.orEmpty(),
+            )
+        }
         startAudio()
         startMicWatch(ctx.packageName)
         SessionController.maybeAutoPlay(ctx)
@@ -639,11 +722,158 @@ object AndroidAutoController {
             mic = null
         }
         if (wasStreaming) {
+            io.github.ezn24.droidcar.launcher.VirtualLauncher
+                .setOemBlock(null)
             TouchRouter.reset()
             ScreenDimmer.setSessionActive(false)
             app?.let { SessionHooks.onDisconnected(it) }
             if (reason != null) log("AA: projection ended - $reason")
         }
+    }
+
+    // ---- status line ----
+
+    /** The phone's "connecting" line while Android Auto sets up (SessionController.phaseHint, cleared by the session). */
+    private fun hint(
+        res: Int,
+        vararg args: Any,
+    ) {
+        if (streaming) return
+        SessionController.phaseHint =
+            if (args.isEmpty()) {
+                io.github.ezn24.droidcar.ui.UiStrings
+                    .text(res)
+            } else {
+                io.github.ezn24.droidcar.ui.UiStrings
+                    .format(res, *args)
+            }
+    }
+
+    private fun showStep(
+        step: WirelessConnector.Step,
+        detail: String?,
+    ) = when (step) {
+        WirelessConnector.Step.BLUETOOTH -> hint(io.github.ezn24.droidcar.R.string.aa_phase_bluetooth, detail ?: "")
+        WirelessConnector.Step.NEGOTIATING -> hint(io.github.ezn24.droidcar.R.string.aa_phase_negotiating)
+        WirelessConnector.Step.JOINING_WIFI -> hint(io.github.ezn24.droidcar.R.string.aa_phase_wifi, detail ?: "")
+        WirelessConnector.Step.CONNECTING_SERVER -> hint(io.github.ezn24.droidcar.R.string.aa_phase_server)
+    }
+
+    // ---- exit to car ----
+
+    /** The car's name for the launcher's "back to the car" cell, from service discovery. */
+    @Volatile private var carLabel: String? = null
+
+    @Volatile private var carMake: String = ""
+
+    /** Make / model text from service discovery, for the known-cars list. */
+    @Volatile private var carDetail: String? = null
+
+    /** The wireless head unit's Bluetooth address (null over USB / the bench socket). */
+    @Volatile private var carAddress: String? = null
+
+    /**
+     * The launcher cell that hands the screen back to the car (like the official phone's exit icon, and CarPlay's
+     * /info oemIcons cell): Android Auto sends no icon, so a car glyph with the car's name.
+     */
+    private fun publishExitToCar(ctx: Context) {
+        val label =
+            carLabel ?: io.github.ezn24.droidcar.ui.UiStrings
+                .text(io.github.ezn24.droidcar.R.string.aa_exit_to_car)
+        // The car's own icon if it ever connected over CarPlay (Android Auto sends none), else our own emblem
+        // from the make the car reports, else a car glyph
+        val icon =
+            carAddress?.let {
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .carIcon(it)
+            }
+                ?: runCatching { makeEmblem(exitLabel("", carMake) ?: carLabel.orEmpty()) }.getOrNull()
+                ?: runCatching {
+                    val d = ctx.getDrawable(io.github.ezn24.droidcar.R.drawable.ic_car_filled) ?: return@runCatching null
+                    val bmp = android.graphics.Bitmap.createBitmap(144, 144, android.graphics.Bitmap.Config.ARGB_8888)
+                    d.setBounds(0, 0, 144, 144)
+                    d.draw(android.graphics.Canvas(bmp))
+                    bmp
+                }.getOrNull()
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .setOemBlock(
+                io.github.ezn24.droidcar.launcher.VirtualLauncher
+                    .OemBlock(label, icon),
+            )
+    }
+
+    /**
+     * An emblem of our own for the car cell: the make's initials (or a short make whole, "BMW") in a ring on a dark
+     * disc, its hue derived from the name. Not the brand's logo: those are trademarks we do not ship or redraw, and
+     * Android Auto sends no picture (user request 2026-12-06). Null without a make.
+     */
+    internal fun makeEmblem(make: String): android.graphics.Bitmap? {
+        val words = make.split(' ', '-').filter { it.isNotBlank() }
+        if (words.isEmpty()) return null
+        val text =
+            when {
+                words.size == 1 && words[0].length <= 3 -> words[0].uppercase()
+                words.size >= 2 -> (words[0].take(1) + words[1].take(1)).uppercase()
+                else -> words[0].take(1).uppercase()
+            }
+        val size = 144
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val hue = ((make.lowercase().hashCode() % 360) + 360) % 360
+        val accent = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), 0.45f, 0.95f))
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val r = size / 2f
+        p.shader =
+            android.graphics.LinearGradient(
+                0f,
+                0f,
+                0f,
+                size.toFloat(),
+                android.graphics.Color.rgb(0x3A, 0x3A, 0x3C),
+                android.graphics.Color.rgb(0x1C, 0x1C, 0x1E),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        c.drawCircle(r, r, r - 2f, p)
+        p.shader = null
+        p.style = android.graphics.Paint.Style.STROKE
+        p.strokeWidth = size * 0.045f
+        p.color = accent
+        c.drawCircle(r, r, r - size * 0.09f, p)
+        p.style = android.graphics.Paint.Style.FILL
+        p.color = android.graphics.Color.WHITE
+        p.typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, android.graphics.Typeface.BOLD)
+        p.textAlign = android.graphics.Paint.Align.CENTER
+        p.textSize = size *
+            if (text.length == 1) {
+                0.48f
+            } else if (text.length == 2) {
+                0.36f
+            } else {
+                0.28f
+            }
+        val maxW = size * 0.62f
+        val w = p.measureText(text)
+        if (w > maxW) p.textSize *= maxW / w
+        val fm = p.fontMetrics
+        c.drawText(text, r, r - (fm.ascent + fm.descent) / 2f, p)
+        return bmp
+    }
+
+    /** The launcher's car cell: the head unit shows its own screen, the session keeps running (it returns with its AA button). */
+    fun exitToCar() {
+        val ch = video ?: return
+        log("AA: exit to the car's own screen")
+        Bg.run("aa-exit-to-car") { runCatching { ch.requestNativeFocus() } }
+    }
+
+    /** The display name, else the make; "TOYOTA" reads "Toyota" (AARE's ExitLabel, without its brand lists). */
+    internal fun exitLabel(
+        displayName: String,
+        make: String,
+    ): String? {
+        val raw = displayName.trim().ifEmpty { make.trim() }.ifEmpty { return null }
+        if (raw != raw.lowercase() && raw != raw.uppercase() || raw.length <= 3) return raw
+        return raw.split(' ').filter { it.isNotEmpty() }.joinToString(" ") { w -> w.take(1).uppercase() + w.drop(1).lowercase() }
     }
 
     // ---- helpers ----
@@ -681,6 +911,81 @@ object AndroidAutoController {
             VideoCodecResolutionType.VIDEO_2160x3840 -> 2160 to 3840
         }
 
+    /**
+     * Has Android approve DroidCar's own Wi-Fi network requests while the car's network is joined, through
+     * Shizuku (`cmd wifi network-requests-set-user-approved`, as AARE does): the "connect to device" dialog
+     * lands on the phone, where nobody in the driver's seat sees it, and the request then fails after 40 s
+     * (Toyota RAV4, 2026-12-05). The request stays an app-only specifier network. The approval covers every
+     * request of the app, so it is taken back when the join is answered (the returned handle) and noted in
+     * prefs first, so a process killed mid-join has it taken back at the next wireless start. Null without
+     * Shizuku or when the command fails: then Android asks as usual.
+     */
+    private fun approveWifiRequests(context: Context): AutoCloseable? {
+        if (ShizukuGate.state(context) != ShizukuGate.State.READY) return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_WIFI_APPROVED, true).commit()
+        val result = runCatching { Shell.exec(wifiApprovalCommand(context, true), timeoutMs = 5_000) }.getOrNull()
+        if (result == null || !result.ok || result.output.isNotBlank()) {
+            // Nothing was approved (the S24 / Android 17 refuses the command with an empty stdout): nothing to take back.
+            prefs.edit().remove(KEY_WIFI_APPROVED).commit()
+            if (!approvalRefusedLogged) {
+                approvalRefusedLogged = true
+                log(
+                    "AA: wireless: Shizuku could not approve the Wi-Fi request (exit ${result?.exitCode}" +
+                        "${result?.output?.trim()?.take(120)?.let { " $it" }.orEmpty()}); Android asks once per car network",
+                )
+            }
+            return null
+        }
+        log("AA: wireless: Wi-Fi request approved through Shizuku while joining the car's network")
+        val closed =
+            java.util.concurrent.atomic
+                .AtomicBoolean(false)
+        return AutoCloseable { if (closed.compareAndSet(false, true)) takeBackWifiApproval(context) }
+    }
+
+    @Volatile private var approvalRefusedLogged = false
+
+    private fun takeBackWifiApproval(context: Context) {
+        val result = runCatching { Shell.exec(wifiApprovalCommand(context, false), timeoutMs = 5_000) }.getOrNull()
+        // A command that ran and failed means this Android has no such approval to take back; only no answer
+        // (Shizuku gone) keeps the note for the next start.
+        if (result != null) {
+            context
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(KEY_WIFI_APPROVED)
+                .commit()
+        } else {
+            log("AA: wireless: could not take the Wi-Fi approval back, retrying at the next start")
+        }
+    }
+
+    /** An approval an earlier process left on (killed mid-join); needs Shizuku, else waits for the next start. */
+    private fun takeBackLeftoverWifiApproval(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_WIFI_APPROVED, false) || ShizukuGate.state(context) != ShizukuGate.State.READY) return
+        log("AA: wireless: taking back a Wi-Fi approval left on by an earlier run")
+        takeBackWifiApproval(context)
+    }
+
+    private fun wifiApprovalCommand(
+        context: Context,
+        approved: Boolean,
+    ) = "cmd wifi network-requests-set-user-approved ${context.packageName} ${if (approved) "yes" else "no"}"
+
+    /** The Wi-Fi frequencies the phone can use, for the (log-only) channel check of the version exchange. */
+    private fun phoneWifiFrequencies(context: Context): Set<Int>? {
+        val wifi = context.getSystemService(android.net.wifi.WifiManager::class.java) ?: return null
+        return runCatching {
+            WirelessBootstrap.bandFrequencies(
+                band24GHz = wifi.is24GHzBandSupported(),
+                band5GHz = wifi.is5GHzBandSupported(),
+                band6GHz = wifi.is6GHzBandSupported(),
+            )
+        }.getOrNull()
+    }
+
     private fun instanceId(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.getString(KEY_INSTANCE, null)?.let { return it }
@@ -697,6 +1002,34 @@ object AndroidAutoController {
     private const val MIC_QUIET_MS = 2_000L
     private const val AUDIO_IDLE_MS = 1_000L
     private const val WIRELESS_POLL_MS = 5_000L
+
+    private val carWait = Object()
+
+    @Volatile
+    private var carNudged = false
+
+    /** Sleeps up to [ms], or until [nudge] (a Bluetooth device connected). Throws InterruptedException like sleep. */
+    private fun waitForCar(ms: Long) {
+        val until = android.os.SystemClock.uptimeMillis() + ms
+        synchronized(carWait) {
+            while (!carNudged) {
+                val left = until - android.os.SystemClock.uptimeMillis()
+                if (left <= 0) break
+                carWait.wait(left)
+            }
+            carNudged = false
+        }
+    }
+
+    /** A Bluetooth device connected: the wireless loop looks for a head unit now instead of at its next 5 s poll. */
+    fun nudge() {
+        synchronized(carWait) {
+            carNudged = true
+            carWait.notifyAll()
+        }
+    }
+
     private const val PREFS = "android_auto"
+    private const val KEY_WIFI_APPROVED = "wifi_requests_approved"
     private const val KEY_INSTANCE = "instance_id"
 }

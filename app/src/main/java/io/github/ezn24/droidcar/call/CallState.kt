@@ -56,6 +56,13 @@ object CallState {
     /** Apps currently playing a ringtone, from the Shizuku service (see [onRingers]). */
     private val ringers = HashSet<String>()
 
+    /**
+     * Call notifications that read as connected but arrived while their app still rang and was not in a call: kept as
+     * ringing until the app really joins a call ([onRecorders]). WeChat swaps notifications while ringing, and the card
+     * showed a running call timer before anyone answered (2026-12-06).
+     */
+    private val heldRinging = HashSet<String>()
+
     @Volatile
     private var audioManager: android.media.AudioManager? = null
 
@@ -90,6 +97,11 @@ object CallState {
                 for (pkg in joined) {
                     ongoing.values.filter { it.packageName == pkg }.forEach { sbn ->
                         adoptOngoing(sbn)?.let { calls[sbn.key] = it }
+                    }
+                    // Answered: held call notifications of the app become the connected call, timed from now
+                    calls.values.filter { it.pkg == pkg && it.key in heldRinging }.forEach {
+                        heldRinging.remove(it.key)
+                        calls[it.key] = it.copy(phase = Phase.ACTIVE, startedAtWallMs = System.currentTimeMillis())
                     }
                 }
                 left.isNotEmpty() || joined.isNotEmpty()
@@ -147,7 +159,8 @@ object CallState {
         val call =
             synchronized(calls) {
                 if (isOngoingService(sbn)) ongoing[sbn.key] = sbn else ongoing.remove(sbn.key)
-                (parse(sbn) ?: adoptOngoing(sbn))?.also {
+                heldRinging.remove(sbn.key)
+                (parse(sbn)?.let(::holdWhileRinging) ?: adoptOngoing(sbn))?.also {
                     // A real notification for the app replaces its ringtone-only stand-in
                     calls.remove(RINGTONE_KEY_PREFIX + sbn.packageName)
                 }
@@ -168,10 +181,18 @@ object CallState {
             // An adopted call of an app still in a call outlives a removed / re-posted notification
             if (sbn.key in adopted && sbn.packageName in inCallApps) return
             adopted.remove(sbn.key)
+            heldRinging.remove(sbn.key)
             val removed = calls.remove(sbn.key) ?: return
             if (removed.phase == Phase.RINGING) lastRinging[removed.pkg] = removed to System.currentTimeMillis()
         }
         update()
+    }
+
+    /** A call notification that reads as connected while its app still rings and is not in a call stays ringing. */
+    private fun holdWhileRinging(call: Call): Call {
+        if (call.phase != Phase.ACTIVE || call.pkg !in ringers || call.pkg in inCallApps) return call
+        heldRinging.add(call.key)
+        return call.copy(phase = Phase.RINGING, startedAtWallMs = 0L)
     }
 
     /**
@@ -188,7 +209,10 @@ object CallState {
         val recent = lastRinging[sbn.packageName]?.takeIf { now - it.second <= ADOPT_WINDOW_MS }?.first
         val since = adopted[sbn.key]
         val source = ringingNow ?: recent
-        if (since == null && source == null && sbn.packageName !in inCallApps) return null
+        // Only an app really in a call (recording in call mode) has a connected call: "rang within 20 s" alone adopted
+        // WeChat's ongoing notification while it still rang, and the card timed an unanswered call (2026-12-06).
+        // The ringing call only lends its caller details.
+        if (since == null && sbn.packageName !in inCallApps) return null
         val started = since ?: now
         adopted[sbn.key] = started
         val actions = n.actions.orEmpty()
@@ -220,6 +244,7 @@ object CallState {
             adopted.clear()
             lastRinging.clear()
             ongoing.clear()
+            heldRinging.clear()
             inCallApps.clear()
             ringers.clear()
         }

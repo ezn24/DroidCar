@@ -175,6 +175,9 @@ object CarLifeController : CarLifeSession.Events {
             val density = (420f * minOf(streamWidth, streamHeight) / 540f).toInt().coerceIn(120, 1680)
             // CarLife touch arrives in stream pixels: identity mapping
             TouchRouter.setCoordinateScale(streamWidth, streamHeight, streamWidth, streamHeight)
+            // CarLife reports no stable car id here: one entry, one settings set
+            io.github.ezn24.droidcar.cars.KnownCars
+                .selectCar(ctx, "carlife", "CarLife")
             val src = HiddenDisplaySource(ctx, log)
             val ok = src.attach(surface, streamWidth, streamHeight, density)
             if (!ok) {
@@ -189,6 +192,12 @@ object CarLifeController : CarLifeSession.Events {
             streaming = true
             ScreenDimmer.setSessionActive(true)
             SessionHooks.onConnected(ctx)
+            io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
+                ctx,
+                io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.CARLIFE,
+                "carlife",
+                "CarLife",
+            )
             startAudio()
             SessionController.maybeAutoPlay(ctx)
             // Turn info for the car's cluster / HUD: the same map readings as CarPlay route guidance

@@ -192,6 +192,10 @@ class Iap2BluetoothServer(
             }
             log("BT: receiver connected name=$peerName, starting iAP2 sender session")
             BtSessionGate.lastPeerAddress = peerAddress
+            if (peerAddress != null) {
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .selectCar(context, peerAddress, peerName)
+            }
             Thread({ runSession(socket) }, "iap2-bt-session").apply {
                 isDaemon = true
                 start()

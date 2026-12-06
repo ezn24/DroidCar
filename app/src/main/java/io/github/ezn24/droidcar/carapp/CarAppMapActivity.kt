@@ -28,11 +28,15 @@ class CarAppMapActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = java.lang.ref.WeakReference(this)
         runtime = CarRuntime(this)
         applyDisplayMetrics()
         runtime.onFinish = { finish() }
         runtime.onTrip = { conn, trip -> CarAppGuidance.onTrip(conn, trip) }
         runtime.startLocation()
+        updateNight(initial = true)
+        CarNight.addListener(nightListener)
+        nightHandler.postDelayed(nightTick, NIGHT_CHECK_MS)
         open(intent)
         setContent {
             CarHostTheme(night = runtime.ui.night) {
@@ -63,11 +67,48 @@ class CarAppMapActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (current?.get() === this) current = null
         connection?.release()
         connection = null
         runtime.stopLocation()
+        nightHandler.removeCallbacks(nightTick)
+        CarNight.removeListener(nightListener)
         CarAppGuidance.onTrip(null, null)
         super.onDestroy()
+    }
+
+    private val nightHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val nightListener: () -> Unit = { updateNight(initial = false) }
+    private val nightTick =
+        object : Runnable {
+            override fun run() {
+                updateNight(initial = false)
+                nightHandler.postDelayed(this, NIGHT_CHECK_MS)
+            }
+        }
+
+    /** Day / night from the car or the sun (see [CarNight]); a change goes to the app as a new configuration. Main thread. */
+    private fun updateNight(initial: Boolean) {
+        val loc = runtime.carLocation ?: lastKnownLocation()
+        val night =
+            CarNight.isNight(loc?.latitude, loc?.longitude, System.currentTimeMillis(), if (initial) null else runtime.ui.night)
+        if (!initial && night == runtime.ui.night) return
+        runtime.ui.night = night
+        SessionController.appendLog(
+            "CARAPP: car UI ${if (initial) "starts in" else "switched to"} ${if (night) "night" else "day"}" +
+                if (loc == null) " (no location, by the clock)" else "",
+        )
+        if (!initial) connection?.configurationChanged()
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun lastKnownLocation(): android.location.Location? {
+        val lm = getSystemService(android.location.LocationManager::class.java) ?: return null
+        return listOf(
+            android.location.LocationManager.FUSED_PROVIDER,
+            android.location.LocationManager.NETWORK_PROVIDER,
+            android.location.LocationManager.GPS_PROVIDER,
+        ).firstNotNullOfOrNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
     }
 
     private fun applyDisplayMetrics() {
@@ -142,6 +183,25 @@ class CarAppMapActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Sunset moves about a minute a day: one check a minute is plenty. */
+        private const val NIGHT_CHECK_MS = 60_000L
+
+        @Volatile private var current: java.lang.ref.WeakReference<CarAppMapActivity>? = null
+
+        /** True while a car UI host is alive (not finishing) on [displayId]. Any thread. */
+        fun isShowingOn(displayId: Int): Boolean {
+            val a = current?.get() ?: return false
+            return !a.isFinishing && !a.isDestroyed && runCatching { a.display?.displayId }.getOrNull() == displayId
+        }
+
+        /** The user changed [pkg]'s size: the hosted car UI, when it is [pkg]'s, takes the new density now. */
+        fun rescale(pkg: String) {
+            val a = current?.get() ?: return
+            a.runOnUiThread {
+                a.connection?.takeIf { it.info.packageName == pkg }?.rescale()
+            }
+        }
+
         const val EXTRA_SERVICE = "io.github.ezn24.droidcar.carapp.SERVICE"
         private const val RETRY_DELAY_MS = 1500L
 

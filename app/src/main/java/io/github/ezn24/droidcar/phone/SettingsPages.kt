@@ -111,6 +111,7 @@ fun SettingsSubpage(
         SettingsMenus.DOCK -> SubpageScaffold(id, onBack, dockPage(model))
         SettingsMenus.WALLPAPER -> SubpageScaffold(id, onBack, wallpaperPage(model))
         SettingsMenus.DISPLAY -> SubpageScaffold(id, onBack, displayPage(model))
+        KNOWN_CARS_ROUTE -> KnownCarsPage(onBack)
         else -> SubpageScaffold(id, onBack, mapPage(model))
     }
 }
@@ -118,6 +119,14 @@ fun SettingsSubpage(
 @Composable
 private fun SubpageScaffold(
     id: Int,
+    onBack: () -> Unit,
+    body: LazyListScope.() -> Unit,
+) = SubpageScaffold(SettingsMenus.titleOf(id), onBack, body)
+
+/** A phone-only subpage (not one of the car's settings menus) with the same top bar. */
+@Composable
+internal fun SubpageScaffold(
+    title: String,
     onBack: () -> Unit,
     body: LazyListScope.() -> Unit,
 ) {
@@ -139,7 +148,7 @@ private fun SubpageScaffold(
                 }
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    SettingsMenus.titleOf(id),
+                    title,
                     style = MaterialTheme.typography.pageTitle,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -638,7 +647,28 @@ private fun mapPage(model: PhoneUiModel): LazyListScope.() -> Unit =
     {
         item { PageNote(UiStrings.text(R.string.ui_103)) }
         item { MapChoices() }
+        item { MapSizes() }
     }
+
+/** Size of each map app on the car in use (per car, see KnownCars.carUiScale). */
+@Composable
+private fun MapSizes() {
+    val context = LocalContext.current.applicationContext
+    val car =
+        remember {
+            io.github.ezn24.droidcar.cars.KnownCars
+                .selectedCar(context)
+        }
+    SectionTitle(
+        car?.let { stringResource(R.string.map_size_title_car, it.name) } ?: stringResource(R.string.map_size_title),
+    )
+    if (car == null) {
+        PageNote(stringResource(R.string.map_size_no_car))
+        return
+    }
+    PageNote(stringResource(R.string.car_ui_scale_note))
+    MapScaleList(car.key)
+}
 
 @Composable
 private fun MapChoices() {

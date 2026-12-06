@@ -79,7 +79,8 @@ object SessionController {
     var logEnabled: Boolean = true
 
     @Volatile
-    private var appContext: Context? = null
+    var appContext: Context? = null
+        private set
 
     /** Window for WiFi user actions (upper bound for turning WLAN on / polling for a manual hotspot join). */
     private const val WLAN_WAIT_TIMEOUT_MS = 120_000L
@@ -473,8 +474,29 @@ object SessionController {
         }
     }
 
+    /** Adds the CarPlay head unit to the known cars: keyed by its Bluetooth address, else its hotspot. */
+    private fun recordCarPlayCar(context: Context) {
+        val address = io.github.ezn24.droidcar.bt.BtSessionGate.lastPeerAddress
+        val ssid = knownCarHotspotSsid()
+        val key = address ?: ssid?.let { "wifi:$it" } ?: return
+        val name =
+            io.github.ezn24.droidcar.cars.KnownCars
+                .bluetoothName(context, address) ?: ssid ?: key
+        io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
+            context,
+            io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.CARPLAY,
+            key,
+            name,
+        )
+    }
+
     /** Launcher "back to the car" cell: show the car's own UI, keeping the session (see [AirPlayClient.handScreenToCar]). */
     fun requestCarUi() {
+        if (io.github.ezn24.droidcar.aa.AndroidAutoController.streaming) {
+            io.github.ezn24.droidcar.aa.AndroidAutoController
+                .exitToCar()
+            return
+        }
         val client =
             currentClient ?: run {
                 appendLog("OEM: no active session - home button ignored")
@@ -852,7 +874,14 @@ object SessionController {
             .start(context)
         if (!protocol.carPlay) {
             // No CarPlay this time: no ctrl advertisement, no iAP2 Bluetooth; the chosen protocol waits for its head unit
-            phaseHint = UiStrings.text(R.string.phase_waiting_other_protocol)
+            val name =
+                when {
+                    protocol.androidAuto -> "Android Auto"
+                    protocol.carLife -> "CarLife"
+                    protocol.carLink -> "CarLink"
+                    else -> protocol.name
+                }
+            phaseHint = UiStrings.format(R.string.phase_waiting_other_protocol, name)
             return
         }
         // Capability advertisement precedes the connection (catplay's approach: CarPlayCtrlServer advertises
@@ -3281,6 +3310,16 @@ object SessionController {
                                         )
                                     }
 
+                                    "setNightMode" -> {
+                                        // CarPlay receivers report headlights / their light sensor this way (unverified on a real car)
+                                        val night = (command["params"] as? Map<*, *>)?.get("nightMode") ?: command["nightMode"]
+                                        appendLog("EVENT: head unit night mode=$night")
+                                        if (night is Boolean) {
+                                            io.github.ezn24.droidcar.carapp.CarNight
+                                                .setFromCar(night, "CarPlay head unit")
+                                        }
+                                    }
+
                                     "changeModes" -> {
                                         // The head unit requests resource arbitration (e.g. the user tapped the phone on the MMI):
                                         // reply with modesChanged declaring that the phone holds the main screen/main audio
@@ -3511,6 +3550,7 @@ object SessionController {
                                                     .stop()
                                                 io.github.ezn24.droidcar.util.SessionHooks
                                                     .onConnected(context)
+                                                recordCarPlayCar(context)
                                                 ScreenDimmer.setSessionActive(true)
                                                 // Virtual displays are built -> the "real screen-off on connect" switch decides whether to cut hardware power
                                                 if (DisplayPrefs.screenOffOnConnect(context)) {

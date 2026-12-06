@@ -771,6 +771,13 @@ class AirPlayClient(
                 runCatching { android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size) }.getOrNull()
             }
         log("OEM: car home button \"$label\" icon=${icon?.let { "${it.width}x${it.height}" } ?: "none"}")
+        // Kept per car: Android Auto sends no icon, so its exit-to-car cell borrows the one this car gave CarPlay
+        if (icon != null) {
+            io.github.ezn24.droidcar.bt.BtSessionGate.lastPeerAddress?.let { address ->
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .saveCarIcon(address, icon)
+            }
+        }
         io.github.ezn24.droidcar.launcher.VirtualLauncher.setOemBlock(
             io.github.ezn24.droidcar.launcher.VirtualLauncher
                 .OemBlock(label, icon),

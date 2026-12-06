@@ -132,6 +132,18 @@ object DisplayPrefs {
             .edit()
             .putString("dashboardLayout", value)
             .apply()
+        // A running session rebuilds its car screen at once when the layout really changes on this canvas (wide
+        // head units ignore the choice) (user request 2026-12-06)
+        val launcher = io.github.ezn24.droidcar.launcher.VirtualLauncher
+        val w = launcher.streamWidthPx
+        val h = launcher.streamHeightPx
+        if (w > 0 &&
+            h > 0 &&
+            io.github.ezn24.droidcar.render.DashLayout
+                .resolve(value, w, h) != launcher.dashLayout
+        ) {
+            launcher.requestRelayout("dashboard layout")
+        }
     }
 
     /**

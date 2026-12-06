@@ -158,6 +158,9 @@ class DualDisplayComposer(
     var targetFps: Int = 30
 
     companion object {
+        /** Solid dock colour before a wallpaper was read (#1C1C1F). */
+        const val DEFAULT_DOCK_SOLID = 0xFF1C1C1F.toInt()
+
         private const val SLIDE_HISTORY = 16
 
         /** After this long without a new slide value the tile uses the newest one (the slide has ended). */
@@ -452,6 +455,27 @@ class DualDisplayComposer(
             wake()
         }
 
+    /** Glass mode, but a full-screen app is under the dock: draw a solid plate instead of the blurred backdrop. */
+    @Volatile
+    var dockSolid = false
+        set(value) {
+            if (field == value) return
+            field = value
+            glassGeneration++
+            overlayDirty = true
+            wake()
+        }
+
+    /** Colour of the solid dock plate (ARGB), picked from the wallpaper by VirtualLauncher.dockToneOf. */
+    @Volatile
+    var dockSolidColor = DEFAULT_DOCK_SOLID
+        set(value) {
+            if (field == value) return
+            field = value
+            overlayDirty = true
+            wake()
+        }
+
     /** Gaussian sigma of the glass in output pixels (VirtualLauncher.glassSigmaPx). */
     @Volatile
     var glassSigmaPx = 0f
@@ -680,8 +704,21 @@ class DualDisplayComposer(
 
     fun stop() {
         if (!running.getAndSet(false)) return
+        lastGlThread = glThread
         glThread?.interrupt()
         glThread = null
+    }
+
+    @Volatile private var lastGlThread: Thread? = null
+
+    /**
+     * Waits for a [stop]ped GL thread to destroy its EGL surface: a new composer on the same encoder Surface (live
+     * re-layout) cannot create its window surface while the old one is still connected (EGL_BAD_ALLOC).
+     */
+    fun awaitStopped(timeoutMs: Long) {
+        val t = lastGlThread ?: return
+        if (t !== Thread.currentThread()) runCatching { t.join(timeoutMs) }
+        lastGlThread = null
     }
 
     private class Input(
@@ -1508,7 +1545,8 @@ class DualDisplayComposer(
             // (user report 2026-11-26). Rendered here, the frame below is one uninterrupted pass.
             val dockTop = if (dockAtBottom) (outHeight - dockH).toFloat() else 0f
             val dockRight = if (dockAtBottom) outWidth.toFloat() else dockW.toFloat()
-            if (dock.hasContent && dockGlass) {
+            val solidDock = dockSolid
+            if (dock.hasContent && dockGlass && !solidDock) {
                 // The cached backdrop holds while nothing moves under the dock (only the wallpaper is there at rest): it is
                 // redrawn while a sliding tile passes under it, once more after it settles, and when the full-width desktop
                 // drew a new frame (pages and the music card pass under the dock)
@@ -1543,7 +1581,22 @@ class DualDisplayComposer(
             // ---- Glass layer: dock and notifications blur everything drawn so far ----
             if (dock.hasContent) {
                 if (dockGlass) {
-                    drawGlass(dockBackdrop, 0f, dockTop, dockRight, outHeight.toFloat(), 0f)
+                    if (solidDock) {
+                        // Solid plate in the dock's area (GL origin bottom-left); the dock's scrim tints it as it tints the glass
+                        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                        GLES20.glScissor(0, 0, dockRight.toInt(), (outHeight - dockTop).toInt())
+                        val tone = dockSolidColor
+                        GLES20.glClearColor(
+                            ((tone shr 16) and 0xFF) / 255f,
+                            ((tone shr 8) and 0xFF) / 255f,
+                            (tone and 0xFF) / 255f,
+                            1f,
+                        )
+                        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                    } else {
+                        drawGlass(dockBackdrop, 0f, dockTop, dockRight, outHeight.toFloat(), 0f)
+                    }
                     // The dock renders with a transparent background: premultiplied blend over the glass
                     GLES20.glEnable(GLES20.GL_BLEND)
                     GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)

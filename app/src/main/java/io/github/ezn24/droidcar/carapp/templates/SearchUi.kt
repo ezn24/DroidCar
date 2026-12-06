@@ -8,11 +8,9 @@ import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.SearchTemplate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,12 +27,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.carapp.LocalCarDimens
 
 /**
- * SearchTemplate: a search field in the header, results below, and our on-screen keyboard.
+ * SearchTemplate: a search field in the header, results below; typing goes through the system input method.
  * Typing is refused while driving (like Android Auto); results stay usable.
  */
 @Composable
@@ -51,23 +50,17 @@ internal fun SearchTemplateView(t: SearchTemplate) {
         query = text
         safeCall("onSearchTextChanged") { delegate.sendSearchTextChanged(text, host.done) }
     }
-    val sink =
-        object : KeyboardSink {
-            override fun type(text: String) = changed(query + text)
-
-            override fun backspace() {
-                if (query.isNotEmpty()) changed(query.dropLast(1))
-            }
-
-            override fun submit() {
+    val ime =
+        ImeInput(
+            KeyboardMode.Text,
+            ImeAction.Search,
+            onChange = ::changed,
+            onSubmit = {
                 keyboardWanted = false
                 safeCall("onSearchSubmitted") { delegate.sendSearchSubmitted(query, host.done) }
-            }
-
-            override fun hide() {
-                keyboardWanted = false
-            }
-        }
+            },
+            onFocusLost = { keyboardWanted = false },
+        )
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
@@ -88,44 +81,22 @@ internal fun SearchTemplateView(t: SearchTemplate) {
                 onClear = { changed("") },
                 modifier = Modifier.weight(1f),
                 leadingIcon = Icons.Rounded.Search,
+                ime = ime,
             )
             ActionStripView(t.actionStrip, ActionLook.Strip, vertical = false, Modifier.padding(start = 12.dp))
         }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val results: @Composable (Modifier) -> Unit = { m ->
-                Box(m) {
-                    val list = t.itemList
-                    when {
-                        t.isLoading -> LoadingBox()
-                        list != null && list.items.isNotEmpty() ->
-                            ItemListView(listOf(ListSection(null, list)), ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                        list != null && query.isNotEmpty() && !keyboard ->
-                            EmptyMessage(
-                                list.noItemsMessage,
-                                stringResource(R.string.carhost_tpl_no_results),
-                            )
-                    }
-                }
-            }
-            if (!keyboard) {
-                results(Modifier.fillMaxSize())
-            } else if (maxWidth >= 900.dp && maxWidth > maxHeight * 1.6f) {
-                // wide screens: results on the driver side, keyboard beside them
-                Row(Modifier.fillMaxSize()) {
-                    results(Modifier.weight(0.42f).fillMaxHeight())
-                    CarKeyboard(
-                        KeyboardMode.Text,
-                        sink,
-                        Icons.Rounded.Search,
-                        Modifier.weight(0.58f).align(Alignment.Bottom),
-                        keyHeight = 64.dp,
+        // The system keyboard covers the bottom of the window (adjustResize); results fill what is left
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            val list = t.itemList
+            when {
+                t.isLoading -> LoadingBox()
+                list != null && list.items.isNotEmpty() ->
+                    ItemListView(listOf(ListSection(null, list)), ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                list != null && query.isNotEmpty() && !keyboard ->
+                    EmptyMessage(
+                        list.noItemsMessage,
+                        stringResource(R.string.carhost_tpl_no_results),
                     )
-                }
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    results(Modifier.weight(1f).fillMaxWidth())
-                    CarKeyboard(KeyboardMode.Text, sink, Icons.Rounded.Search)
-                }
             }
         }
     }

@@ -18,7 +18,7 @@ import io.github.ezn24.droidcar.launcher.VirtualLauncher
 import io.github.ezn24.droidcar.ui.UiStrings
 
 /**
- * Car "Dock" panel, iOS-like (2026-11-29): width (next connection), scrim and blur (live) as slider rows.
+ * Car "Dock" panel, iOS-like (2026-11-29): width, scrim and blur (all live) as slider rows.
  */
 class DockPanelFragment : SettingsPanelFragment() {
     override fun onCreateView(
@@ -30,7 +30,7 @@ class DockPanelFragment : SettingsPanelFragment() {
         val (scroll, page) = Ios.page(ctx)
         Ios.largeTitle(page, SettingsMenus.titleOf(SettingsMenus.DOCK))
         val size = Ios.group(page)
-        // Bar width (50%-100%, step 5) takes effect on the next connection: the dock display is sized from it at session setup
+        // Bar width (50%-100%, step 5): the dock display is sized from it, so a running session rebuilds its car screen (VirtualLauncher.requestRelayout)
         Ios.sliderRow(
             size,
             getString(R.string.ui_101),

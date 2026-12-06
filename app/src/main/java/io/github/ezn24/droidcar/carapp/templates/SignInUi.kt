@@ -43,15 +43,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ezn24.droidcar.R
-import io.github.ezn24.droidcar.carapp.CarIcons
 
 /**
  * SignInTemplate: instructions on the driver side, the sign-in method on the other (text input
- * with our keyboard, PIN, QR code or a provider button). Parked only, like Android Auto.
+ * through the system input method, PIN, QR code or a provider button). Parked only, like Android Auto.
  */
 @Composable
 internal fun SignInTemplateView(t: SignInTemplate) {
@@ -69,13 +69,11 @@ internal fun SignInTemplateView(t: SignInTemplate) {
 @Composable
 private fun SignInBody(t: SignInTemplate) {
     val method = t.signInMethod
-    var keyboardSlot: (@Composable () -> Unit)? = null
     var methodUi: @Composable () -> Unit = {}
     when (method) {
         is InputSignInMethod -> {
             val state = rememberInputState(method)
             methodUi = { InputMethodField(method, state) }
-            if (state.editing) keyboardSlot = { CarKeyboard(keyboardMode(method.keyboardType), state.sink, CarIcons.KeyboardReturn) }
         }
         is PinSignInMethod -> methodUi = { PinCode(method.pinCode.plain()) }
         is QRCodeSignInMethod -> methodUi = { QrCodeView(method.uri.toString()) }
@@ -110,7 +108,6 @@ private fun SignInBody(t: SignInTemplate) {
             Spacer(Modifier.width(32.dp))
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { methodUi() }
         }
-        keyboardSlot?.invoke()
     }
 }
 
@@ -137,23 +134,17 @@ private class InputState(
         safeCall("onInputTextChanged") { method().inputCallbackDelegate.sendInputTextChanged(value, host.done) }
     }
 
-    val sink =
-        object : KeyboardSink {
-            override fun type(text: String) = change(this@InputState.text + text)
-
-            override fun backspace() {
-                if (text.isNotEmpty()) change(text.dropLast(1))
-            }
-
-            override fun submit() {
+    val ime =
+        ImeInput(
+            keyboardMode(method().keyboardType),
+            ImeAction.Done,
+            onChange = ::change,
+            onSubmit = {
                 editing = false
                 safeCall("onInputSubmitted") { method().inputCallbackDelegate.sendInputSubmitted(text, host.done) }
-            }
-
-            override fun hide() {
-                editing = false
-            }
-        }
+            },
+            onFocusLost = { editing = false },
+        )
 }
 
 @Composable
@@ -185,6 +176,7 @@ private fun InputMethodField(
             leadingIcon = if (password) Icons.Rounded.Lock else Icons.Rounded.Person,
             password = password,
             error = method.errorMessage != null,
+            ime = state.ime,
         )
         if (method.errorMessage != null) {
             Spacer(Modifier.height(8.dp))

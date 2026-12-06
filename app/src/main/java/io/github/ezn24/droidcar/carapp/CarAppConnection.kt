@@ -338,6 +338,7 @@ class CarAppConnection(
             surfaceCallback?.let { cb -> call("onSurfaceDestroyed") { cb.onSurfaceDestroyed(Bundleable.create(previous), it) } }
         }
         surfaceOwner = owner
+        surfaceDpi = dpi
         surface = SurfaceContainer(s, width, height, (dpi * densityScale).toInt())
         publishClusterCrop()
         sendSurface()
@@ -583,7 +584,42 @@ class CarAppConnection(
     }
 
     /** [TemplateQuirks.densityScale]: what the app is told, in its configuration and with its map surface. */
-    private val densityScale = TemplateQuirks.densityScale(info.packageName)
+    private var densityScale = currentDensityScale()
+
+    // The user's size for this app on this car wins over the automatic one
+    private fun currentDensityScale(): Float =
+        (
+            io.github.ezn24.droidcar.cars.KnownCars
+                .carUiScale(context, info.packageName)
+                ?: TemplateQuirks.densityScale(
+                    info.packageName,
+                    io.github.ezn24.droidcar.launcher.VirtualLauncher
+                        .fullMapWidthDp(),
+                )
+        ).also {
+            if (it != 1f) {
+                io.github.ezn24.droidcar.SessionController
+                    .appendLog("CARAPP: ${info.packageName} gets ${"%.2f".format(it)}x the map display's density")
+            }
+        }
+
+    /** The display dpi the current surface came with, before [densityScale]. */
+    private var surfaceDpi = 0
+
+    /**
+     * The user changed this app's size (main thread): a new configuration and the map surface again at the new
+     * density, as when the map area is resized (apps that size their map once are restarted by that path).
+     */
+    fun rescale() {
+        val next = currentDensityScale()
+        if (next == densityScale) return
+        densityScale = next
+        configurationChanged()
+        val owner = surfaceOwner
+        val s = surface
+        val raw = s?.surface
+        if (owner != null && s != null && raw != null && surfaceDpi > 0) surfaceAvailable(owner, raw, s.width, s.height, surfaceDpi)
+    }
 
     private fun configuration(): Configuration =
         Configuration(context.resources.configuration).apply {

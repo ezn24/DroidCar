@@ -204,6 +204,9 @@ class DockActivity : AppCompatActivity() {
         /** The dock on the car (knob focus reads its items). */
         @Volatile
         var current: DockActivity? = null
+
+        /** Clock size in the bottom bar, design px (the side strip's is 22 at most). */
+        private const val BAR_CLOCK_PX = 34f
     }
 
     override fun onDestroy() {
@@ -330,9 +333,15 @@ class DockActivity : AppCompatActivity() {
 
     /** Shrinks the font step by step until the text fits the width (design px x designScale; trip 22 -> 12, per the design prototype). */
     private fun fitClockText(view: TextView) {
+        val scale = designScale
+        // Bottom bar: the clock sits beside the signal / battery column with room to spare, so it is drawn larger
+        // (user report 2026-12-06: too small on a 1280x720 car); the side strip still fits it to the strip's width
+        if (barForm) {
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, BAR_CLOCK_PX * scale)
+            return
+        }
         val available = view.width - view.paddingLeft - view.paddingRight
         if (available <= 0) return
-        val scale = designScale
         var size = 22f * scale
         view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
         val paint = view.paint
@@ -419,6 +428,10 @@ class DockActivity : AppCompatActivity() {
                     setPadding(pad, pad, pad, pad)
                     contentDescription = component.shortClassName
                     setOnClickListener {
+                        if (VirtualLauncher.isDockMap(component)) {
+                            Bg.run("dock-map") { VirtualLauncher.toggleMapFullscreen() }
+                            return@setOnClickListener
+                        }
                         Bg.run("launch-app") {
                             VirtualLauncher.launchApp(component)
                             VirtualLauncher.returnToDashboardOnExit = true

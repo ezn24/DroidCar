@@ -68,7 +68,7 @@
     <string name="ui_099" formatted="false">Dimming opacity</string>
     <string name="ui_100" formatted="false">Background blur</string>
     <string name="ui_101" formatted="false">Dock size</string>
-    <string name="ui_102" formatted="false">Scale the Dock from 50% to 100%. Applies next connection.</string>
+    <string name="ui_102" formatted="false">Scale the Dock from 50% to 100%. During a session the car screen is rebuilt at once (apps open on the car other than the map close).</string>
     <string name="ui_103" formatted="false">Choose the dashboard map. You can also select any other installed app.</string>
     <string name="ui_104" formatted="false">Show portrait apps in landscape on the car; restored after disconnect. Switching restarts the app and may lose unsaved state.</string>
     <string name="ui_105" formatted="false">Render at 1.5× to shrink letterboxing in portrait apps; turn off for landscape apps. Auto = portrait apps only.</string>
@@ -230,7 +230,7 @@
     <string name="supersampling_saved">%1$s supersampling: %2$s (next launch)</string>
     <string name="overrides_cleared">Cleared %1$d/%2$d orientation overrides</string>
     <string name="orientation_cleared">Orientation override cleared for %1$s. The app will restart.</string>
-    <string name="dock_scale_saved">Dock size %1$d%% saved for next connection</string>
+    <string name="dock_scale_saved">Dock size %1$d%% saved</string>
     <string name="resolution_saved">Resolution %1$d%% saved for next connection</string>
     <string name="resolution_active">%1$d%% active</string>
     <string name="frame_rate_saved">Maximum frame rate set to %1$d fps</string>
@@ -313,7 +313,7 @@
     <string name="dash_layout">Narrow-screen dashboard layout</string>
     <string name="dash_layout_side">Side by side</string>
     <string name="dash_layout_dock_bottom">Dock at bottom</string>
-    <string name="dash_layout_note">Only for narrow head units; wide ones always split side by side. Applies next connection.</string>
+    <string name="dash_layout_note">Only for narrow head units; wide ones always split side by side. During a session the car screen is rebuilt at once (apps open on the car other than the map close).</string>
     <string name="ui_041" formatted="false">Car settings</string>
     <!-- 手机侧 MD3 分页（2026-11-17） -->
     <string name="md_nav_connect">Connect</string>
@@ -568,7 +568,7 @@
     <string name="page_diag_title">Diagnostics</string>
     <string name="page_diag_subtitle">Attach the log when you report a problem</string>
     <string name="hero_connected_chip">Connected</string>
-    <string name="hotspot_auto_hint">From the car; tap to type it</string>
+    <string name="hotspot_auto_hint">Provided by the car once connected</string>
     <string name="sp_back">Back</string>
     <string name="sp_sec_general">General</string>
     <string name="sp_sec_dashboard">Dashboard</string>
@@ -579,7 +579,7 @@
     <string name="sp_ori_row_leftover">The system landscape override for “%1$s” is still on (probably left over from before).</string>
     <string name="rows_on_desktop">On the desktop (%1$d)</string>
     <string name="rows_off_desktop">Not on the desktop (%1$d)</string>
-    <string name="phase_waiting_other_protocol">Waiting for the car (selected protocol)…</string>
+    <string name="phase_waiting_other_protocol">Waiting for the %1$s car…</string>
     <!-- Car app host (ported from AARE) -->
     <string name="carhost_carapp_error_api_level">%1$s needs car API level %2$d; DroidCar supports %3$d</string>
     <string name="carhost_carapp_error_cant_start">%1$s couldn\'t start: %2$s</string>
@@ -609,4 +609,28 @@
     <string name="carhost_tpl_parked_only">Available when parked</string>
     <string name="carhost_tpl_password_hint">Password</string>
     <string name="carhost_tpl_sign_in_parked_only">You can sign in when parked</string>
+    <string name="aa_exit_to_car">Car</string>
+    <string name="known_cars_title">Connected cars</string>
+    <string name="known_cars_desc">Head units that connected, per protocol, and the settings each one keeps</string>
+    <string name="known_cars_empty">No car has connected yet</string>
+    <string name="known_cars_note">Display and connection settings (dashboard layout, scale, frame rate, HEVC, clarity first, car audio, wait for reconnect, touch throttle) are kept per car: each car gets its own.</string>
+    <string name="known_cars_last">Last connected %1$s · %2$d times</string>
+    <string name="known_cars_forget_title">Forget “%1$s”?</string>
+    <string name="known_cars_forget_msg">Removes it from the list together with the settings it kept. The next connection starts from the current settings.</string>
+    <string name="known_cars_forget">Forget</string>
+    <string name="aa_phase_waiting">Waiting for an Android Auto car (paired and connected over Bluetooth)…</string>
+    <string name="aa_phase_bluetooth">Connecting to %1$s over Bluetooth…</string>
+    <string name="aa_phase_negotiating">Setting up wireless Android Auto with the car…</string>
+    <string name="aa_phase_wifi">Joining the car\'s hotspot %1$s…</string>
+    <string name="aa_phase_server">Connecting to the car\'s Android Auto service…</string>
+    <string name="aa_phase_session">Starting the Android Auto session…</string>
+    <string name="aa_phase_retry">The car did not answer, retrying in %1$d s…</string>
+    <string name="car_ui_scale_note">Display size of each map app on this car. Automatic by default (car screens follow the screen width, other apps the map display density). The map showing on the car changes at once; Amap car edition restarts and loses its route when resized.</string>
+    <string name="car_ui_scale_done">Done</string>
+    <string name="car_ui_scale_none">No map app installed</string>
+    <string name="car_ui_scale_auto">Auto</string>
+    <string name="car_ui_scale_reset">Back to auto</string>
+    <string name="map_size_title">Map size</string>
+    <string name="map_size_title_car">Map size (%1$s)</string>
+    <string name="map_size_no_car">After a car has connected, each map app\'s size can be set for that car.</string>
 </resources>

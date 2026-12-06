@@ -156,6 +156,8 @@ object ScreenDimmer {
     }
 
     /** Session start/stop (called by SessionController when streaming starts/stops). */
+    fun isSessionActive(): Boolean = sessionActive
+
     fun setSessionActive(active: Boolean) {
         if (sessionActive == active) return
         sessionActive = active
@@ -172,7 +174,10 @@ object ScreenDimmer {
             manualDimActive = false
             // If the dim overlay is covering when the session ends (head unit disconnected by itself), remove it at once so the user sees
             // the normal phone UI
-            h?.post { hideDim() }
+            h?.post {
+                hideDim()
+                ensureGesturesUnlocked()
+            }
             restorePanelIfNeeded()
             syncScreenTimeout(ctx)
             Log.i("CarPlaySender", "DIMMER: session ended -- auto dim stopped, screen timeout restore scheduled")
@@ -288,7 +293,7 @@ object ScreenDimmer {
             // Wake-up under true fake screen-off: power the panel first, then remove the overlay (otherwise the user sees a black screen)
             restorePanelIfNeeded()
         }
-        if (dimShown) hideDim()
+        if (dimShown) hideDim() else ensureGesturesUnlocked()
         if (enabled && sessionActive) schedule()
     }
 
@@ -306,6 +311,9 @@ object ScreenDimmer {
         // remote debug variant: automatic fake screen-off/dim is never scheduled (troubleshooting needs the screen); the manual path is
         // unrestricted
         if (!force && !autoDimAllowed) return
+        // The idle timer must not cover a locked or sleeping phone: the probe sees no touches on the lock screen, so the timer
+        // ran out there and the user unlocked into a black cover (user report 2026-12-06, S24)
+        if (!force && !phoneInUse()) return
         val ctx = appContext
         if (ctx == null) {
             android.util.Log.w("ScreenDimmer", "showDim: appContext is null (attach did not run)")
@@ -494,6 +502,14 @@ object ScreenDimmer {
         sm?.unregisterListener(listener)
     }
 
+    /** Screen on and not on the lock screen. */
+    private fun phoneInUse(): Boolean {
+        val ctx = appContext ?: return true
+        val power = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val keyguard = ctx.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return power?.isInteractive != false && keyguard?.isKeyguardLocked != true
+    }
+
     /** Ties the service's gesture lock to this process: if DroidCar dies, the service lifts the lock. */
     private val gestureLockClient = android.os.Binder()
 
@@ -502,13 +518,35 @@ object ScreenDimmer {
      * swallows touches, but those system gestures pass over any app window (a pocket could pull the shade or go home).
      */
     private fun lockSystemGestures(locked: Boolean) {
-        Bg.run("dimmer-gestures") {
+        gestureLockWanted = locked
+        // One serial executor applying the latest wish: two Bg.run threads (lock when the cover came up, unlock when it went)
+        // could run in either order, and an unlock that overtook its lock left the shade, home and back gestures locked
+        // with no cover on screen (user report 2026-12-06, S24, after leaving the car with the session still up).
+        gestureLockExecutor.execute {
+            val want = gestureLockWanted
+            if (want == gestureLockApplied) return@execute
             val ok =
-                runCatching { CarInputClient.service?.setSystemGesturesLocked(locked, gestureLockClient) == true }
+                runCatching { CarInputClient.service?.setSystemGesturesLocked(want, gestureLockClient) == true }
                     .getOrDefault(false)
-            if (locked || !ok) log("system gestures ${if (locked) "lock" else "unlock"} ${if (ok) "ok" else "failed"}")
+            // An unlock that failed stays "locked" so the next chance (any interaction, session end) tries again
+            gestureLockApplied = if (ok) want else !want && gestureLockApplied
+            log("system gestures ${if (want) "lock" else "unlock"} ${if (ok) "ok" else "failed"}")
         }
     }
+
+    /** Lifts a gesture lock left without a cover; cheap when nothing is locked. */
+    private fun ensureGesturesUnlocked() {
+        if (!dimShown && (gestureLockApplied || gestureLockWanted)) lockSystemGestures(false)
+    }
+
+    @Volatile private var gestureLockWanted = false
+
+    /** What the service last confirmed (a lock dies with our process or the service, so a new process starts unlocked). */
+    @Volatile private var gestureLockApplied = false
+
+    private val gestureLockExecutor =
+        java.util.concurrent.Executors
+            .newSingleThreadExecutor { r -> Thread(r, "dimmer-gestures").apply { isDaemon = true } }
 
     private fun log(message: String) =
         io.github.ezn24.droidcar.SessionController
@@ -664,6 +702,7 @@ object ScreenDimmer {
                 ) {
                     when (intent.action) {
                         Intent.ACTION_SCREEN_OFF -> {
+                            handler?.removeCallbacks(showRunnable)
                             if (panelOffByUs) {
                                 panelOffByUs = false
                                 log("real sleep while the panel was cut -- panel handed back to the system")
@@ -689,6 +728,12 @@ object ScreenDimmer {
                         }
 
                         Intent.ACTION_USER_PRESENT -> {
+                            // Unlocking means the user wants the phone: never greet them with a cover
+                            if (dimShown && !panelOffByUs) {
+                                handler?.removeCallbacks(showRunnable)
+                                hideDim()
+                            }
+                            ensureGesturesUnlocked()
                             if (enabled && sessionActive && isAttached()) {
                                 schedule()
                                 Log.i(TAG, "Unlocked -- rescheduling the auto fake screen-off timer")

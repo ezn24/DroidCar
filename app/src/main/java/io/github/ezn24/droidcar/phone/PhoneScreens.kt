@@ -46,7 +46,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -77,6 +76,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -607,23 +607,15 @@ private fun ReadinessGroup(model: PhoneUiModel) {
                                 fontWeight = FontWeight.Medium,
                                 color = scheme.onSurface,
                             )
-                            Box {
-                                if (model.ssid.isEmpty()) {
-                                    Text(
-                                        stringResource(R.string.hotspot_auto_hint),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                                BasicTextField(
-                                    value = model.ssid,
-                                    onValueChange = { model.ssid = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
-                                    cursorBrush = SolidColor(scheme.primary),
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
+                            // Read-only: the hotspot name comes from the car over Bluetooth (0x5703 / 0x4301); a typed one
+                            // was never used to join, it only counted as "ready" and labelled the hero card
+                            Text(
+                                model.ssid.ifEmpty { stringResource(R.string.hotspot_auto_hint) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         Spacer(Modifier.width(Defaults.SpaceSmall))
                         PillButton(stringResource(R.string.ui_022), model.onWifi, tone = PillTone.Tonal, height = Defaults.PillHeightLarge)

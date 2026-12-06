@@ -582,6 +582,32 @@ class CarInputServiceImpl(
         }
     }
 
+    override fun taskCountOnDisplay(displayId: Int): Int =
+        try {
+            rootTasksOn(displayId).sumOf { info ->
+                val ids = info?.javaClass?.getField("childTaskIds")?.get(info) as? IntArray
+                ids?.size ?: 1
+            }
+        } catch (t: Throwable) {
+            fileLog("taskCountOnDisplay failed: ${t.cause ?: t}")
+            -1
+        }
+
+    override fun visibleTaskCountOnDisplay(displayId: Int): Int =
+        try {
+            rootTasksOn(displayId).count { info -> info?.javaClass?.getField("visible")?.getBoolean(info) == true }
+        } catch (t: Throwable) {
+            fileLog("visibleTaskCountOnDisplay failed: ${t.cause ?: t}")
+            -1
+        }
+
+    private fun rootTasksOn(displayId: Int): List<*> {
+        val atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+        return atm.javaClass
+            .getMethod("getAllRootTaskInfosOnDisplay", Int::class.javaPrimitiveType)
+            .invoke(atm, displayId) as List<*>
+    }
+
     override fun activeMicApps(): String {
         if (!recorderWatchStarted) startRecorderWatch()
         return activeRecorders.keys.joinToString(",")

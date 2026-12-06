@@ -246,6 +246,10 @@ object IccoaController {
             val w = plan.streamWidth
             val h = plan.streamHeight
             Bg.run("iccoa-displays") {
+                connectingTo?.let {
+                    io.github.ezn24.droidcar.cars.KnownCars
+                        .selectCar(ctx, it.address, it.name)
+                }
                 val src = HiddenDisplaySource(ctx, log)
                 if (!src.attach(surface, w, h, density)) {
                     src.release()
@@ -261,6 +265,14 @@ object IccoaController {
                     streaming = true
                     ScreenDimmer.setSessionActive(true)
                     SessionHooks.onConnected(ctx)
+                    connectingTo?.let {
+                        io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
+                            ctx,
+                            io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.CARLINK,
+                            it.address,
+                            it.name,
+                        )
+                    }
                     connectingTo?.let { prefs(ctx).edit().putString(KEY_ADDRESS, it.address).apply() }
                     audio =
                         SystemAudioTap(SAMPLE_RATE, CHANNELS, log) { pcm -> transport?.audio(pcm) }.also { it.start() }

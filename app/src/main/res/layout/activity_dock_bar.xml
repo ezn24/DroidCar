@@ -68,11 +68,13 @@
                 android:gravity="center" />
         </HorizontalScrollView>
 
+        <!-- Bottom bar: the clock large on the left, signal and battery stacked beside it (was all three stacked, which
+             kept the clock small) -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:gravity="center"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:paddingLeft="3.81dp">
 
             <TextView
@@ -84,17 +86,24 @@
                 android:textColor="#FFFFFF"
                 android:textStyle="bold" />
 
-            <io.github.ezn24.droidcar.ui.StatusGlyphsView
-                android:id="@+id/dockStatus"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="9dp"
-                android:layout_marginTop="2dp" />
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:orientation="vertical"
+                android:gravity="center">
 
-            <io.github.ezn24.droidcar.ui.BatteryGlyphView
-                android:id="@+id/dockBattery"
-                android:layout_width="wrap_content"
-                android:layout_height="11dp"
-                android:layout_marginTop="2dp" />
+                <io.github.ezn24.droidcar.ui.StatusGlyphsView
+                    android:id="@+id/dockStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="9dp" />
+
+                <io.github.ezn24.droidcar.ui.BatteryGlyphView
+                    android:id="@+id/dockBattery"
+                    android:layout_width="wrap_content"
+                    android:layout_height="11dp"
+                    android:layout_marginTop="2dp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
