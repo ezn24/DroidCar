@@ -1,4 +1,4 @@
-name: Build Signed Neo APK
+name: Build signed APK
 
 on:
   push:
@@ -11,6 +11,8 @@ on:
       - 'design/**'
       - 'LICENSE'
       - 'keystore.properties.example'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'tools/**'
   workflow_dispatch:
 
 permissions:
