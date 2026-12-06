@@ -3,6 +3,11 @@ description: Suggest something DroidCar should do.
 title: "[Feature] "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Title:** the feature in a few words, e.g. `[Feature] Show the speed limit on the dashboard`.
+        One idea per request makes it easier to track.
   - type: textarea
     id: want
     attributes:

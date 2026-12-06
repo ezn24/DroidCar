@@ -6,6 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
+        **Title:** what goes wrong in a few words, e.g. `[Bug] Touch is off by a few centimetres on the map`.
         Please get the log right after the problem: open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, then paste it in the Log field below (or tap **Export log file** in the same card and drag the file from `Download/DroidCar/` here).
         The log contains your car's Bluetooth address and Wi-Fi network name; replace them before uploading if you prefer. Notification and call contents are never written.
   - type: dropdown
@@ -30,12 +31,15 @@ body:
     id: phone
     attributes:
       label: Phone and Android version
+      placeholder: "Samsung S24, Android 16 (One UI 8)"
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: DroidCar version
+      description: "Android Settings > Apps > DroidCar, or the first lines of the exported log (App version: ...)."
+      placeholder: "1.44.254"
     validations:
       required: true
   - type: textarea
