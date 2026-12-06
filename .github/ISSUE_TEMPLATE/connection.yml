@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for testing DroidCar. A connection problem can almost only be solved from the log, so please attach one.
-        **How to get the log:** reproduce the problem, then scroll to the log panel on DroidCar's home screen and tap **Copy logs**, and paste it in the Log field below. If it is too long, tap **Export log file** instead and drag the file from `Download/DroidCar/` here.
+        **How to get the log:** reproduce the problem, then open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, and paste it in the Log field below. If it is too long, tap **Export log file** in the same card instead and drag the file from `Download/DroidCar/` here.
         The log contains your car's Bluetooth address and Wi-Fi network name. Replace them before uploading if you prefer (the Wi-Fi password is never written).
   - type: dropdown
     id: protocol
