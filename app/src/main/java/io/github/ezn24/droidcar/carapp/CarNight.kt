@@ -43,6 +43,9 @@ object CarNight {
         main.post { listeners.forEach { runCatching { it() } } }
     }
 
+    /** Whether the head unit decides at the moment (for the log). */
+    val carDecides: Boolean get() = fromCar != null
+
     /** Session ended: the next car may not report it. */
     fun clearCar() {
         fromCar = null

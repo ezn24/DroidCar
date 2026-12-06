@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something DroidCar should do.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What you would like
+      description: What you want to do in the car and why. If it works a certain way on a real iPhone / Android Auto phone, describe that.
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Car or head unit (if it matters)

@@ -96,7 +96,11 @@ class CarAppMapActivity : ComponentActivity() {
         runtime.ui.night = night
         SessionController.appendLog(
             "CARAPP: car UI ${if (initial) "starts in" else "switched to"} ${if (night) "night" else "day"}" +
-                if (loc == null) " (no location, by the clock)" else "",
+                when {
+                    CarNight.carDecides -> " (head unit)"
+                    loc == null -> " (no location, by the clock)"
+                    else -> " (sun)"
+                },
         )
         if (!initial) connection?.configurationChanged()
     }

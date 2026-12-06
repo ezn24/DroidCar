@@ -1018,7 +1018,10 @@ object SessionController {
         // The generation cache is cleared with the session: the read side has an `?: EVENT_LINK` fallback so semantics are unchanged; keeping it
         // would leave a theoretical window of reading the previous car's cache when switching cars (Audi -> Honda; reviewed 2026-10-23).
         senderLinkGenerationCache = null
-        if (hadProjection) {
+        if (keepOtherProtocols) {
+            // Another protocol's head unit took over: nothing was disconnected from the user's point of view
+            appendLog("SESSION: CarPlay side stopped, the other protocol's session goes on")
+        } else if (hadProjection) {
             // Android 14+: MediaProjection is bound to the keep-alive service (mediaProjection FGS type),
             // so stopping the service invalidates the grant too - the next connection needs the capture permission requested again
             appendLog(

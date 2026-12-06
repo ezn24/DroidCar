@@ -1,0 +1,52 @@
+name: Bug while connected
+description: Something goes wrong while DroidCar is projecting (picture, touch, sound, apps, maps, calls).
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please get the log right after the problem: scroll to the log panel on DroidCar's home screen and tap **Copy logs**, then paste it in the Log field below (or tap **Export log file** and drag the file from `Download/DroidCar/` here).
+        The log contains your car's Bluetooth address and Wi-Fi network name; replace them before uploading if you prefer. Notification and call contents are never written.
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Protocol
+      options:
+        - CarPlay
+        - Android Auto
+        - CarLife
+        - CarLink (ICCOA)
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Car or head unit
+      placeholder: "Audi A4 2022 (MMI)"
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DroidCar version
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: Steps to reproduce, what you expected and what you saw. A photo of the car screen helps (the phone saves one to Download/DroidCar while connected).
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the copied log, or drag the exported log file here.

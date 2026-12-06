@@ -1,0 +1,69 @@
+name: Connection problem
+description: DroidCar does not connect to a car, or the connection drops.
+title: "[Connection] <car or head unit>: "
+labels: ["connection"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing DroidCar. A connection problem can almost only be solved from the log, so please attach one.
+        **How to get the log:** reproduce the problem, then scroll to the log panel on DroidCar's home screen and tap **Copy logs**, and paste it in the Log field below. If it is too long, tap **Export log file** instead and drag the file from `Download/DroidCar/` here.
+        The log contains your car's Bluetooth address and Wi-Fi network name. Replace them before uploading if you prefer (the Wi-Fi password is never written).
+  - type: dropdown
+    id: protocol
+    attributes:
+      label: Protocol
+      options:
+        - CarPlay
+        - Android Auto
+        - CarLife
+        - CarLink (ICCOA)
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Car or head unit
+      description: Make, model and year, plus the head unit's name if you know it (as shown in the phone's Bluetooth list).
+      placeholder: "Toyota RAV4 2023, Bluetooth name CAR MULTIMEDIA"
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and Android version
+      placeholder: "Samsung S24, Android 16 (One UI 8)"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DroidCar version
+      description: "Android Settings > Apps > DroidCar, or the first lines of the exported log (App version: ...)."
+      placeholder: "1.44.278"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: Shizuku is running and DroidCar is authorized in it.
+          required: true
+        - label: The phone is paired with the car in the phone's Bluetooth settings.
+        - label: I did not join the car's Wi-Fi by hand (DroidCar joins it itself; a manually saved car network can stop the car from inviting the phone).
+        - label: The car connects to a real iPhone / Android Auto phone (if you could check).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, what you saw on the phone and on the car screen. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the copied log, or drag the exported log file here.
+    validations:
+      required: true
