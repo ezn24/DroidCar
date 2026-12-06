@@ -91,7 +91,7 @@ Google 地圖和 Waze（以 Morphe 打補丁）會顯示它們的 Android Auto �
 | Apple CarPlay（無線） | 大多數車款、無線轉接盒 | ✅ 已支援 |
 | 百度 CarLife | 中國市場車款（豐田、本田、一汽／上汽大眾…） | 🧪 實驗性（無線連線已完成，尚未實車測試） |
 | ICCOA CarLink（小米 CarWith、OPPO、vivo） | 較新的中國車款 | 🧪 實驗性（已移植，尚未實車測試） |
-| Android Auto | 大多數車款 | 🧪 實驗性（USB 與無線，尚未實車測試；嚴格的車機需要 Google 憑證） |
+| Android Auto | 大多數車款 | 🧪 實驗性（無線已在 Toyota RAV4 實車可用；USB 尚未實車測試；嚴格的車機需要 Google 憑證） |
 | SmartDeviceLink／Ford AppLink | Ford、Lincoln、部分豐田 | 🔍 評估中 |
 | 華為 HiCar、WeLink、亿连 | 中國車款、後裝車機 | ❌ 沒有公開規格 |
 
@@ -115,6 +115,18 @@ Google 地圖和 Waze（以 Morphe 打補丁）會顯示它們的 Android Auto �
 3. 在車機上打開無線 CarPlay（配對模式），回到手機點 **啟動連線**。
 4. 連線後車機會顯示儀表板。車機相關設定可在手機「車機」頁或車機上的設定 App 調整。
 
+## 使用 DroidCar 的 Android Auto
+
+車機一次只接受一支無線 Android Auto 手機，而且通常會優先連手機內建的 Android Auto。用 DroidCar 連線前，先關掉手機的無線 Android Auto，開關在 Android Auto 的開發人員設定裡：
+
+1. 打開 Android Auto 設定：在手機 **設定** 裡搜尋 **Android Auto**（DroidCar 選 **Auto** 時下方的提示也有按鈕可以直接開）。
+2. 捲到最下面，連點版本約 10 次，允許開啟開發人員設定。
+3. 點右上角 **⋮** → **開發人員設定**。
+4. 在裡面關閉無線 Android Auto。
+5. 在 DroidCar「啟動連線」按鈕下方的協定選擇中選 **Auto**，再點 **啟動連線**。
+
+要改回用 Google 的 Android Auto 時再把開關打開。關掉後，用 USB 線連 Android Auto 仍然可以用。如果車機還是連到 Google 的 Android Auto，請在車機的 Android Auto 手機清單裡移除這支手機，再連一次。
+
 ## Google 地圖與 Waze 的 Android Auto 車機介面
 
 商店版的 Google 地圖和 Waze 只對 Google 的 Android Auto 顯示車機介面。用 [Morphe](https://github.com/MorpheApp/morphe-manager) 打補丁後也會接受 DroidCar：車機地圖改顯示它們的 Android Auto 介面，導航資訊也送到儀表。
@@ -134,6 +146,10 @@ DroidCar 目前主要在以下測試台上開發與驗證，真車測試仍在�
 - **Android Auto**：Android Studio 附帶的 Desktop Head Unit（DHU），以及 AARE 的桌面版車機（`adb forward tcp:5277 localabstract:aare_hu`）
 - **百度 CarLife**：[carlife_pc_tool](https://github.com/MeshHun/carlife_pc_tool)（區域網路模式）
 - **ICCOA CarLink**：目前沒有可用的無線測試台
+
+實車：
+
+- **Toyota RAV4**（DENSO TEN T2 車機），Android Auto 無線：畫面、觸控、媒體音訊、Waze 車機畫面與車機的日夜訊號皆正常（2026 年 12 月）。這台車的 CarPlay 目前還連不上。
 
 標示「尚未實車測試」的功能只在上述測試台驗證過。
 

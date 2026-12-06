@@ -91,7 +91,7 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 | Apple CarPlay (wireless) | Most cars, wireless adapters | ✅ Available |
 | Baidu CarLife | Chinese-market cars (Toyota, Honda, VW China…) | 🧪 Experimental (wireless session done, untested on a car) |
 | ICCOA CarLink (Xiaomi CarWith, OPPO, vivo) | Newer Chinese cars | 🧪 Experimental (ported, untested on a car) |
-| Android Auto | Most cars | 🧪 Experimental (USB and wireless, untested on a car; strict head units need Google's certificate) |
+| Android Auto | Most cars | 🧪 Experimental (wireless works on a Toyota RAV4; USB untested on a car; strict head units need Google's certificate) |
 | SmartDeviceLink / Ford AppLink | Ford, Lincoln, some Toyota | 🔍 Evaluating |
 | Huawei HiCar, WeLink, EasyConnection | Chinese / aftermarket units | ❌ No public specification |
 
@@ -115,6 +115,18 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 3. Turn on wireless CarPlay (pairing mode) on the head unit, then tap **Start connection** on the phone.
 4. Once connected the head unit shows the dashboard. Car-side settings are on the phone's Car tab or in the settings app on the head unit.
 
+## Using DroidCar's Android Auto
+
+A car accepts only one wireless Android Auto phone at a time, and it usually picks the phone's own Android Auto first. Turn off the phone's wireless Android Auto before connecting with DroidCar. The switch is in Android Auto's developer settings:
+
+1. Open Android Auto's settings: search for **Android Auto** in the phone's **Settings** (DroidCar's hint under **Auto** has a button for it).
+2. Scroll to the bottom and tap the version about 10 times, then allow developer settings.
+3. Tap **⋮** at the top right → **Developer settings**.
+4. Turn off wireless Android Auto there.
+5. In DroidCar pick **Auto** in the protocol selector under the **Connect** button, then tap **Connect**.
+
+Turn the switch back on when you want Google's Android Auto again. USB Android Auto keeps working with the switch off. If the car still connects to Google's Android Auto, remove the phone from the car's Android Auto phone list and connect again.
+
 ## Android Auto car screen for Google Maps and Waze
 
 The store versions of Google Maps and Waze show their car screen only to Google's Android Auto. Patched with [Morphe](https://github.com/MorpheApp/morphe-manager) they accept DroidCar too: the car map then shows their Android Auto screen, and their guidance goes to the cluster.
@@ -134,6 +146,10 @@ DroidCar is developed and checked mainly on these benches; real-car testing is s
 - **Android Auto**: the Desktop Head Unit (DHU) from Android Studio, and AARE's desktop head unit (`adb forward tcp:5277 localabstract:aare_hu`)
 - **Baidu CarLife**: [carlife_pc_tool](https://github.com/MeshHun/carlife_pc_tool) (LAN mode)
 - **ICCOA CarLink**: no wireless bench available yet
+
+Real cars:
+
+- **Toyota RAV4** (DENSO TEN T2 head unit), Android Auto wireless: picture, touch, media audio, the Waze car screen and the car's day / night signal work (December 2026). CarPlay does not connect on this car yet.
 
 Features marked "not yet tested in a real car" were only checked on these benches.
 
