@@ -101,13 +101,24 @@ object TouchRouter {
     @Volatile
     private var coordScaleY = 1f
 
+    /** Our picture inside the stream when the car covers an edge (`airplay/VisibleArea`); null = all of it. */
+    @Volatile
+    private var visible: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null
+
+    /** The covered edges could not be left out after all: the picture fills the stream. */
+    fun clearVisible() {
+        visible = null
+    }
+
     /** Set at session setup: view (the head unit's advertised display) size -> stream (encode/virtual display) size. */
     fun setCoordinateScale(
         viewW: Int,
         viewH: Int,
         streamW: Int,
         streamH: Int,
+        visible: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
     ) {
+        this.visible = visible
         coordScaleX = if (viewW > 0) streamW.toFloat() / viewW else 1f
         coordScaleY = if (viewH > 0) streamH.toFloat() / viewH else 1f
     }
@@ -118,8 +129,11 @@ object TouchRouter {
     ) {
         val contact = touchReleases.accept(report) ?: return
         if (contact.down) KnobFocus.onTouch()
-        val px = (contact.xPixels * coordScaleX).toInt().coerceAtLeast(0)
-        val py = (contact.yPixels * coordScaleY).toInt().coerceAtLeast(0)
+        val area = visible
+        val streamX = (contact.xPixels * coordScaleX).toInt()
+        val streamY = (contact.yPixels * coordScaleY).toInt()
+        val px = if (area == null) streamX.coerceAtLeast(0) else (streamX - area.left).coerceIn(0, area.width - 1)
+        val py = if (area == null) streamY.coerceAtLeast(0) else (streamY - area.top).coerceIn(0, area.height - 1)
 
         if (contact.slot in ignoredSlots) {
             if (!contact.down) ignoredSlots.remove(contact.slot)
@@ -129,7 +143,14 @@ object TouchRouter {
             onSecondary(contact, px, py)
             return
         }
-        if (contact.down && primarySlot < 0) primarySlot = contact.slot
+        if (contact.down && primarySlot < 0) {
+            primarySlot = contact.slot
+            // A tap anywhere else closes the dock's volume panel and still does what it was meant for
+            if (!inDockArea(px, py)) {
+                io.github.ezn24.droidcar.launcher.DockActivity
+                    .closeVolume()
+            }
+        }
         if (!contact.down && contact.slot == primarySlot) primarySlot = -1
 
         // The assistive dot is drawn on the top layer, so ask it first
@@ -561,6 +582,7 @@ object TouchRouter {
             .reset()
         coordScaleX = 1f
         coordScaleY = 1f
+        visible = null
     }
 
     /**

@@ -186,6 +186,13 @@ class DockActivity : AppCompatActivity() {
         @Volatile
         var current: DockActivity? = null
 
+        /** Closes the volume panel; false = it was not open. Any thread. */
+        fun closeVolume(): Boolean {
+            val dock = current?.takeIf { it.volumeOpen } ?: return false
+            dock.runOnUiThread { if (dock.volumeOpen) dock.setVolumeOpen(false) }
+            return true
+        }
+
         /** Clock size in the bottom bar, design px (the side strip's is 22 at most). */
         private const val BAR_CLOCK_PX = 34f
 
@@ -387,7 +394,7 @@ class DockActivity : AppCompatActivity() {
     // the car, the phone's own volumes are untouched). It stays inside the dock: a panel on the app area would need a
     // window on another display over whatever app runs there. Closes by itself after a few seconds without a tap.
 
-    private var volumeOpen = false
+    @Volatile private var volumeOpen = false
     private val gainListener: () -> Unit = { runOnUiThread { if (volumeOpen) updateVolumeViews() } }
     private val volumeAutoClose = Runnable { setVolumeOpen(false) }
     private val levelViews = ArrayList<Pair<Boolean, LevelBarView>>()

@@ -65,13 +65,19 @@ object CertificateAutoUpdate {
             .onSuccess { entry ->
                 prefs.edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 if (entry != null) {
+                    val until =
+                        java.text.DateFormat
+                            .getDateInstance()
+                            .format(entry.notAfter)
                     SessionController.appendLog(
-                        "AA: Google certificate downloaded automatically (${store.downloadedVersion()}, valid until ${java.text.DateFormat.getDateInstance().format(
-                            entry.notAfter,
-                        )})",
+                        "AA: Google certificate downloaded automatically (${store.downloadedVersion()}, valid until $until)",
                     )
                 }
-            }.onFailure { SessionController.appendLog("AA: automatic certificate download failed - ${it.message ?: it.javaClass.simpleName}") }
+            }.onFailure {
+                SessionController.appendLog(
+                    "AA: automatic certificate download failed - ${it.message ?: it.javaClass.simpleName}",
+                )
+            }
     }
 
     private fun inSession(): Boolean =

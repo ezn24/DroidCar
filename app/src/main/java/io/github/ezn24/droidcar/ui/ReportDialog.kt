@@ -4,6 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.SessionController
 import io.github.ezn24.droidcar.bt.TargetDevicePrefs
@@ -14,11 +19,6 @@ import io.github.ezn24.droidcar.util.IssueReport
 import io.github.ezn24.droidcar.util.LogExporter
 import io.github.ezn24.droidcar.util.LogRedactor
 import io.github.ezn24.droidcar.util.PhoneClipboard
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.unit.dp
 
 /**
  * One-tap report (user request 2026-12-07): opens a new GitHub issue with the repository's form filled in (protocol,
@@ -54,14 +54,20 @@ object ReportDialog {
         onPick: (IssueReport.Kind, Boolean) -> Unit,
         onCancel: () -> Unit,
     ) {
-        var hide by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
-        val res = androidx.compose.ui.res.stringResource(R.string.report_title)
+        var hide by androidx.compose.runtime.saveable
+            .rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+        val res =
+            androidx.compose.ui.res
+                .stringResource(R.string.report_title)
         io.github.ezn24.droidcar.phone.ui.DialogSheet(
             title = res,
-            message = androidx.compose.ui.res.stringResource(R.string.report_message),
+            message =
+                androidx.compose.ui.res
+                    .stringResource(R.string.report_message),
             actions = {
                 io.github.ezn24.droidcar.phone.ui.DialogButton(
-                    androidx.compose.ui.res.stringResource(android.R.string.cancel),
+                    androidx.compose.ui.res
+                        .stringResource(android.R.string.cancel),
                     onCancel,
                 )
             },
@@ -69,6 +75,7 @@ object ReportDialog {
             val pad =
                 androidx.compose.ui.Modifier
                     .padding(horizontal = 16.dp)
+
             fun kindRow(
                 kind: IssueReport.Kind,
                 title: Int,
@@ -77,16 +84,24 @@ object ReportDialog {
             ): @androidx.compose.runtime.Composable (androidx.compose.ui.graphics.Shape) -> Unit =
                 { shape ->
                     io.github.ezn24.droidcar.phone.ui.SettingsItem(
-                        androidx.compose.ui.res.stringResource(title),
+                        androidx.compose.ui.res
+                            .stringResource(title),
                         { onPick(kind, hide) },
                         icon = icon,
-                        subtitle = androidx.compose.ui.res.stringResource(subtitle),
+                        subtitle =
+                            androidx.compose.ui.res
+                                .stringResource(subtitle),
                         shape = shape,
                     )
                 }
             io.github.ezn24.droidcar.phone.ui.SettingsGroup(
                 listOf(
-                    kindRow(IssueReport.Kind.CONNECTION, R.string.report_connection, R.string.report_connection_sub, R.drawable.ic_bluetooth),
+                    kindRow(
+                        IssueReport.Kind.CONNECTION,
+                        R.string.report_connection,
+                        R.string.report_connection_sub,
+                        R.drawable.ic_bluetooth,
+                    ),
                     kindRow(IssueReport.Kind.BUG, R.string.report_bug, R.string.report_bug_sub, R.drawable.ic_pulse),
                     kindRow(IssueReport.Kind.FEATURE, R.string.report_feature, R.string.report_feature_sub, R.drawable.ic_sparkle),
                 ),
@@ -97,12 +112,18 @@ object ReportDialog {
                     .height(12.dp),
             )
             io.github.ezn24.droidcar.phone.ui.SettingsItem(
-                androidx.compose.ui.res.stringResource(R.string.report_hide_private),
+                androidx.compose.ui.res
+                    .stringResource(R.string.report_hide_private),
                 { hide = !hide },
                 modifier = pad,
                 icon = R.drawable.ic_shizuku_shield,
-                subtitle = androidx.compose.ui.res.stringResource(R.string.report_hide_private_sub),
-                trailing = { io.github.ezn24.droidcar.phone.ui.ToggleSwitch(hide, { hide = it }) },
+                subtitle =
+                    androidx.compose.ui.res
+                        .stringResource(R.string.report_hide_private_sub),
+                trailing = {
+                    io.github.ezn24.droidcar.phone.ui
+                        .ToggleSwitch(hide, { hide = it })
+                },
             )
         }
     }
@@ -172,7 +193,15 @@ object ReportDialog {
         val cars = KnownCars.list(activity)
         val target = TargetDevicePrefs.get(activity)
         val car =
-            target?.let { t -> cars.filter { it.key.equals(t.address, ignoreCase = true) }.let { m -> m.firstOrNull { it.protocol == protocol } ?: m.firstOrNull() } }
+            target?.let { t ->
+                cars.filter { it.key.equals(t.address, ignoreCase = true) }.let { m ->
+                    m.firstOrNull {
+                        it.protocol ==
+                            protocol
+                    }
+                        ?: m.firstOrNull()
+                }
+            }
                 ?: KnownCars.selectedCar(activity)
                 ?: cars.firstOrNull { it.protocol == protocol }
                 ?: cars.firstOrNull()

@@ -20,6 +20,30 @@ object DisplayPrefs {
     const val SCALE_STEP = 5
     const val SCALE_DEFAULT = 100
 
+    /** Edges of the car screen the car itself covers, percent of the screen; CarPlay, next connection, per car. */
+    const val COVERED_MAX = 30
+    const val COVERED_TOP = "covered_top"
+    const val COVERED_BOTTOM = "covered_bottom"
+    const val COVERED_LEFT = "covered_left"
+    const val COVERED_RIGHT = "covered_right"
+
+    fun covered(
+        context: Context,
+        side: String,
+    ): Int = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(side, 0).coerceIn(0, COVERED_MAX)
+
+    fun setCovered(
+        context: Context,
+        side: String,
+        percent: Int,
+    ) {
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(side, percent.coerceIn(0, COVERED_MAX))
+            .apply()
+    }
+
     /** Upper limit; the session uses min(this, head unit /info maxFPS), so 60 = follow the head unit. */
     const val FPS_DEFAULT = 60
 

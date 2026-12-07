@@ -341,6 +341,7 @@ internal class VirtualDeviceSession(
 
         fun refreshRateFor(displayName: String): Float =
             if (displayName == "CarPlayMap" || displayName == "CarPlayMedia") SLOW_REFRESH_RATE else REFRESH_RATE
+
         const val ROLE_APP_STREAMING = "android.app.role.COMPANION_DEVICE_APP_STREAMING"
     }
 }

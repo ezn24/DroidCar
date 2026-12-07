@@ -438,6 +438,12 @@
     <string name="clarity_first_note">文字更清晰；少数车机会黑屏，遇到请关闭。下次连接生效。</string>
     <string name="hevc_video">HEVC 编码（车机支持时自动）</string>
     <string name="hevc_video_note">车机支持时改用 H.265，省三到五成流量。车机黑屏请关闭。下次连接生效。</string>
+    <string name="covered_title">车机遮住的边缘</string>
+    <string name="covered_top">顶部</string>
+    <string name="covered_bottom">底部</string>
+    <string name="covered_left">左侧</string>
+    <string name="covered_right">右侧</string>
+    <string name="covered_note">车机的仪表或状态栏盖住画面时，把那一边让出来。车机有回报时会自动避开，不够再手动加。仅 CarPlay，下次连接生效，每台车分开记住。</string>
     <string name="call_incoming">来电</string>
     <string name="call_active">通话中</string>
     <string name="call_unknown">未知来电</string>

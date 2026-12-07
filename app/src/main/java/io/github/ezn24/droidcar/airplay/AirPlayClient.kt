@@ -945,14 +945,21 @@ class AirPlayClient(
         }
         log("AIRPLAY: hidDevices parse result uuids=$parsedHidUuids")
         sessionSetUp = true
+        val screenW = ((display?.get("widthPixels") as? Long) ?: 1080L).toInt()
+        val screenH = ((display?.get("heightPixels") as? Long) ?: 2320L).toInt()
+        val needsIphoneHevc =
+            io.github.ezn24.droidcar.video.HevcConfig
+                .needsIphoneForm(infoRoot?.get("manufacturer"), infoRoot?.get("model"))
         val info =
             SetupInfo(
+                visibleArea = VisibleArea.reported(infoRoot, display, screenW, screenH, ::uuidText),
+                iphoneHevc = needsIphoneHevc,
                 eventPort = portOf(root["eventPort"]),
                 timingPort = portOf(root["timingPort"]),
                 keepAlivePort = root["keepAlivePort"]?.let(::portOf)?.takeIf { it != 0 },
                 enabledFeatures = (root["enabledFeatures"] as? List<*>)?.map { it.toString() }.orEmpty(),
-                displayWidth = ((display?.get("widthPixels") as? Long) ?: 1080L).toInt(),
-                displayHeight = ((display?.get("heightPixels") as? Long) ?: 2320L).toInt(),
+                displayWidth = screenW,
+                displayHeight = screenH,
                 // Display UUID of /info displays[0] (a real iPhone fills it back into the screen-stream SETUP;
                 // the key name is lowercase "uuid", with uppercase "UUID" as a fallback)
                 displayUuid =
@@ -965,7 +972,7 @@ class AirPlayClient(
                 hidDeviceUuids = parsedHidUuids,
                 hidDescriptors = parsedHidDescriptors,
                 // Audi MMI 3315 declares true: the screen-stream keepAlive uses opcode=5 with a bplist stats body
-                keepAliveSendStatsAsBody = (infoRoot?.get("keepAliveSendStatsAsBody") as? Boolean) == true,
+                keepAliveSendStatsAsBody = (infoRoot?.get("keepAliveSendStatsAsBody") as? Boolean) == true || needsIphoneHevc,
                 // HEVC needs both halves: the empty dictionary hevcInfo in /info + enabledFeatures of the session SETUP reply containing "hevc"
                 // (our proposal list CONTROLLER_FEATURES already carries hevc). Protocol facts come from CarPlayStation
                 // (GPL, read-only comparison): HEVC is marked neither in the features bitmap nor in extendedFeatures.
@@ -1003,8 +1010,12 @@ class AirPlayClient(
             "AIRPLAY: ✓ SETUP done eventPort=${info.eventPort} timingPort=${info.timingPort} " +
                 "keepAlive=${info.keepAlivePort ?: "none"} features=${info.enabledFeatures} " +
                 "display=${info.displayWidth}x${info.displayHeight}@${info.maxFps} hevc=${info.hevc} " +
-                "displayUuid=${info.displayUuid}",
+                "displayUuid=${info.displayUuid}" +
+                (if (needsIphoneHevc) " (this head unit needs HEVC in the iPhone's form)" else ""),
         )
+        if (info.visibleArea.width < screenW || info.visibleArea.height < screenH) {
+            log("AIRPLAY: the head unit covers part of the screen, visible ${info.visibleArea}")
+        }
         return info
     }
 
@@ -1037,10 +1048,35 @@ class AirPlayClient(
         } catch (error: Exception) {
             log("AIRPLAY: /info request exception - ${error.javaClass.simpleName}: ${error.message}")
         }
-        parseInfoBody(statusLine, body)?.let { return it }
+        parseInfoBody(statusLine, body)?.let { return awaitDisplays(it) }
         scheduleSideProbe()
         return null
     }
+
+    /**
+     * A head unit whose CarPlay side is still starting answers /info without `displays` (VW Tiguan L, issue #2: 1075 B
+     * instead of 48600 B), and the stream then got the phone's portrait size. Ask again for a moment; [first] if none come.
+     */
+    private fun awaitDisplays(first: Map<*, *>): Map<*, *> {
+        if (hasDisplays(first)) return first
+        for (attempt in 1..INFO_DISPLAY_RETRIES) {
+            if (cancelled) break
+            log("AIRPLAY: /info has no displays yet - asking again ($attempt/$INFO_DISPLAY_RETRIES)")
+            try {
+                Thread.sleep(INFO_DISPLAY_RETRY_MS)
+                val (statusLine, body) = requestInfo(2_000)
+                if (!statusLine.contains("200")) continue
+                val info = parseInfoBody(statusLine, body) ?: continue
+                if (hasDisplays(info)) return info
+            } catch (error: Exception) {
+                log("AIRPLAY: /info repeat failed - ${error.javaClass.simpleName}: ${error.message}")
+                break
+            }
+        }
+        return first
+    }
+
+    private fun hasDisplays(info: Map<*, *>): Boolean = (info["displays"] as? List<*>).orEmpty().isNotEmpty()
 
     /**
      * Delays by [delayMillis], then goes through the side channel `/info`.
@@ -1205,6 +1241,10 @@ class AirPlayClient(
          * SETUP reply enables "altScreen". null = none.
          */
         val altDisplay: AltDisplay? = null,
+        /** Part of the main display the car does not cover with its own things ([VisibleArea]). */
+        val visibleArea: VisibleArea.Rect = VisibleArea.Rect(0, 0, displayWidth, displayHeight),
+        /** The head unit shows only HEVC in the iPhone's form (`HevcConfig.needsIphoneForm`). */
+        val iphoneHevc: Boolean = false,
     )
 
     class AltDisplay(
@@ -1918,6 +1958,9 @@ class AirPlayClient(
     private companion object {
         /** Main screen video stream type (see receiver STREAM_TYPE_MAIN_SCREEN; 100 is audio, 130 is the data/iAP tunnel). */
         const val SCREEN_STREAM_TYPE = 110L
+
+        private const val INFO_DISPLAY_RETRIES = 4
+        private const val INFO_DISPLAY_RETRY_MS = 500L
 
         /** Alternate screen (instrument cluster / HUD display), /info displays[] type 111. */
         const val ALT_SCREEN_STREAM_TYPE = 111L

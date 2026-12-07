@@ -155,6 +155,35 @@ class Iap2BluetoothClient(
     /** Timestamp for the "Bluetooth connected -> disconnected" log throttle. */
     private var lastProfileLogAt = 0L
 
+    /** Who starts the link with each car, learned from what it does ([LinkOrderPolicy]). */
+    private val linkOrder by lazy { LinkOrders.of(context) }
+
+    /** Addresses that already had their first-contact wait this round. */
+    private val graceGiven = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * First contact with a car: it gets [LinkOrderPolicy.GRACE_MILLIS] to dial in before the phone drops its other
+     * Bluetooth profiles and dials. Cars that connected the old way skip this. Returns true if the car dialled meanwhile.
+     */
+    private fun waitForCarToDial(
+        address: String,
+        name: String,
+        myGeneration: Long,
+    ): Boolean {
+        if (!graceGiven.add(address)) return false
+        log("BT-C: first contact with $name - giving it ${LinkOrderPolicy.GRACE_MILLIS / 1000}s to connect to the phone by itself")
+        val until = android.os.SystemClock.elapsedRealtime() + LinkOrderPolicy.GRACE_MILLIS
+        while (running && generation.get() == myGeneration && android.os.SystemClock.elapsedRealtime() < until) {
+            if (BtSessionGate.inboundActive || BtSessionGate.sessionActive) return true
+            try {
+                Thread.sleep(200)
+            } catch (_: InterruptedException) {
+                return true
+            }
+        }
+        return BtSessionGate.inboundActive || BtSessionGate.sessionActive
+    }
+
     val isRunning: Boolean get() = running
 
     fun hasPermission(): Boolean =
@@ -180,6 +209,7 @@ class Iap2BluetoothClient(
         // Reset the SDP verdicts and skip logs every round (re-probe after a new pairing / firmware change)
         iap2ServiceCache.clear()
         skippedNoService.clear()
+        graceGiven.clear()
         running = true
         val myGeneration = generation.incrementAndGet()
         val target = targetProvider()
@@ -226,6 +256,7 @@ class Iap2BluetoothClient(
                 continue
             }
             var connected: BluetoothSocket? = null
+            var connectedOrder = LinkOrder.PHONE_FIRST
             for (device in candidates) {
                 if (!running || generation.get() != myGeneration) return
                 val name =
@@ -246,11 +277,18 @@ class Iap2BluetoothClient(
                     }
                     continue
                 }
+                var order = linkOrder.order(device.address)
+                if (order == LinkOrder.UNKNOWN && waitForCarToDial(device.address, name, myGeneration)) break
+                // The incoming attempt of that wait may have taught us something
+                order = linkOrder.order(device.address)
+                // A car that starts the link itself: its call / audio profiles stay up (it dials only with them), and we
+                // dial rarely, silently
+                if (order == LinkOrder.CAR_FIRST && !linkOrder.mayDialCarFirst(device.address)) continue
                 // "Pair only, do not connect": Audi MIB3 measured that while the phone and head unit are connected over Bluetooth
                 // (HFP/A2DP online) the head unit does not open its wireless CarPlay iAP2 service window,
                 // which shows up as a connect failure every 3s. iAP2 is an independent direct SDP service unrelated to these
                 // profiles, and disconnecting them does not affect CarPlay itself (audio goes over AirPlay on WiFi).
-                run {
+                if (order != LinkOrder.CAR_FIRST) {
                     val dropped = BtProfiles.disconnect(context, device)
                     if (dropped.isNotEmpty()) {
                         val now = android.os.SystemClock.uptimeMillis()
@@ -265,9 +303,12 @@ class Iap2BluetoothClient(
                         }
                     }
                 }
+                val dialledAt = android.os.SystemClock.elapsedRealtime()
                 var socket = tryConnect(device)
+                val dialMillis = android.os.SystemClock.elapsedRealtime() - dialledAt
                 // An explicitly chosen head unit whose SDP has no iAP2 record (#33): try RFCOMM channels directly.
                 if (socket == null &&
+                    order != LinkOrder.CAR_FIRST &&
                     targetProvider() != null &&
                     running &&
                     generation.get() == myGeneration &&
@@ -281,14 +322,28 @@ class Iap2BluetoothClient(
                     io.github.ezn24.droidcar.cars.KnownCars
                         .selectCar(context, device.address, name)
                     connected = socket
+                    connectedOrder = order
                     break
                 } else {
+                    if (running && generation.get() == myGeneration && linkOrder.refused(device.address, dialMillis)) {
+                        log(
+                            if (linkOrder.order(device.address) == LinkOrder.CAR_FIRST) {
+                                "BT-C: $name keeps refusing our calls - keeping its Bluetooth profiles and waiting for it to call us"
+                            } else {
+                                "BT-C: $name did not call by itself either - dialling it again"
+                            },
+                        )
+                    }
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastFailureLogAt > FAILURE_LOG_THROTTLE_MILLIS) {
                         lastFailureLogAt = now
                         log("BT-C: connecting to $name failed (head unit not ready or not in wireless pairing window), retrying...")
                     }
                 }
+            }
+            if (connected == null && candidates.all { linkOrder.order(it.address) == LinkOrder.CAR_FIRST }) {
+                sleepQuietly(1_000)
+                continue
             }
             if (connected == null) {
                 val now = android.os.SystemClock.uptimeMillis()
@@ -302,7 +357,7 @@ class Iap2BluetoothClient(
                 currentSocket.getAndSet(null)?.let { runCatching { it.close() } }
                 return
             }
-            runSession(connected)
+            runSession(connected, connectedOrder)
             sleepQuietly(RETRY_DELAY_MILLIS)
         }
         log("BT-C: client stopped")
@@ -452,12 +507,24 @@ class Iap2BluetoothClient(
         return null
     }
 
-    private fun runSession(socket: BluetoothSocket) {
+    private fun runSession(
+        socket: BluetoothSocket,
+        order: LinkOrder,
+    ) {
+        val address = runCatching { socket.remoteDevice?.address }.getOrNull()
+        val openedAt = android.os.SystemClock.elapsedRealtime()
         val stream =
             StreamDuplexStream(socket.inputStream, socket.outputStream) {
                 runCatching { socket.close() }
             }
-        val channel = Iap2LinkChannel(stream, name = "iap2-bt-car", adapterMode = false, carLink = true) { line -> log(line) }
+        val channel =
+            Iap2LinkChannel(
+                stream,
+                name = "iap2-bt-car",
+                adapterMode = false,
+                carLink = true,
+                listenMillis = if (order == LinkOrder.CAR_FIRST) LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS else 0L,
+            ) { line -> log(line) }
         activeChannel = channel
         try {
             channel.runSenderSession(
@@ -477,6 +544,7 @@ class Iap2BluetoothClient(
             activeChannel = null
             currentSocket.getAndSet(null)?.let { runCatching { it.close() } }
             runCatching { socket.close() }
+            linkOrder.reportLink(address, channel, openedAt, log)
             channel.close()
             log("BT-C: session round ended (client still running, will reconnect automatically)")
         }
@@ -519,6 +587,7 @@ class Iap2BluetoothClient(
 
     /** A paired device's ACL just connected: end the current retry wait. */
     fun nudge() {
+        linkOrder.carAppeared()
         synchronized(wakeLock) { wakeLock.notifyAll() }
     }
 
@@ -559,4 +628,25 @@ object BtSessionGate {
      */
     @Volatile
     var sessionActive: Boolean = false
+}
+
+/** After a link ended: what it says about who should speak first with this car. */
+internal fun LinkOrderPolicy.reportLink(
+    address: String?,
+    channel: Iap2LinkChannel,
+    openedAt: Long,
+    log: (String) -> Unit,
+) {
+    if (address == null || channel.adapterMode) return
+    if (channel.wasReady && channel.receivedBytes > 0) {
+        linked(address, channel.carSpokeFirst)
+        return
+    }
+    if (!channel.closedByPeer) return
+    val elapsed = android.os.SystemClock.elapsedRealtime() - openedAt
+    log("LINK: the car hung up after ${elapsed}ms, ${channel.receivedBytes} bytes received")
+    if (hungUp(address, elapsed, channel.receivedBytes, channel.weSpokeFirst)) {
+        log("LINK: from now on this car speaks first: its Bluetooth profiles stay connected and we only answer")
+        log("LINK: if it does not connect within a minute, restart the car's screen or switch Bluetooth off and on once")
+    }
 }

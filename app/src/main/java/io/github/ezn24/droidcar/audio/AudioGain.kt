@@ -40,7 +40,11 @@ object AudioGain {
         level: Int,
     ) {
         setLevels(level, guidanceLevel)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_MEDIA, mediaLevel).apply()
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_MEDIA, mediaLevel)
+            .apply()
         listeners.forEach { runCatching { it() } }
     }
 
@@ -49,7 +53,11 @@ object AudioGain {
         level: Int,
     ) {
         setLevels(mediaLevel, level)
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(KEY_GUIDANCE, guidanceLevel).apply()
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_GUIDANCE, guidanceLevel)
+            .apply()
         listeners.forEach { runCatching { it() } }
     }
 

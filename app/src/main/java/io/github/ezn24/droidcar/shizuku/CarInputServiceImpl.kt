@@ -797,14 +797,18 @@ class CarInputServiceImpl(
             val binder =
                 Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "clipboard")
             val cb =
-                Class.forName("android.content.IClipboard\$Stub")
+                Class
+                    .forName("android.content.IClipboard\$Stub")
                     .getMethod("asInterface", android.os.IBinder::class.java)
                     .invoke(null, binder)
             val clip = android.content.ClipData.newPlainText(label ?: "", text ?: "")
             // The signature grew over releases: (clip, pkg, userId) -> (+ attributionTag) -> (+ deviceId). Fill by type:
             // the first String is the calling package, other Strings null, the first int the user, the next the device (0 = default).
-            val m = cb.javaClass.methods.filter { it.name == "setPrimaryClip" }.maxByOrNull { it.parameterTypes.size }
-                ?: error("no setPrimaryClip")
+            val m =
+                cb.javaClass.methods
+                    .filter { it.name == "setPrimaryClip" }
+                    .maxByOrNull { it.parameterTypes.size }
+                    ?: error("no setPrimaryClip")
             var strings = 0
             var ints = 0
             val args =

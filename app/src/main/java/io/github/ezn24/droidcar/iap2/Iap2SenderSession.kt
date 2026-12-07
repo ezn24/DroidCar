@@ -202,6 +202,14 @@ class Iap2SenderSession(
         /** Challenge lengths (length, first probe window): order and windows were decided by DiPlay/Audi two-ended measurements. */
         private val MFI_ATTEMPTS = listOf(32 to 3_000L, 20 to 6_000L, 16 to 3_000L)
 
+        private val STATUS_SUBSCRIPTIONS =
+            setOf(
+                Iap2MessageIds.START_POWER_UPDATES,
+                Iap2MessageIds.START_COMMUNICATIONS_UPDATES,
+                Iap2MessageIds.START_CALL_STATE_UPDATES,
+                StatusReplies.START_LIST_UPDATES,
+            )
+
         /** Real-car receiver signatures (substrings of 0x1D01 name/model/manufacturer, compared in lowercase). */
         private val LEGACY_RECEIVER_MARKERS = listOf("audi", "delphi", "mib", "harman", "porsche")
 
@@ -232,7 +240,15 @@ class Iap2SenderSession(
         if (channel.adapterMode) return runAdapter()
         val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         if (!channel.awaitReady(remainingMillis(deadline))) {
-            throw IOException("iAP2 link negotiation timed out")
+            // A closed channel used to be reported as a timeout too, 15 ms after it opened (issue #1)
+            throw IOException(
+                if (channel.isAlive) {
+                    "iAP2 link negotiation timed out (${channel.receivedBytes} bytes from the car)"
+                } else {
+                    "the car closed the link before it was up (${channel.receivedBytes} bytes from the car, " +
+                        "${if (channel.weSpokeFirst) "after our first message" else "while we were listening"})"
+                },
+            )
         }
         log("iap2 link ready peerMaxControl=${channel.peerMaxControlPayload()}")
 
@@ -270,7 +286,12 @@ class Iap2SenderSession(
         //  - Test bench DiPlay (Carlinkit AuthV3 EC identity): **accepts exactly 32B only**, any other length drops the link.
         // No answer at all does not abort either: we do not verify signatures (0xAA05 is self-reported) and whether 0x5702 is
         // answered decides the pass.
-        runMfiChallenge(deadline, prefer20First = legacyCar, receiverKey = identityText)
+        runMfiChallenge(
+            deadline,
+            prefer20First = legacyCar,
+            receiverKey = identityText,
+            certificateLength = MfiLengthMemory.lengthForCertificate(certificate.body),
+        )
         send(Iap2MessageIds.MFI_AUTHENTICATION_SUCCEEDED)
         log("iap2 tx=0xaa05 authentication-succeeded (self-reported)")
 
@@ -691,12 +712,34 @@ class Iap2SenderSession(
         // and logging each one blows up the file log (a file over 2MB is deleted outright, losing the genuinely useful context).
         var lastLoggedId = -1
         var repeatCount = 0
+        // 0xAE00 request in force and the battery state last sent for it
+        var powerRequest: ByteArray? = null
+        var powerSent: StatusReplies.Battery? = null
         while (true) {
             val frame = recvFrame(30_000L)
             if (frame == null) {
                 if (!channel.isAlive) break
+                powerRequest?.let { request ->
+                    val now = battery()
+                    if (now != null && now != powerSent && sendCsmFrameOrFalse(StatusReplies.power(request, now))) powerSent = now
+                }
                 continue
             }
+            if (!channel.adapterMode && frame.messageId in STATUS_SUBSCRIPTIONS) {
+                val now = battery()
+                StatusReplies
+                    .replyTo(
+                        frame.messageId,
+                        frame.body,
+                        io.github.ezn24.droidcar.airplay.VirtualIap2Link.MIB3_COMMUNICATIONS_UPDATE_IDLE,
+                        now,
+                    )?.let { sendCsmFrameOrFalse(it) }
+                if (frame.messageId == Iap2MessageIds.START_POWER_UPDATES) {
+                    powerRequest = frame.body
+                    powerSent = now
+                }
+            }
+            if (frame.messageId == StatusReplies.STOP_POWER_UPDATES) powerRequest = null
             // Lifecycle messages must be handled before log throttling: 0x4301 may arrive after Phase 1 as the late signal
             // that "the head unit just opened its CarPlay window". If it followed the throttle logic it would either be treated as
             // keep-alive and only have its length logged, or be skipped by `continue` for having the same ID as the previous one;
@@ -734,6 +777,25 @@ class Iap2SenderSession(
         CarNowPlaying.unsubscribe(NOW_PLAYING_LINK, "Bluetooth link dropped")
         CarRouteGuidance.unsubscribe(NOW_PLAYING_LINK, "Bluetooth link dropped")
         log("SESSION keep-alive ended (link dropped)")
+    }
+
+    /** Null without a context (unit tests) or a battery reading: then 0xAE00 stays unanswered, as before. */
+    private fun battery(): StatusReplies.Battery? {
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED)
+        val intent = context?.let { runCatching { it.registerReceiver(null, filter) }.getOrNull() } ?: return null
+        val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+        if (level < 0 || scale <= 0) return null
+        return StatusReplies.Battery(
+            plugged = intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0,
+            state =
+                when (intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)) {
+                    android.os.BatteryManager.BATTERY_STATUS_FULL -> 2
+                    android.os.BatteryManager.BATTERY_STATUS_CHARGING -> 1
+                    else -> 0
+                },
+            percent = level * 100 / scale,
+        )
     }
 
     /**
@@ -839,6 +901,8 @@ class Iap2SenderSession(
         receiverKey: String,
         /** Fixed length order that ignores [MfiLengthMemory] (adapter mode: 20 B first). */
         forcedOrder: List<Int>? = null,
+        /** Length that belongs to the certificate's key type ([MfiLengthMemory.lengthForCertificate]), null = unknown. */
+        certificateLength: Int? = null,
     ) {
         val baselineLengths =
             if (prefer20First) {
@@ -848,7 +912,7 @@ class Iap2SenderSession(
             }
         val windowOf = MFI_ATTEMPTS.associate { it.first to it.second }
         val memory = if (forcedOrder != null) MfiLengthMemory.Entry() else MfiLengthMemory.load(context, receiverKey)
-        val order = forcedOrder ?: MfiLengthMemory.orderAttempts(baselineLengths, memory)
+        val order = forcedOrder ?: MfiLengthMemory.orderAttempts(baselineLengths, memory, certificateLength)
         if (!memory.isEmpty) {
             log(
                 "iap2 MFi per head unit memory ($receiverKey): ${MfiLengthMemory.describe(memory)}" +
@@ -859,7 +923,7 @@ class Iap2SenderSession(
             // Shorten the window of a length known to have been silent: it already failed once and need not wait the full time.
             val baseWindow = windowOf[size] ?: MFI_ATTEMPTS.last().second
             val windowMillis =
-                if (size in memory.silent && size != memory.succeeded) {
+                if (size in memory.silent && size != memory.succeeded && size != certificateLength) {
                     minOf(baseWindow, MFI_SILENT_RETRY_WINDOW_MS)
                 } else {
                     baseWindow

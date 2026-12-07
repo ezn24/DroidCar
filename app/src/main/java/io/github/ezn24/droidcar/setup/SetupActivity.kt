@@ -52,7 +52,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -154,7 +153,19 @@ object SetupPrefs {
  * bar fills with a spring, and the settings links open the same phone subpages as the Car tab, inside the guide.
  */
 class SetupActivity : AppCompatActivity() {
-    private enum class Page { WELCOME, DISCLAIMER, PERMISSIONS, PROTOCOL, CAR, CONNECTION, DASHBOARD, WALLPAPER, NOTIFICATIONS, EXTRAS, DONE }
+    private enum class Page {
+        WELCOME,
+        DISCLAIMER,
+        PERMISSIONS,
+        PROTOCOL,
+        CAR,
+        CONNECTION,
+        DASHBOARD,
+        WALLPAPER,
+        NOTIFICATIONS,
+        EXTRAS,
+        DONE,
+    }
 
     private val pages = Page.values()
     private var index by mutableIntStateOf(0)
@@ -539,7 +550,11 @@ class SetupActivity : AppCompatActivity() {
                 Triple(ConnectProtocol.CARLIFE, R.string.setup_proto_carlife, R.string.setup_proto_carlife_desc),
                 Triple(ConnectProtocol.CARLINK, R.string.setup_proto_carlink, R.string.setup_proto_carlink_desc),
             )
-        val aaSettings = remember { io.github.ezn24.droidcar.aa.androidAutoSettingsIntent(this) }
+        val aaSettings =
+            remember {
+                io.github.ezn24.droidcar.aa
+                    .androidAutoSettingsIntent(this)
+            }
         return {
             header(R.string.setup_proto_title, R.string.setup_proto_body)
             item {
@@ -730,9 +745,15 @@ class SetupActivity : AppCompatActivity() {
             item {
                 io.github.ezn24.droidcar.phone.CarPreview(
                     Modifier.padding(bottom = Defaults.SpaceMedium),
-                    dockWidthPercent = io.github.ezn24.droidcar.launcher.DockPrefs.widthPercent(this@SetupActivity),
-                    dockScrim = io.github.ezn24.droidcar.launcher.DockPrefs.scrimOpacity(this@SetupActivity),
-                    dockBlur = io.github.ezn24.droidcar.launcher.DockPrefs.blur(this@SetupActivity),
+                    dockWidthPercent =
+                        io.github.ezn24.droidcar.launcher.DockPrefs
+                            .widthPercent(this@SetupActivity),
+                    dockScrim =
+                        io.github.ezn24.droidcar.launcher.DockPrefs
+                            .scrimOpacity(this@SetupActivity),
+                    dockBlur =
+                        io.github.ezn24.droidcar.launcher.DockPrefs
+                            .blur(this@SetupActivity),
                     swapped = swapped,
                 )
             }

@@ -268,6 +268,26 @@ class Iap2LinkEngine(
     }
 
     /**
+     * The peer threw the established link away and is looking for us again: forget its session table and everything
+     * unacknowledged and open a new negotiation, with a new sequence number (a reused one is dropped as a duplicate).
+     */
+    fun restartNegotiation(nowMillis: Long) {
+        if (state == State.DEAD) return
+        state = State.NEGOTIATING
+        unacknowledged.clear()
+        sendBacklog.clear()
+        pendingEvents.clear()
+        retransmitDeadline = null
+        peerSynchronization = null
+        adoptedSynchronization = null
+        adoptedPeerControlSessionId = null
+        lastSentAcknowledged = null
+        lastEchoPeerSequence = null
+        sentSequence = nextSequence(sentSequence)
+        initiate(nowMillis)
+    }
+
+    /**
      * Stop the automatic resend during negotiation (marker / sync packet); state is unchanged.
      *
      * For the case where "the peer never answers with a sync packet": endless 500ms ticking on the control channel
@@ -292,6 +312,44 @@ class Iap2LinkEngine(
         appendOutput(MARKER)
         markerDeadline = nowMillis + MARKER_RESEND_MILLIS
         // syncDeadline stays null: no proactive SYN, no SYN resend
+    }
+
+    /** Waiting for the peer to speak first ([startListening]); ends when it did and the link is up, or on the fallback. */
+    private var listening = false
+    private var listenDeadline: Long? = null
+
+    /** The link came up with the peer opening the negotiation. */
+    var answeredPeer = false
+        private set
+
+    /** [startListening] gave up and opened the negotiation itself. */
+    var listenFellBack = false
+        private set
+
+    /**
+     * Car that opens the link itself (CFMOTO 1000MT-X, `bt/LinkOrder`): send nothing, answer each of its markers with
+     * one marker, and echo its SYN with its own parameters, as an iPhone does there. Nobody speaking for
+     * [fallbackAfterMillis], or a marker without a SYN behind it (DiPlay sends markers and waits for our SYN), falls back
+     * to [start].
+     */
+    fun startListening(
+        nowMillis: Long,
+        fallbackAfterMillis: Long,
+    ) {
+        if (state != State.IDLE) return
+        listening = true
+        adapterResponder = true
+        state = State.NEGOTIATING
+        listenDeadline = nowMillis + fallbackAfterMillis
+    }
+
+    private fun stopListeningAndSpeak(nowMillis: Long) {
+        listening = false
+        listenDeadline = null
+        listenFellBack = true
+        adapterResponder = false
+        state = State.IDLE
+        start(nowMillis)
     }
 
     /**
@@ -341,11 +399,13 @@ class Iap2LinkEngine(
         var best = markerDeadline
         syncDeadline?.let { if (best == null || it < best!!) best = it }
         retransmitDeadline?.let { if (best == null || it < best!!) best = it }
+        listenDeadline?.let { if (best == null || it < best!!) best = it }
         return best
     }
 
     fun advanceTime(nowMillis: Long) {
         if (state == State.DEAD) return
+        if (listenDeadline != null && listenDeadline!! <= nowMillis) stopListeningAndSpeak(nowMillis)
         if (markerDeadline != null && markerDeadline!! <= nowMillis) {
             markerDeadline = null
             if (state == State.NEGOTIATING && appendOutput(MARKER)) {
@@ -591,7 +651,17 @@ class Iap2LinkEngine(
         }
     }
 
+    private var listenMarkerSeen = false
+
     private fun onPeerMarker(nowMillis: Long) {
+        if (listening && state == State.NEGOTIATING && adapterSynPayload == null) {
+            appendOutput(MARKER)
+            if (!listenMarkerSeen) {
+                listenMarkerSeen = true
+                listenDeadline = nowMillis + LISTEN_SYN_MILLIS
+            }
+            return
+        }
         if (!renegotiateOnPeerMarker || adapterResponder || echoFirst || state != State.NORMAL) return
         if (nowMillis <= renegotiateUntilMillis) return // already answered, waiting for the peer SYN
         val previous = lastPeerMarkerMillis
@@ -615,6 +685,12 @@ class Iap2LinkEngine(
             markerDeadline = null
             syncDeadline = null
             if (adapterResponder) onAdapterEvent?.invoke("rx ACK of our SYN|ACK (ack=$lastSentAcknowledged) - link NORMAL")
+            if (listening) {
+                // From here on an ordinary car link (marker renegotiation works again); the peer's window stays in force
+                listening = false
+                answeredPeer = true
+                adapterResponder = false
+            }
             drainSendWindow(nowMillis)
         }
     }
@@ -656,6 +732,7 @@ class Iap2LinkEngine(
         }
         lastReceivedInOrder = sequence
         markerDeadline = null
+        listenDeadline = null
         sendAdapterEcho()
         syncDeadline = nowMillis + SYNC_RESEND_MILLIS
         onAdapterEvent?.invoke(
@@ -941,6 +1018,9 @@ class Iap2LinkEngine(
         const val SESSION_CONTROL = 10
         const val SESSION_EA = 11
         const val SESSION_FILE_TRANSFER = 12
+
+        /** Listening mode: how long a SYN may take after the peer's first marker before we send ours. */
+        internal const val LISTEN_SYN_MILLIS = 3_000L
 
         /** Type field in the session descriptor: 0 = control session (xcertplay/extractor/catplay agree). */
         private const val CONTROL_KIND = 0

@@ -82,6 +82,25 @@ class MfiLengthMemoryTest {
     }
 
     @Test
+    fun certificateKeyTypeDecidesTheLength() {
+        val ec = byteArrayOf(0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x02, 0x01)
+        val rsa = byteArrayOf(0x06, 0x09, 0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x01)
+        assertEquals(32, MfiLengthMemory.lengthForCertificate(ByteArray(40) + ec + ByteArray(40)))
+        assertEquals(20, MfiLengthMemory.lengthForCertificate(ByteArray(40) + rsa))
+        assertEquals(null, MfiLengthMemory.lengthForCertificate(ByteArray(40) + ec + rsa))
+        assertEquals(null, MfiLengthMemory.lengthForCertificate(ByteArray(3)))
+    }
+
+    @Test
+    fun certificateLengthGoesFirstButNotBeforeAnAnsweredOne() {
+        val silent = MfiLengthMemory.Entry(silent = setOf(16, 20, 32))
+        assertEquals(listOf(32, 20, 16), MfiLengthMemory.orderAttempts(listOf(20, 32, 16), silent, 32))
+        val answered = MfiLengthMemory.Entry(succeeded = 20)
+        assertEquals(listOf(20, 32, 16), MfiLengthMemory.orderAttempts(listOf(20, 32, 16), answered, 32))
+        assertEquals(listOf(20, 32, 16), MfiLengthMemory.orderAttempts(listOf(20, 32, 16), MfiLengthMemory.Entry(), null))
+    }
+
+    @Test
     fun describeShowsWhatWasRemembered() {
         assertEquals("none", MfiLengthMemory.describe(MfiLengthMemory.Entry()))
         val text =

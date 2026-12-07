@@ -609,7 +609,11 @@ object AndroidAutoController {
                 var prompts = 0
                 try {
                     while (streaming && guidance === ch) {
-                        if (io.github.ezn24.droidcar.audio.readPcmFrame(input, frame) < 0) break
+                        if (io.github.ezn24.droidcar.audio
+                                .readPcmFrame(input, frame) < 0
+                        ) {
+                            break
+                        }
                         val now = System.currentTimeMillis()
                         if (frame.any { it.toInt() != 0 }) {
                             if (lastVoiceAt == 0L) {
@@ -720,11 +724,18 @@ object AndroidAutoController {
                 val phoneMs = now - tapDownPhone
                 val raw = carTimestamp - tapDownCar
                 // Head units stamp in nanoseconds or microseconds; pick the unit that fits a human tap.
-                val carMs = if (raw > 50_000_000L) raw / 1_000_000 else if (raw > 50_000L) raw / 1_000 else raw
+                val carMs =
+                    if (raw > 50_000_000L) {
+                        raw / 1_000_000
+                    } else if (raw > 50_000L) {
+                        raw / 1_000
+                    } else {
+                        raw
+                    }
                 tapDownPhone = 0L
                 if ((phoneMs >= TAP_HELD_MS || carMs >= TAP_HELD_MS) && tapLogs < TAP_LOG_LIMIT) {
                     tapLogs++
-                    log("AA-TOUCH: held tap: car says ${carMs} ms, arrived ${phoneMs} ms apart (raw car delta $raw)")
+                    log("AA-TOUCH: held tap: car says $carMs ms, arrived $phoneMs ms apart (raw car delta $raw)")
                 }
             }
             else -> Unit

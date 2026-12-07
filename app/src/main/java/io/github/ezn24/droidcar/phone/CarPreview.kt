@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -134,16 +133,17 @@ fun CarPreview(
         val main = if (vertical) areaH else areaW
         val cross = if (vertical) areaW else areaH
         val usable = main - margin * 2 - gap
-        val mediaLen = (cross - margin * 2) * if (vertical) VirtualLauncher.MEDIA_CARD_ASPECT_PORTRAIT else VirtualLauncher.MEDIA_CARD_ASPECT_LANDSCAPE
+        val mediaLen =
+            (cross - margin * 2) * if (vertical) VirtualLauncher.MEDIA_CARD_ASPECT_PORTRAIT else VirtualLauncher.MEDIA_CARD_ASPECT_LANDSCAPE
         val fraction = (1f - mediaLen / usable).coerceIn(VirtualLauncher.ADAPTIVE_SPLIT_MIN, VirtualLauncher.ADAPTIVE_SPLIT_MAX)
         val mapLen = usable * fraction
         val cardLen = usable - mapLen
         val crossLen = cross - margin * 2
+
         fun rect(
             start: Dp,
             len: Dp,
-        ): Array<Dp> =
-            if (vertical) arrayOf(areaX + margin, start, crossLen, len) else arrayOf(areaX + start, margin, len, crossLen)
+        ): Array<Dp> = if (vertical) arrayOf(areaX + margin, start, crossLen, len) else arrayOf(areaX + start, margin, len, crossLen)
         // Swapping slides the two cards past each other (the setup guide's spring)
         val mapStart = margin + (cardLen + gap) * shift
         val cardStart = margin + (mapLen + gap) * (1f - shift)
@@ -186,6 +186,42 @@ fun CarPreview(
                 }
             Image(dot, contentDescription = null, modifier = Modifier.align(Alignment.CenterEnd).padding(end = margin))
         }
+    }
+}
+
+/** The car screen with the edges the car covers (percent) left dark and the launcher in the rest. */
+@Composable
+fun CoveredPreview(
+    top: Float,
+    bottom: Float,
+    left: Float,
+    right: Float,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val (w, h) = remember { previewCanvas(context) }
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            // A tall screen (motorcycles) would fill the page: half width is enough to judge the edges
+            .then(if (h > w) Modifier.wrapContentSize(Alignment.Center).fillMaxWidth(0.45f) else Modifier)
+            .aspectRatio(w.toFloat() / h)
+            .clip(RoundedCornerShape(Defaults.CornerLarge))
+            .background(scheme.inverseSurface),
+    ) {
+        Tile(
+            arrayOf(
+                maxWidth * (left / 100f),
+                maxHeight * (top / 100f),
+                maxWidth * (1f - (left + right) / 100f),
+                maxHeight * (1f - (top + bottom) / 100f),
+            ),
+            0.dp,
+            scheme.primaryContainer,
+            scheme.onPrimaryContainer,
+            R.drawable.ic_menu_map,
+        )
     }
 }
 

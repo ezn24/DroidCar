@@ -2215,6 +2215,14 @@ class MainActivity : AppCompatActivity() {
                     log("BT-PAIR: \"$name\" looks like a wireless CarPlay adapter - tap \"Connect\" and wait for it to connect")
                     return
                 }
+                // Only for a car known to need it: one that starts the link itself (CFMOTO, issue #1) dials only while
+                // these profiles are up. A car that does need them dropped gets that from the Bluetooth client before it dials.
+                if (io.github.ezn24.droidcar.bt.LinkOrders
+                        .of(applicationContext)
+                        .order(address) != io.github.ezn24.droidcar.bt.LinkOrder.PHONE_FIRST
+                ) {
+                    return
+                }
                 // "Pair only, do not connect": after pairing the system/head unit often sets up HFP/A2DP
                 // by itself, and on Audi this "connected" state makes the head unit refuse CarPlay. Disconnect once immediately and
                 // once after 1.5s (the head unit's reconnect usually happens between those two moments).

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import io.github.ezn24.droidcar.airplay.AirPlayClient
 import io.github.ezn24.droidcar.airplay.PairVerifyClient
+import io.github.ezn24.droidcar.airplay.VisibleArea
 import io.github.ezn24.droidcar.audio.AudioProfile
 import io.github.ezn24.droidcar.audio.AudioProfileMemory
 import io.github.ezn24.droidcar.audio.AudioSender
@@ -101,6 +102,12 @@ object SessionController {
      * When the head unit sends no invitation (old models), an already-discovered _airplay._tcp releases the wait early; worst case is this long.
      */
     private const val CTRL_INVITE_WAIT_MS = 4_000L
+
+    /**
+     * How long a head unit that is already visible in mDNS gets to invite us. VW Tiguan L (issue #2) invites about 1 s
+     * after the hotspot join; connected 0.1 s after the join it closed the session or sent /info without displays.
+     */
+    private const val CTRL_INVITE_GRACE_MS = 2_000L
 
     /** Wait for an mDNS cache hit when the endpoint is incomplete: discovery started at network bind, so it usually hits within a few hundred ms. */
     private const val ENDPOINT_RESOLVE_WAIT_MS = 3_000L
@@ -587,6 +594,46 @@ object SessionController {
         )
     }
 
+    /** Endpoint of the last round when it ended without a picture; an invitation may start another round on it. */
+    @Volatile
+    private var failedRoundEndpoint: Iap2SenderSession.CarPlayEndpoint? = null
+
+    private var lastInviteRestartAt = 0L
+
+    /** Restarts from invitations since the last new credentials (a car that fails the same way forever is left alone). */
+    private var inviteRestarts = 0
+
+    private fun forgetFailedRound() {
+        failedRoundEndpoint = null
+        synchronized(inviteLock) { inviteRestarts = 0 }
+    }
+
+    private val inviteLock = Any()
+
+    /**
+     * A head unit that keeps inviting after our round failed is waiting for us: a VW sent 20 invitations, one a second, and
+     * got nothing but "200 OK" (issue #2); an iPhone answers the next invitation with a new round (Audi 3315: 403 first, then
+     * a new invitation 18-20 s later that succeeds).
+     */
+    private fun onCarInvite() {
+        val endpoint = failedRoundEndpoint ?: return
+        if (videoSender?.isRunning == true || sessionStarting.get()) return
+        // User cancel / disconnect stops these
+        if (bluetoothClient?.isRunning != true && bluetoothServer?.isRunning != true) return
+        if (wifiConnector?.currentNetwork == null) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(inviteLock) {
+            if (inviteRestarts >= INVITE_RESTARTS_MAX || now - lastInviteRestartAt < INVITE_RESTART_GAP_MS) return
+            lastInviteRestartAt = now
+            inviteRestarts++
+        }
+        appendLog(">>> head unit invites again after a failed round - starting another round on the same hotspot")
+        onCarPlayEndpoint(endpoint, "head-unit invitation")
+    }
+
+    private const val INVITE_RESTART_GAP_MS = 5_000L
+    private const val INVITE_RESTARTS_MAX = 5
+
     private fun knownCarHotspotSsid(): String? = boundCarSsid ?: lastCarWifiSsid
 
     /**
@@ -711,7 +758,7 @@ object SessionController {
                 )
             ctrlAdvertiser =
                 CarPlayCtrlAdvertiser(context) { line -> appendLog(line) }.also { advertiser ->
-                    advertiser.onInvite = { peer -> onAdapterInvite(peer) }
+                    advertiser.onInvite = { peer -> if (AdapterMode.active) onAdapterInvite(peer) else onCarInvite() }
                 }
             endpointBrowser =
                 CarPlayServiceBrowser(
@@ -831,6 +878,7 @@ object SessionController {
             return
         }
         connectCancelled = false
+        forgetFailedRound()
         // Only the protocol chosen under "Start connection" runs (ConnectProtocolPrefs; ALL = every one, first to answer wins)
         // Auto-connect passes the protocol the car last projected with
         val protocol =
@@ -1185,6 +1233,52 @@ object SessionController {
         runCatching { client.close() }
     }
 
+    /** Places the launcher inside the part of the stream the car does not cover; null = the whole stream is visible. */
+    @Volatile
+    private var carPlayInset: io.github.ezn24.droidcar.render.InsetSurface? = null
+
+    private fun visibleStreamArea(
+        setup: AirPlayClient.SetupInfo,
+        streamW: Int,
+        streamH: Int,
+    ): VisibleArea.Rect {
+        fun manual(side: String) = appContext?.let { DisplayPrefs.covered(it, side) } ?: 0
+        val insets =
+            VisibleArea.Insets(
+                left = manual(DisplayPrefs.COVERED_LEFT),
+                top = manual(DisplayPrefs.COVERED_TOP),
+                right = manual(DisplayPrefs.COVERED_RIGHT),
+                bottom = manual(DisplayPrefs.COVERED_BOTTOM),
+            )
+        val rect = VisibleArea.inStream(setup.visibleArea, insets, setup.displayWidth, setup.displayHeight, streamW, streamH)
+        if (rect.width < streamW || rect.height < streamH) {
+            appendLog("DISPLAY: covered edges left out, picture $rect of ${streamW}x$streamH (car ${setup.visibleArea}, settings $insets)")
+        }
+        return rect
+    }
+
+    /** The surface the launcher draws into, or null to use [surface] itself (nothing covered, or GL setup failed). */
+    private fun insetFor(
+        surface: android.view.Surface,
+        width: Int,
+        height: Int,
+        inner: VisibleArea.Rect,
+    ): android.view.Surface? {
+        if (inner.width >= width && inner.height >= height) return null
+        val inset =
+            io.github.ezn24.droidcar.render
+                .InsetSurface(surface, width, height, inner.left, inner.top, inner.width, inner.height) { line -> appendLog(line) }
+        val input = inset.start()
+        if (input == null) {
+            appendLog("DISPLAY: could not leave out the covered edges - using the whole screen")
+            inset.release()
+            TouchRouter.clearVisible()
+            return null
+        }
+        carPlayInset = inset
+        return input
+    }
+
     /** Encoder + data port of the alternate (cluster) screen stream; null = none this session. */
     @Volatile
     private var altVideoSender: VideoSender? = null
@@ -1269,6 +1363,8 @@ object SessionController {
         currentAudioHost = null
         currentHiddenSource?.release()
         currentHiddenSource = null
+        carPlayInset?.release()
+        carPlayInset = null
         TouchRouter
             .reset()
         CarNetwork.resetSession()
@@ -1372,6 +1468,8 @@ object SessionController {
             appendLog("0x5703 redundant credentials (session streaming) - keeping the existing WiFi bind and ctrl advertisement unchanged")
             return
         }
+        // A new Bluetooth session: its own endpoint decides, not an invitation for the old round
+        forgetFailedRound()
         ssidSink?.invoke(wifi.ssid)
         lastWifiPsk = wifi.passphrase
         lastCarWifiSsid = wifi.ssid
@@ -2162,8 +2260,9 @@ object SessionController {
      *
      * An invitation means "the head unit has discovered us on WiFi and has opened the AirPlay port", so only then
      * does connecting AirPlay avoid Connection refused. The old code bet on a fixed sleep of 1.6s for the invitation to have arrived:
-     * wasted wait when the head unit is fast, not enough when slow. This is event-driven, and also releases at once if mDNS has already discovered
-     * `_airplay._tcp` (the port is certainly connectable), so old models that send no invitation do not wait out the whole window.
+     * wasted wait when the head unit is fast, not enough when slow. This is event-driven, and also releases early if mDNS has already discovered
+     * `_airplay._tcp` (the port is connectable), so old models that send no invitation do not wait out the whole window.
+     * Since 2026-12-08 only after [CTRL_INVITE_GRACE_MS]: visible in mDNS does not mean ready.
      *
      * @return true = invitation received / endpoint discovered; false = wait window exhausted
      */
@@ -2176,6 +2275,7 @@ object SessionController {
         val startedAt = android.os.SystemClock.uptimeMillis()
         var lastLogAt = startedAt
         var reannounced = false
+        var discoveredAt = 0L
         while (android.os.SystemClock.uptimeMillis() < deadline) {
             if (connectCancelled) return false
             val invites = advertiser?.inviteCount ?: 0
@@ -2186,13 +2286,15 @@ object SessionController {
                 )
                 return true
             }
-            if (endpointBrowser?.awaitEndpoint(0) != null) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (discoveredAt == 0L && endpointBrowser?.awaitEndpoint(0) != null) discoveredAt = now
+            if (discoveredAt != 0L && now - discoveredAt >= CTRL_INVITE_GRACE_MS) {
                 appendLog(
-                    "CTRL: _airplay._tcp discovered (no invitation received, old-model behavior) - connecting AirPlay directly",
+                    "CTRL: _airplay._tcp discovered but no invitation in ${CTRL_INVITE_GRACE_MS}ms (old-model behavior) - " +
+                        "connecting AirPlay directly",
                 )
                 return true
             }
-            val now = android.os.SystemClock.uptimeMillis()
             // catplay measurement: the iPhone's Bonjour announcements are often dropped by the head unit - it does a
             // force_announce before every invitation. Send one more midway through the wait, covering "the announcement was lost the instant the network was bound".
             if (!reannounced && now - startedAt >= 2_000) {
@@ -2816,6 +2918,7 @@ object SessionController {
         // onSenderLinkClosed) - getting here means the BT components are still running (the user-cancel path
         // stops the components and is blocked by the guard above), and the flag belongs to the departed old round; not clearing it would hit this round by mistake.
         connectCancelled = false
+        failedRoundEndpoint = null
         // New handoff round starts: drop the stashed late endpoint left by the previous (possibly mid-way failed) round,
         // otherwise it would overwrite the endpoint this session just resolved during the drain phase of this round.
         pendingEndpointUpdate = null
@@ -3399,6 +3502,7 @@ object SessionController {
                                 var pendingVideoW = 0
                                 var pendingVideoH = 0
                                 var pendingVideoDensity = 0
+                                var pendingVisible = VisibleArea.Rect(0, 0, 0, 0)
                                 var dataPortOk = true
                                 if (host != null) {
                                     // "Display" preference: the stream canvas / virtual display is generated as a percentage of the head-unit resolution.
@@ -3429,12 +3533,16 @@ object SessionController {
                                     activeTargetFps = fps
                                     // Head-unit touch is in the advertised view coordinate system (e.g. 1160x540) while the stream is scaled
                                     // proportionally (e.g. 1450x674) - it must be mapped before injection, otherwise taps drift
+                                    // Edges the car covers with its own things stay black; the launcher gets the rest
+                                    val visible = visibleStreamArea(setup, streamW, streamH)
+                                    pendingVisible = visible
                                     TouchRouter
                                         .setCoordinateScale(
                                             setup.displayWidth,
                                             setup.displayHeight,
                                             streamW,
                                             streamH,
+                                            visible.takeIf { it.width < streamW || it.height < streamH },
                                         )
                                     appendLog(
                                         "DISPLAY: stream ${setup.displayWidth}x${setup.displayHeight} → " +
@@ -3448,7 +3556,7 @@ object SessionController {
                                     // - it used to be fixed at 420dpi, so the dock looked half-size relative to the canvas (2026-10-17).
                                     // Capped at 4x (4K-class canvas).
                                     pendingVideoDensity =
-                                        (420f * minOf(streamW, streamH) / 540f)
+                                        (420f * minOf(visible.width, visible.height) / 540f)
                                             .toInt()
                                             .coerceIn(120, 1680)
                                     videoSender =
@@ -3464,6 +3572,7 @@ object SessionController {
                                             clarityFirst = appContext?.let { DisplayPrefs.clarityFirst(it) } ?: false,
                                             scalePercent = scalePct,
                                             hevc = setup.hevc && appContext?.let { DisplayPrefs.hevc(it) } == true,
+                                            iphoneHevcView = visible.takeIf { setup.iphoneHevc },
                                             onEnded = { byPeer ->
                                                 // The session has truly ended: lift the session quiet mode (the client resumes probing/reconnecting)
                                                 appendLog(">>> CarPlay session ended (streaming stopped) - resuming Bluetooth probing")
@@ -3528,6 +3637,7 @@ object SessionController {
                                         val videoW = pendingVideoW
                                         val videoH = pendingVideoH
                                         val videoDensity = pendingVideoDensity
+                                        val inner = pendingVisible
                                         videoSender?.start { surface ->
                                             // The only mode: hidden display (dual-screen launcher: dock + app screen)
                                             val source =
@@ -3536,11 +3646,12 @@ object SessionController {
                                                     log = { line -> appendLog(line) },
                                                 )
                                             currentHiddenSource = source
+                                            val inset = insetFor(surface, videoW, videoH, inner)
                                             val ok =
                                                 source.attach(
-                                                    surface,
-                                                    videoW,
-                                                    videoH,
+                                                    inset ?: surface,
+                                                    if (inset != null) inner.width else videoW,
+                                                    if (inset != null) inner.height else videoH,
                                                     videoDensity,
                                                 )
                                             appendLog(
@@ -3610,6 +3721,7 @@ object SessionController {
                     // While streaming is active it stays closed, and VideoSender.onEnded (streaming stopped) lifts it.
                     if (videoSender?.isRunning != true) {
                         BtSessionGate.sessionActive = false
+                        failedRoundEndpoint = endpoint
                         // Wrap-up race: if a late 0x4301 arrives exactly in the window of "pairing already failed, mutex not yet released",
                         // it is stashed with nobody to consume it. Re-post it here - the head unit tears down the link if nobody connects in 15s,
                         // and missing this re-post means the whole round fails (analysis 2026-10-18).

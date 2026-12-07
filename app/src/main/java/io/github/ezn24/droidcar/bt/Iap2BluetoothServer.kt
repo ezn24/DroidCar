@@ -52,6 +52,15 @@ class Iap2BluetoothServer(
         val IPHONE_IAP2_UUID: UUID = UUID.fromString("00000000-deca-fade-deca-deafdecacafe")
         private const val SDP_NAME = "iAP2"
 
+        /**
+         * What an iPhone with wireless CarPlay advertises besides iAP2. Head units may use it to tell a CarPlay phone from
+         * an ordinary one: a Chery Arrizo 8 went from "not supported" to "supported" once it was there and the phone was
+         * paired again (wangxso/mcarplay, docs/CARWITH-ENTRY-FINDINGS.md); slipstream and HyperCar publish it too. Nothing is
+         * spoken on it.
+         */
+        val CARPLAY_PHONE_UUID: UUID = UUID.fromString("2d8d2466-e14d-451c-88bc-7301abea291a")
+        private const val CARPLAY_SDP_NAME = "CarPlay"
+
         /** Service name the reference sender / a real iPhone publish for the smartBox. */
         private const val ADAPTER_SDP_NAME = "Wireless iAP"
         private const val SESSION_TIMEOUT_MILLIS = 60_000L
@@ -59,6 +68,8 @@ class Iap2BluetoothServer(
     }
 
     private var serverSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
+    private val markerSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
+    private val linkOrder by lazy { LinkOrders.of(context) }
 
     /** SDP service name of the current listener. */
     @Volatile
@@ -130,10 +141,43 @@ class Iap2BluetoothServer(
                 isDaemon = true
                 start()
             }
+            publishCarPlayMarker(adapter)
             true
         } catch (error: IOException) {
             log("BT: listen failed - ${error.message}")
             false
+        }
+    }
+
+    /** The CarPlay phone record ([CARPLAY_PHONE_UUID]); a failure only costs the record. Adapters never needed it. */
+    @SuppressLint("MissingPermission")
+    private fun publishCarPlayMarker(adapter: android.bluetooth.BluetoothAdapter) {
+        markerSocket.getAndSet(null)?.let { runCatching { it.close() } }
+        if (AdapterMode.active) return
+        val listener =
+            try {
+                adapter.listenUsingRfcommWithServiceRecord(CARPLAY_SDP_NAME, CARPLAY_PHONE_UUID)
+            } catch (error: IOException) {
+                log("BT: could not publish the CarPlay phone service - ${error.message}")
+                return
+            }
+        markerSocket.set(listener)
+        log("BT: CarPlay phone service published (pair the car after this line if it does not offer CarPlay)")
+        Thread({
+            while (markerSocket.get() === listener) {
+                val socket =
+                    try {
+                        listener.accept() ?: break
+                    } catch (_: IOException) {
+                        break
+                    }
+                val peer = runCatching { socket.remoteDevice?.name }.getOrNull() ?: "unknown"
+                log("BT: $peer opened the CarPlay phone service (a marker only) - closed, it uses iAP2 next")
+                runCatching { socket.close() }
+            }
+        }, "carplay-bt-marker").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -196,19 +240,29 @@ class Iap2BluetoothServer(
                 io.github.ezn24.droidcar.cars.KnownCars
                     .selectCar(context, peerAddress, peerName)
             }
-            Thread({ runSession(socket) }, "iap2-bt-session").apply {
+            Thread({ runSession(socket, peerAddress) }, "iap2-bt-session").apply {
                 isDaemon = true
                 start()
             }
         }
     }
 
-    private fun runSession(socket: BluetoothSocket) {
+    private fun runSession(
+        socket: BluetoothSocket,
+        address: String?,
+    ) {
+        val openedAt = android.os.SystemClock.elapsedRealtime()
+        val listenMillis =
+            when (address?.let { linkOrder.order(it) }) {
+                LinkOrder.CAR_FIRST -> LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS
+                LinkOrder.UNKNOWN -> LinkOrderPolicy.LISTEN_UNKNOWN_MILLIS
+                else -> 0L
+            }
         val stream =
             StreamDuplexStream(socket.inputStream, socket.outputStream) {
                 runCatching { socket.close() }
             }
-        val channel = Iap2LinkChannel(stream, name = "iap2-bt", carLink = true) { line -> log(line) }
+        val channel = Iap2LinkChannel(stream, name = "iap2-bt", carLink = true, listenMillis = listenMillis) { line -> log(line) }
         activeChannel = channel
         BtSessionGate.inboundActive = true
         val credentialsHook: (Iap2SenderSession.WifiConfiguration) -> Unit =
@@ -237,6 +291,7 @@ class Iap2BluetoothServer(
         } finally {
             activeChannel = null
             BtSessionGate.inboundActive = false
+            linkOrder.reportLink(address, channel, openedAt, log)
             channel.close()
             log("SESSION ended, waiting for the receiver to reconnect (BT listener still running)")
         }
@@ -293,6 +348,7 @@ class Iap2BluetoothServer(
         adapterHandedOff = false
         closeHeldSockets()
         serverSocket.getAndSet(null)?.let { runCatching { it.close() } }
+        markerSocket.getAndSet(null)?.let { runCatching { it.close() } }
         publishedName = null
         log("BT: listener stopped")
     }

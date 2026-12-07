@@ -25,6 +25,11 @@ class Iap2LinkChannel(
      * [Iap2LinkEngine]). Defaults to false so unit tests and replays keep the fixed sequence 99;
      */
     carLink: Boolean = false,
+    /**
+     * Wait this long for the car to speak first, then open the link ourselves; 0 = speak at once (see `bt/LinkOrder`).
+     * Ignored in adapter mode, which has its own opening.
+     */
+    private val listenMillis: Long = 0L,
     private val log: (String) -> Unit = {},
 ) : Closeable {
     private val engine =
@@ -56,6 +61,25 @@ class Iap2LinkChannel(
     private var txFrameLogs = 0
 
     val isAlive: Boolean get() = !terminated
+
+    /** Bytes the car sent on this link. */
+    @Volatile
+    var receivedBytes = 0L
+        private set
+
+    /** The car (or the radio) ended the link, not [close]. */
+    @Volatile
+    var closedByPeer = false
+        private set
+
+    /** The link reached NORMAL at least once. */
+    val wasReady: Boolean get() = synchronized(lock) { readySignalled }
+
+    /** The car opened the negotiation and we answered. */
+    val carSpokeFirst: Boolean get() = synchronized(lock) { engine.answeredPeer }
+
+    /** We sent the first bytes (at once, or after listening in vain). */
+    val weSpokeFirst: Boolean get() = synchronized(lock) { receivedBytes == 0L && (listenMillis <= 0L || engine.listenFellBack) }
 
     init {
         engine.onPeerSynchronizationAdopted = { sync ->
@@ -168,7 +192,12 @@ class Iap2LinkChannel(
                 log("ADAPTER: link in responder mode - waiting for the adapter's detect marker (no own SYN)")
             } else {
                 synchronized(lock) {
-                    engine.start(nowMillis())
+                    if (listenMillis > 0L) {
+                        log("LINK: waiting up to ${listenMillis}ms for the car to speak first")
+                        engine.startListening(nowMillis(), listenMillis)
+                    } else {
+                        engine.start(nowMillis())
+                    }
                     drainOutputLocked()
                     lock.notifyAll()
                 }
@@ -178,10 +207,12 @@ class Iap2LinkChannel(
             while (true) {
                 val count = stream.read(buffer)
                 if (count < 0) {
+                    if (!terminated) closedByPeer = true
                     finish(null)
                     return
                 }
                 if (count == 0) continue
+                receivedBytes += count
                 synchronized(lock) {
                     if (terminated) return
                     dumpInbound(buffer.copyOf(count))
@@ -204,6 +235,7 @@ class Iap2LinkChannel(
                 }
             }
         } catch (error: Throwable) {
+            if (!terminated) closedByPeer = true
             finish(error.message ?: error.javaClass.simpleName)
         }
     }

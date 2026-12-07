@@ -375,11 +375,12 @@ class CarPlayCtrlAdvertiser(
             }
             output.write(response.toByteArray(Charsets.US_ASCII))
             output.flush()
-            if (adapter && requestLine.startsWith("GET /ctrl-int/1/connect")) {
+            if (requestLine.startsWith("GET /ctrl-int/1/connect")) {
+                // Cars: a new round after a failed one (SessionController.onCarInvite). Adapters:
                 // The box re-invites every ~17 s until a session is live (unapple-phone run 20261026T192344Z);
                 // the hook lets the session layer react. Duplicate-session guarding is the hook's job.
                 onInvite?.let { hook ->
-                    val peer = lastInvitePeer
+                    val peer = client.inetAddress?.hostAddress
                     Bg.run("ctrl-invite-hook") { hook(peer) }
                 }
             }

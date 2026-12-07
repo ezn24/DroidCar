@@ -45,7 +45,7 @@ class VirtualIap2LinkTest {
         val controlSent = ArrayList<ByteArray>()
         val allControl = ArrayList<ByteArray>()
         val eventSent = ArrayList<ByteArray>()
-        val car = Iap2LinkEngine()
+        var car = Iap2LinkEngine()
         val link =
             VirtualIap2Link(
                 log = { },
@@ -333,6 +333,60 @@ class VirtualIap2LinkTest {
                 .map { it.second }
                 .containsAll(listOf(0xAA05, 0x4E0C, 0xFFFA)),
         )
+    }
+
+    /** Key type OID of an elliptic-curve certificate (MFi 3.0 chip) inside an otherwise empty one. */
+    private val ecCertificate =
+        ByteArray(300) + byteArrayOf(0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x02, 0x01) + ByteArray(300)
+
+    @Test
+    fun ecCertificateGets32BytesFirstEvenIfRememberedSilent() {
+        // VW Tiguan L (issue #2): 20 B first broke the link, and the memory then called every length silent
+        val identity = "EcCar EcModel EcMfr tunnel"
+        listOf(16, 20, 32).forEach { MfiLengthMemory.recordSilent(null, identity, it) }
+        val h = Harness()
+        h.link.armMib3()
+        h.car.start(0)
+        h.exchangeUntilNormal()
+        h.carSends(0x1D01, Iap2Csm.string(0, "EcCar") + Iap2Csm.string(1, "EcModel") + Iap2Csm.string(2, "EcMfr"))
+        h.carSends(0xAA01, Iap2Csm.param(0, ecCertificate))
+        assertEquals(listOf(32), h.challengeLengths())
+    }
+
+    @Test
+    fun linkRestartedByTheCarDuringTheChallengeIsBuiltAgainWithTheNextLength() {
+        val h = Harness()
+        h.link.armMib3()
+        h.car.start(0)
+        h.exchangeUntilNormal()
+        val identity = Iap2Csm.string(0, "RestartCar") + Iap2Csm.string(1, "RestartModel")
+        h.carSends(0x1D01, identity)
+        h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642)))
+        assertEquals(listOf(20), h.challengeLengths())
+
+        // The car forgets the link: markers only, on a fresh engine
+        h.controlSent.clear()
+        h.car = Iap2LinkEngine(initialSequence = 40)
+        h.link.onCarBytes(Iap2LinkEngine.MARKER)
+        assertTrue("one marker may be a late probe", h.controlSent.isEmpty())
+        h.link.onCarBytes(Iap2LinkEngine.MARKER)
+        assertTrue("the second one opens a new negotiation", h.controlSent.isNotEmpty())
+
+        val before = h.controlFrames().size
+        h.car.start(h.now)
+        h.linkToCar()
+        h.exchangeUntilNormal()
+        assertEquals(Iap2LinkEngine.State.NORMAL, h.car.state)
+        assertEquals(listOf(0x1D00), h.controlFrames().drop(before).map { it.second })
+        assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+        h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642)))
+        assertEquals(listOf(20, 32), h.challengeLengths())
+        assertTrue(h.carSends(0xAA03, Iap2Csm.param(0, ByteArray(64))).containsAll(listOf(0xAA05, 0x4E0C)))
+
+        // Authentication is over: later markers must not tear the working link down
+        h.controlSent.clear()
+        repeat(3) { h.link.onCarBytes(Iap2LinkEngine.MARKER) }
+        assertTrue(h.controlSent.isEmpty())
     }
 
     /**

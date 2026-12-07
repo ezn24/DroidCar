@@ -944,6 +944,7 @@ private fun DisplaySettings(model: PhoneUiModel) {
                 },
             ),
         )
+        CoveredEdges()
         SectionTitle(stringResource(R.string.sp_sec_connection))
         SettingsGroup(
             listOf(
@@ -1045,6 +1046,46 @@ private fun NotificationAppsDialog(
         actions = {
             DialogButton(stringResource(R.string.notif_apps_all), { onSave(emptySet()) })
             DialogButton(stringResource(R.string.notif_apps_done), { onSave(chosen.filterValues { it }.keys.toSet()) }, filled = true)
+        },
+    )
+}
+
+/** Edges of the screen the car draws over (instruments, a status strip): the launcher stays out of them. */
+@Composable
+private fun CoveredEdges() {
+    val context = LocalContext.current
+    val sides =
+        listOf(
+            DisplayPrefs.COVERED_TOP to R.string.covered_top,
+            DisplayPrefs.COVERED_BOTTOM to R.string.covered_bottom,
+            DisplayPrefs.COVERED_LEFT to R.string.covered_left,
+            DisplayPrefs.COVERED_RIGHT to R.string.covered_right,
+        )
+    val values = remember { sides.map { (side, _) -> mutableFloatStateOf(DisplayPrefs.covered(context, side).toFloat()) } }
+    SectionTitle(stringResource(R.string.covered_title))
+    CoveredPreview(
+        top = values[0].floatValue,
+        bottom = values[1].floatValue,
+        left = values[2].floatValue,
+        right = values[3].floatValue,
+        modifier = Modifier.padding(bottom = Defaults.SpaceMedium),
+    )
+    SettingsGroup(
+        sides.mapIndexed { i, (side, label) ->
+            { s ->
+                SettingsSliderItem(
+                    title = stringResource(label),
+                    subtitle = if (i == 0) stringResource(R.string.covered_note) else null,
+                    icon = R.drawable.ic_menu_display,
+                    value = values[i].floatValue,
+                    range = 0f..DisplayPrefs.COVERED_MAX.toFloat(),
+                    steps = 0,
+                    valueText = "${values[i].floatValue.toInt()}%",
+                    onChange = { values[i].floatValue = it },
+                    onFinished = { DisplayPrefs.setCovered(context, side, values[i].floatValue.toInt()) },
+                    shape = s,
+                )
+            }
         },
     )
 }

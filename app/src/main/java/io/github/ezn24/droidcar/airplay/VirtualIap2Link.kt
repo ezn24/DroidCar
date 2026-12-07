@@ -153,6 +153,12 @@ class VirtualIap2Link(
     private var mfiChallengeSentAtMs = 0L
     private var mfiFinished = false
 
+    /** Length that belongs to the certificate of this link ([MfiLengthMemory.lengthForCertificate]). */
+    private var mfiCertificateLength: Int? = null
+
+    /** Markers received since the open challenge was sent, on a link that was already up. */
+    private var markersDuringChallenge = 0
+
     init {
         engine.onEaData = { bytes -> handleEaData(bytes) }
         engine.onFileTransferData = { bytes -> CarNowPlaying.post { artworkTransfer.onDatagram(bytes) } }
@@ -245,6 +251,33 @@ class VirtualIap2Link(
         drainLocked()
     }
 
+    /**
+     * Markers while a challenge is open = the head unit did not like it, dropped this link without a word and looks for
+     * us again. VW Tiguan L (issue #2): the first marker came 115-170 ms after a 20 B challenge, then 1 Hz, and every
+     * later challenge went into the dead link until the car ended the session 10 s after RECORD. Build the link again
+     * and go on with the next length; each restart uses one up, so this ends.
+     */
+    private fun restartAfterChallengeLocked(): Boolean {
+        if (mfiFinished || mfiCurrentLength == 0 || engine.state != Iap2LinkEngine.State.NORMAL) return false
+        markersDuringChallenge++
+        if (markersDuringChallenge < EVENT_LINK_MARKER_THRESHOLD) return false
+        val length = mfiCurrentLength
+        mfiIdentity?.let { MfiLengthMemory.recordRejected(mfiContext, it, length) }
+        log("IAPLINK: head unit restarted the link after the ${length}B challenge - negotiating again, next length")
+        mfiCurrentLength = 0
+        mib3AuthStage = 0
+        mib3Identified = false
+        eventLinkArmed = true
+        eventCsmStarted = false
+        pendingEchoFlush = false
+        controlSynGaveUp = false
+        controlSynRounds = 1
+        controlSynRoundStartedAtMs = nowMillis()
+        engine.restartNegotiation(System.nanoTime() / 1_000_000L)
+        drainLocked()
+        return true
+    }
+
     /** Entry point for head-unit link bytes (the data of event-channel iAPSendMessage). */
     fun onCarBytes(bytes: ByteArray) {
         synchronized(lock) {
@@ -256,6 +289,7 @@ class VirtualIap2Link(
                     bytes[1] == 0x55.toByte()
             if (isMarker && tunnelWriter() == null) {
                 if (mib3Armed) {
+                    if (restartAfterChallengeLocked()) return
                     mib3MarkerIgnores++
                     val now = nowMillis()
                     when (generation) {
@@ -435,7 +469,7 @@ class VirtualIap2Link(
         val identity = mfiIdentity ?: return
         if (mfiOrder.isEmpty()) {
             mfiMemory = MfiLengthMemory.load(mfiContext, identity)
-            mfiOrder = MfiLengthMemory.orderAttempts(TUNNEL_MFI_BASELINE, mfiMemory)
+            mfiOrder = MfiLengthMemory.orderAttempts(TUNNEL_MFI_BASELINE, mfiMemory, mfiCertificateLength)
             if (!mfiMemory.isEmpty) {
                 log(
                     "IAPLINK: tunnel MFi per head unit memory: ${MfiLengthMemory.describe(mfiMemory)}" +
@@ -457,12 +491,16 @@ class VirtualIap2Link(
         mfiCurrentLength = mfiOrder[mfiPosition]
         val base = TUNNEL_MFI_WINDOWS[mfiCurrentLength] ?: TUNNEL_MFI_SILENT_WINDOW_MS
         mfiWindowMillis =
-            if (mfiCurrentLength in mfiMemory.silent && mfiCurrentLength != mfiMemory.succeeded) {
+            if (mfiCurrentLength in mfiMemory.silent &&
+                mfiCurrentLength != mfiMemory.succeeded &&
+                mfiCurrentLength != mfiCertificateLength
+            ) {
                 minOf(base, TUNNEL_MFI_SILENT_WINDOW_MS)
             } else {
                 base
             }
         mfiChallengeSentAtMs = nowMillis()
+        markersDuringChallenge = 0
         val challenge = ByteArray(mfiCurrentLength).also { SecureRandom().nextBytes(it) }
         sendCsmLocked(Iap2MessageIds.MFI_REQUEST_CHALLENGE, Iap2Csm.param(0, challenge))
         mib3AuthStage = 3
@@ -590,11 +628,13 @@ class VirtualIap2Link(
                 }
                 params[7]?.value?.let { raw ->
                     val receives = u16List(raw)
+                    tunnelReceives = receives.toSet()
                     log(
                         "IAPLINK: head unit receive list(${receives.size})=" +
                             receives.joinToString(" ") { "0x%04x".format(it) },
                     )
                 }
+                tunnelIdentity = mfiIdentityOf(params)
                 if (mib3) {
                     // Memory key = head unit identity + " tunnel": kept separate from the Bluetooth link's memory so they do not pollute each other
                     mfiIdentity = mfiIdentityOf(params) + " tunnel"
@@ -621,7 +661,9 @@ class VirtualIap2Link(
 
             ids.MFI_CERTIFICATE -> {
                 if (mib3) {
-                    // Length follows the head unit's memory (cold start prefers 20B, the Frida real-device value; see startNextMfiChallengeLocked)
+                    // Length: what this head unit answered before, else what its certificate asks for, else 20B first
+                    mfiCertificateLength = MfiLengthMemory.lengthForCertificate(frame.body)
+                    log("IAPLINK: tunnel certificate ${frame.body.size}B asks for a ${mfiCertificateLength ?: "?"}B challenge")
                     startNextMfiChallengeLocked()
                 } else {
                     // The DiPlay CARLINKIT identity only accepts exactly 32B (a wrong length drops the link immediately)
@@ -822,12 +864,18 @@ class VirtualIap2Link(
         }
     }
 
+    /** 0x1D01 of this link: receive list (null = not declared) and identity text. */
+    private var tunnelReceives: Set<Int>? = null
+    private var tunnelIdentity: String = ""
+
     /**
      * The burst after 0xAA05 (Frida: a real device sends this batch right after authentication succeeds, ahead of the head unit's subscription requests).
      * 0xFFFA/0xFFF0/0x4158/0x5001 use byte-exact constants: their field layouts exist only in real-device captures,
      * and re-encoding easily distorts them (compare the Frida constants in AADisplay WifiIap2Link).
      */
     private fun sendMib3BurstLocked() {
+        val skipAux = !burstMaySend(AUX_STATUS_NOTIFICATION, tunnelReceives, tunnelIdentity)
+        val skipGprmc = !burstMaySend(GPRMC_DATA_STATUS, tunnelReceives, tunnelIdentity)
         val sessionId =
             mib3WirelessSessionId ?: UUID.randomUUID().toString().uppercase().also {
                 mib3WirelessSessionId = it
@@ -836,7 +884,7 @@ class VirtualIap2Link(
             WIRELESS_SESSION_ID,
             Iap2Csm.param(0, sessionId.toByteArray(Charsets.UTF_8)),
         )
-        sendCsmLocked(AUX_STATUS_NOTIFICATION, Iap2Csm.param(0x0006, ByteArray(0)))
+        if (!skipAux) sendCsmLocked(AUX_STATUS_NOTIFICATION, Iap2Csm.param(0x0006, ByteArray(0)))
         sendCsmLocked(
             DEVICE_LANGUAGE,
             Iap2Csm.param(0, "zh".toByteArray(Charsets.UTF_8)),
@@ -847,7 +895,8 @@ class VirtualIap2Link(
             Iap2Csm.param(0, "iPhone".toByteArray(Charsets.UTF_8)),
         )
         sendRawCsmLocked(MIB3_START_LOCATION_INFORMATION)
-        sendRawCsmLocked(MIB3_GPRMC_DATA_STATUS)
+        if (!skipGprmc) sendRawCsmLocked(MIB3_GPRMC_DATA_STATUS)
+        if (skipAux || skipGprmc) log("IAPLINK: left out messages this head unit does not declare (0xA100=$skipAux 0xFFF0=$skipGprmc)")
         log("IAPLINK: MIB3 burst sent (session id $sessionId) - waiting for the head unit subscriptions")
         if (!mib3ControlSessionNotified) {
             mib3ControlSessionNotified = true
@@ -993,6 +1042,24 @@ class VirtualIap2Link(
         const val DEVICE_LANGUAGE = 0x4E0A
         const val DEVICE_INFORMATION_UPDATE = 0x4E09
         const val AUX_STATUS_NOTIFICATION = 0xA100
+        const val GPRMC_DATA_STATUS = 0xFFF0
+
+        /** The captured burst belongs to these; they take both messages although some do not list them. */
+        private val BURST_AS_CAPTURED = listOf("audi", "vw", "volkswagen", "delphi", "skoda", "seat", "porsche")
+
+        /**
+         * BMW NBT Evo and GM (Cinemo) closed the event channel 42-116 ms after 0xA100 / 0xFFF0, which they do not list as
+         * receivable. Without a list, or for the group the burst was captured on, it stays complete.
+         */
+        internal fun burstMaySend(
+            messageId: Int,
+            receives: Set<Int>?,
+            identity: String,
+        ): Boolean =
+            receives.isNullOrEmpty() ||
+                messageId in receives ||
+                BURST_AS_CAPTURED.any { identity.contains(it, ignoreCase = true) }
+
         const val START_COMMUNICATIONS_UPDATES = 0x4157
         const val CALL_STATE_UPDATE = 0x4155
         const val START_CALL_STATE_UPDATES = 0x4154

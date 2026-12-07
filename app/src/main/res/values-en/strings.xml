@@ -438,6 +438,12 @@
     <string name="clarity_first_note">Crisper text. A few head units show a black screen; turn it off if so. Applies next connection.</string>
     <string name="hevc_video">HEVC video (automatic when supported)</string>
     <string name="hevc_video_note">Uses H.265 when the head unit supports it, saving 30–50% data. Turn off if the car screen stays black. Applies next connection.</string>
+    <string name="covered_title">Edges the car covers</string>
+    <string name="covered_top">Top</string>
+    <string name="covered_bottom">Bottom</string>
+    <string name="covered_left">Left</string>
+    <string name="covered_right">Right</string>
+    <string name="covered_note">Keeps the picture out of an edge where the car draws its instruments or status bar. Done automatically when the car reports it; add more here if that is not enough. CarPlay only, applies next connection, remembered per car.</string>
     <string name="call_incoming">Incoming call</string>
     <string name="call_active">On call</string>
     <string name="call_unknown">Unknown caller</string>

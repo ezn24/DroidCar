@@ -164,7 +164,50 @@ object MfiLengthMemory {
         return (listOfNotNull(succeeded) + normal + silentOrdered + rejectedOrdered).distinct()
     }
 
+    /**
+     * Challenge length that belongs to the accessory's certificate (0xAA01, PKCS#7): an elliptic-curve key (MFi 3.0 chip)
+     * signs 32 B, an RSA key (2.0 chip) 20 B. It explains every length measured so far: VW Tiguan L (612 B certificate,
+     * EC) 32 B, Audi with a 912 B certificate and a 128 B signature 20 B. Null = neither key type found.
+     */
+    fun lengthForCertificate(body: ByteArray): Int? {
+        val ec = contains(body, OID_EC_PUBLIC_KEY)
+        val rsa = contains(body, OID_RSA_ENCRYPTION)
+        return when {
+            ec && !rsa -> 32
+            rsa && !ec -> 20
+            else -> null
+        }
+    }
+
+    /**
+     * [orderAttempts] with the length the certificate asks for first. It wins over earlier silence and rejections: a
+     * length tried on a link that a wrong one had already broken is silent too (VW Tiguan L, issue #2). Only a length
+     * this head unit really answered stays ahead of it.
+     */
+    fun orderAttempts(
+        baseline: List<Int>,
+        entry: Entry,
+        certificateLength: Int?,
+    ): List<Int> {
+        val order = orderAttempts(baseline, entry)
+        if (certificateLength == null) return order
+        val succeeded = entry.succeeded?.takeIf { it !in entry.rejected }
+        return (listOfNotNull(succeeded, certificateLength) + order).distinct()
+    }
+
     // ---- Internals ----
+
+    /** 1.2.840.10045.2.1, the key type in an elliptic-curve certificate. */
+    private val OID_EC_PUBLIC_KEY = byteArrayOf(0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x02, 0x01)
+
+    /** 1.2.840.113549.1.1.1, the key type in an RSA certificate. */
+    private val OID_RSA_ENCRYPTION =
+        byteArrayOf(0x06, 0x09, 0x2A, 0x86.toByte(), 0x48, 0x86.toByte(), 0xF7.toByte(), 0x0D, 0x01, 0x01, 0x01)
+
+    private fun contains(
+        bytes: ByteArray,
+        pattern: ByteArray,
+    ): Boolean = (0..bytes.size - pattern.size).any { at -> pattern.indices.all { bytes[at + it] == pattern[it] } }
 
     private val memory = HashMap<String, Entry>()
 

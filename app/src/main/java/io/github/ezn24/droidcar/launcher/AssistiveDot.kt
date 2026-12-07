@@ -384,6 +384,8 @@ object AssistiveDot {
      * reach the same app (on the dashboard the last touched map / media pane, not the desktop behind them).
      */
     fun back() {
+        // An open volume panel is the topmost thing: Back closes only that
+        if (DockActivity.closeVolume()) return
         val display = backTarget()
         if (display < 0) return
         Bg.run("assistive-back") {

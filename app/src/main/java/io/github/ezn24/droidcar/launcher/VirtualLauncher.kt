@@ -2302,6 +2302,7 @@ object VirtualLauncher {
     }
 
     fun onHomePressed() {
+        DockActivity.closeVolume()
         when {
             mapFullscreen -> {
                 setMapFullscreen(false)

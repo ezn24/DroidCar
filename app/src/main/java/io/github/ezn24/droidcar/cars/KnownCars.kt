@@ -51,6 +51,10 @@ object KnownCars {
             "carAudio",
             "waitForReconnect",
             "move_throttle_ms",
+            "covered_top",
+            "covered_bottom",
+            "covered_left",
+            "covered_right",
         )
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
