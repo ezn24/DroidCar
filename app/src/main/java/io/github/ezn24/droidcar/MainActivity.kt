@@ -3,8 +3,6 @@ package io.github.ezn24.droidcar
 import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1299,8 +1297,8 @@ class MainActivity : AppCompatActivity() {
             // Manual fallback when auto-join is unavailable: the password goes to the clipboard, paste it in the system WLAN page
             val psk = SessionController.lastWifiPsk
             if (psk != null) {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("carplay-wifi", psk))
+                io.github.ezn24.droidcar.util.PhoneClipboard
+                    .copy(this, "carplay-wifi", psk)
                 snack(UiStrings.format(R.string.wifi_password_copied, psk.length))
                 log(
                     "WiFi: hotspot password copied to clipboard, pick \"$ssid\" and paste it; " +
@@ -1414,14 +1412,11 @@ class MainActivity : AppCompatActivity() {
                 )
                 return@copy
             }
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(
-                ClipData.newPlainText(
-                    UiStrings
-                        .text(R.string.screen_040),
-                    text,
-                ),
-            )
+            if (!io.github.ezn24.droidcar.util.PhoneClipboard
+                    .copy(this, UiStrings.text(R.string.screen_040), text)
+            ) {
+                return@copy
+            }
             snack(UiStrings.format(R.string.logs_copied, text.length))
         }
         ui.onExportLog = { exportLogFile() }

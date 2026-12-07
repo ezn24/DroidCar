@@ -21,8 +21,9 @@ import io.github.ezn24.droidcar.nav.NavInfo
 object CarUiMaps {
     private const val PREFS = "car_ui_maps"
 
-    // "refused" held entries written when a crash counted as a refusal (2026-12-03): a new key drops them
-    private const val KEY_REFUSED = "refused_v2"
+    // A new key drops entries stored by mistake: v1 when a crash counted as a refusal (2026-12-03), v2 when our own
+    // early onConfigurationChanged ("Host handshake required") did (2026-12-07)
+    private const val KEY_REFUSED = "refused_v3"
 
     /** Car services per package, found once per process (package changes are rare; a restart refreshes it). */
     private val services = HashMap<String, ComponentName?>()

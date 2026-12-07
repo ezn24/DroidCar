@@ -1312,6 +1312,7 @@ class GridActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        if (!isChangingConfigurations) VirtualLauncher.onCarActivityDestroyed(dock = false)
         if (VirtualLauncher.dashboardDragSink === dashboardDragSink) VirtualLauncher.dashboardDragSink = null
         tickHandler.removeCallbacks(mediaTick)
         WallpaperStore

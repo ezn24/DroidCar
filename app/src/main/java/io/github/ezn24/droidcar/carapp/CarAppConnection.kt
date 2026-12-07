@@ -312,6 +312,10 @@ class CarAppConnection(
 
     /** Pushes a new screen configuration (night mode or size changed). */
     fun configurationChanged() {
+        // Only after onAppCreate (which carries the configuration itself): the library throws "Host handshake
+        // required" for any call before the handshake, and a map switch Waze -> Google Maps resized the map display
+        // while the new binding was still connecting, which failed the start and was stored as a refusal (2026-12-07).
+        if (status != Status.READY) return
         val app = carApp ?: return
         call("onConfigurationChanged") { app.onConfigurationChanged(configuration(), it) }
     }
@@ -753,7 +757,10 @@ class CarAppConnection(
             // Only the exception line decides: a crash's full stack trace (Waze's NPE in onAppCreate, 2026-12-03) was
             // read as a host refusal and kept the car UI off until the app updated.
             val head = message.lineSequence().firstOrNull().orEmpty()
-            val refused = "Unknown host" in head || "not allowed" in head || "SecurityException" in head
+            // "Host handshake required" is our own call arriving too early, not the app refusing DroidCar.
+            val refused =
+                "handshake required" !in head &&
+                    ("Unknown host" in head || "not allowed" in head || "SecurityException" in head)
             fail(
                 if (refused) {
                     context.getString(R.string.carhost_carapp_error_google_only, info.label)

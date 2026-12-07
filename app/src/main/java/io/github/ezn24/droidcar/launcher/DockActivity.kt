@@ -211,6 +211,7 @@ class DockActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (current === this) current = null
+        if (!isChangingConfigurations) VirtualLauncher.onCarActivityDestroyed(dock = true)
         VirtualLauncher.removeRunningAppsListener(refreshListener)
         dashboardListener?.let(VirtualLauncher::removeDashboardListener)
         dashboardListener = null

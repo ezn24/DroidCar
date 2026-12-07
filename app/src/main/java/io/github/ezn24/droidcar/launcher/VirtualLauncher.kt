@@ -2925,6 +2925,33 @@ object VirtualLauncher {
 
     private const val MAP_WATCH_MS = 6_000L
 
+    private fun android.app.Activity?.isAlive(): Boolean = this != null && !isFinishing && !isDestroyed
+
+    /**
+     * The dock or the desktop was destroyed for good (not a configuration change) while the car screen is up: start it
+     * again on its display. "Close all" in the S24's recents removed both although every car activity is
+     * `excludeFromRecents` (2026-12-07: the map came back through the map watch, the dock stayed empty). Event driven, so
+     * the car shows the gap for well under a second and nothing polls; a detach or rebuild in between (new watch
+     * generation) cancels it.
+     */
+    fun onCarActivityDestroyed(dock: Boolean) {
+        if (lastAttach == null) return
+        val generation = mapWatchGeneration.get()
+        val pkg = appContextRef?.packageName ?: return
+        Bg.run("car-activity-reopen") {
+            Thread.sleep(CAR_ACTIVITY_REOPEN_MS)
+            if (lastAttach == null || mapWatchGeneration.get() != generation) return@run
+            val alive = if (dock) DockActivity.current.isAlive() else GridActivity.current.isAlive()
+            val display = if (dock) dockDisplayId else gridDisplayId
+            if (alive || display < 0) return@run
+            val cls = if (dock) DockActivity::class.java.name else GridActivity::class.java.name
+            val ok = startOn(display, "$pkg/$cls")
+            logSink?.invoke("LAUNCHER: the ${if (dock) "dock" else "desktop"} was closed (from recents?), reopened ok=$ok")
+        }
+    }
+
+    private const val CAR_ACTIVITY_REOPEN_MS = 300L
+
     private fun taskIdsByDisplayPkg(): Map<Int, Map<String, List<String>>> = readTaskSnapshot().orEmpty()
 
     private fun readTaskSnapshot(): Map<Int, Map<String, List<String>>>? {

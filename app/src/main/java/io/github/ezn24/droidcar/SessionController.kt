@@ -2122,12 +2122,8 @@ object SessionController {
         appContext?.let { ctx ->
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 runCatching {
-                    val cm =
-                        ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-                    cm.setPrimaryClip(
-                        android.content.ClipData.newPlainText("carplay-wifi", passphrase),
-                    )
+                    io.github.ezn24.droidcar.util.PhoneClipboard
+                        .copy(ctx, "carplay-wifi", passphrase)
                     uiHintSink?.invoke("热点密码已复制（${passphrase.length} 位）——粘贴到密码框即可")
                 }
             }

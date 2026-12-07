@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
@@ -56,8 +60,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.carapp.templates.LocalCompactMap
+import io.github.ezn24.droidcar.carapp.templates.MapCard
 import io.github.ezn24.droidcar.carapp.templates.RenderTemplate
 import io.github.ezn24.droidcar.carapp.templates.TemplateHost
+import io.github.ezn24.droidcar.carapp.templates.narrow
+import io.github.ezn24.droidcar.carapp.templates.panelWidth
 import kotlinx.coroutines.delay
 
 /**
@@ -111,7 +118,7 @@ fun CarAppScreen(
                 }
         }
         if (compact && onOpen != null) Box(Modifier.fillMaxSize().carClickable(RectangleShape, onClick = onOpen))
-        conn.alert?.let { OverMap { AlertCard(it, conn, host, Modifier.align(Alignment.TopCenter)) } }
+        conn.alert?.let { OverMap { AlertCard(it, conn, host, Modifier) } }
     }
 }
 
@@ -165,7 +172,12 @@ private fun AppMessage(
     }
 }
 
-/** Car app alerts (e.g. "Accept new route?"): a card with up to two actions and an optional timeout. */
+/**
+ * Car app alerts (e.g. "Accept new route?", Waze's hazard ahead): Android Auto's map card (dark grey, thin outline)
+ * where its turn card sits, at the start side over the app's own card, title / subtitle in the card's text colours
+ * and up to two pill buttons. Before 2026-12-07 the text took Compose's default black (no Surface sets a content
+ * colour here) on a mid-grey card spanning the whole width.
+ */
 @Composable
 private fun AlertCard(
     alert: Alert,
@@ -180,49 +192,59 @@ private fun AlertCard(
             conn.dismissAlert()
         }
     }
-    Column(
-        modifier
-            .padding(16.dp)
-            .widthIn(max = 640.dp)
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(20.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            alert.icon?.let { icon ->
-                host.loadIcon(icon, 96)?.let {
-                    Image(it, null, Modifier.size(48.dp))
-                    Spacer(Modifier.width(16.dp))
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(alert.title.toString(), style = MaterialTheme.typography.titleMedium)
-                alert.subtitle?.let {
-                    Text(
-                        it.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        if (alert.actions.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                alert.actions.forEach { action ->
-                    Text(
-                        action.title?.toString() ?: stringResource(R.string.carhost_common_ok),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier =
-                            Modifier
-                                .clip(MaterialTheme.shapes.large)
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .carClickable(MaterialTheme.shapes.large) {
-                                    runCatching { action.onClickDelegate?.sendClick(host.done) }
-                                    conn.dismissAlert()
-                                }.padding(horizontal = 28.dp, vertical = 16.dp),
-                    )
+    val scheme = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val width = if (narrow) maxWidth - 24.dp else panelWidth()
+        val shape = RoundedCornerShape(LocalCarDimens.current.cardRadius)
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+            MapCard(
+                modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .width(width)
+                    .shadow(8.dp, shape),
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        alert.icon?.let { icon ->
+                            host.loadIcon(icon, 96)?.let {
+                                Image(it, null, Modifier.size(48.dp))
+                                Spacer(Modifier.width(16.dp))
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(alert.title.toString(), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                            alert.subtitle?.let {
+                                Text(it.toString(), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    if (alert.actions.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            alert.actions.forEach { action ->
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 56.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.secondaryContainer)
+                                        .carClickable(CircleShape) {
+                                            runCatching { action.onClickDelegate?.sendClick(host.done) }
+                                            conn.dismissAlert()
+                                        }.padding(horizontal = 20.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        action.title?.toString() ?: stringResource(R.string.carhost_common_ok),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = scheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
