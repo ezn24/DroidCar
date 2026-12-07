@@ -550,6 +550,14 @@ private fun DockSettings(model: PhoneUiModel) {
     var width by remember { mutableFloatStateOf(DockPrefs.widthPercent(context).toFloat()) }
     var scrim by remember { mutableFloatStateOf(DockPrefs.scrimOpacity(context).toFloat()) }
     var blur by remember { mutableFloatStateOf(DockPrefs.blur(context).toFloat()) }
+    CarPreview(
+        Modifier.padding(bottom = Defaults.SpaceMedium),
+        dockWidthPercent = snapTo(width, DockPrefs.WIDTH_MIN, DockPrefs.WIDTH_STEP),
+        dockScrim = scrim.toInt(),
+        dockBlur = blur.toInt(),
+        swapped = previewSwapped(context),
+        showWallpaper = true,
+    )
     SettingsGroup(
         listOf(
             { s ->
@@ -604,6 +612,9 @@ private fun DockSettings(model: PhoneUiModel) {
     )
 }
 
+private fun previewSwapped(context: android.content.Context): Boolean =
+    context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("dashboardPanesSwapped", false)
+
 // ---- Wallpaper ----
 
 private fun wallpaperPage(model: PhoneUiModel): LazyListScope.() -> Unit =
@@ -618,13 +629,22 @@ private fun wallpaperPage(model: PhoneUiModel): LazyListScope.() -> Unit =
             }
         }
         gap()
-        item { GlassSlider() }
+        item { GlassSlider(model.wallpaperDark.firstOrNull { it.selected }?.key to model.wallpaperLight.firstOrNull { it.selected }?.key) }
     }
 
 @Composable
-private fun GlassSlider() {
+private fun GlassSlider(wallpaperKey: Any?) {
     val context = LocalContext.current
     var blur by remember { mutableFloatStateOf(DockPrefs.blur(context).toFloat()) }
+    CarPreview(
+        Modifier.padding(bottom = Defaults.SpaceMedium),
+        dockWidthPercent = DockPrefs.widthPercent(context),
+        dockScrim = DockPrefs.scrimOpacity(context),
+        dockBlur = blur.toInt(),
+        swapped = previewSwapped(context),
+        showWallpaper = true,
+        wallpaperKey = wallpaperKey,
+    )
     SettingsSliderItem(
         title = stringResource(R.string.wp_glass_title),
         subtitle = stringResource(R.string.wp_glass_desc),
@@ -789,6 +809,15 @@ private fun DisplaySettings(model: PhoneUiModel) {
             ),
         )
         SectionTitle(stringResource(R.string.sp_sec_dashboard))
+        CarPreview(
+            Modifier.padding(bottom = Defaults.SpaceMedium),
+            dockWidthPercent = DockPrefs.widthPercent(context),
+            dockScrim = DockPrefs.scrimOpacity(context),
+            dockBlur = DockPrefs.blur(context),
+            layoutPref = layoutKeys[layout],
+            swapped = swapped,
+            dotPercent = dotSize.toInt(),
+        )
         SettingsGroup(
             listOf(
                 { s ->

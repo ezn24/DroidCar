@@ -312,7 +312,7 @@ fun DialogSheet(
                 if (!message.isNullOrEmpty()) {
                     Text(
                         message,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LongTextBreak),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier =
                             Modifier

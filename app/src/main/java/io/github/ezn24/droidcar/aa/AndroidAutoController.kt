@@ -138,6 +138,10 @@ object AndroidAutoController {
             enabled = true
             app = ctx
         }
+        // Strict head units take only the Google-issued certificate: fetch it now if there is none yet (the phone is
+        // still on its own network; the car's Wi-Fi comes later and only this app's car sockets use it)
+        io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate
+            .maybeRefresh(ctx)
         // The bench server is an abstract socket any local app can reach: debug builds only, or opted in from adb with
         // `adb shell setprop debug.droidcar.aa_bench 1` (release builds used to open it on every connect)
         if (benchServerAllowed()) {

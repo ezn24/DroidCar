@@ -487,6 +487,8 @@ object SessionController {
             io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.CARPLAY,
             key,
             name,
+            io.github.ezn24.droidcar.iap2.HeadUnitIdentity.last
+                .orEmpty(),
         )
     }
 

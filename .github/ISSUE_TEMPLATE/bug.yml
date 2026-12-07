@@ -7,17 +7,15 @@ body:
     attributes:
       value: |
         **Title:** what goes wrong in a few words, e.g. `[Bug] Touch is off by a few centimetres on the map`.
+        **Easiest:** in DroidCar open the **Diagnostics** tab and tap **Report a problem**: it opens this form with protocol, phone and version filled in and puts the log on the clipboard (Bluetooth addresses and names hidden unless you turn that off).
         Please get the log right after the problem: open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, then paste it in the Log field below (or tap **Export log file** in the same card and drag the file from `Download/DroidCar/` here).
         The log contains your car's Bluetooth address and Wi-Fi network name; replace them before uploading if you prefer. Notification and call contents are never written.
-  - type: dropdown
+  - type: input
     id: protocol
     attributes:
       label: Protocol
-      options:
-        - CarPlay
-        - Android Auto
-        - CarLife
-        - CarLink (ICCOA)
+      description: "CarPlay, Android Auto, CarLife or CarLink (ICCOA). A text field, not a list, so DroidCar's Report a problem button can fill it in (GitHub does not prefill lists from a link)."
+      placeholder: "CarPlay"
     validations:
       required: true
   - type: input

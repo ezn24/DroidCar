@@ -138,6 +138,26 @@ The store versions of Google Maps and Waze show their car screen only to Google'
 
 No switch is needed. An app that refuses DroidCar falls back to its phone screen and is not tried again until it updates.
 
+## Reporting a problem
+
+The quickest way is the app's own button:
+
+1. Reproduce the problem (for a connection problem: tap **Start connection** and wait until it fails, about a minute).
+2. In DroidCar open the **Diagnostics** tab and tap **Report a problem**.
+3. Choose **Connection problem**, **Bug while connected** or **Feature request**. **Hide private details** is on by default; leave it on unless asked for the raw log.
+4. The browser opens a new GitHub issue (sign in to GitHub if asked) with the protocol, car, phone and DroidCar version filled in. The log is already on the clipboard: long-press the **Log** field and paste. If the log is longer than a GitHub issue allows, DroidCar exports it to `Download/DroidCar/` instead; attach that file.
+5. Add a title, describe what happened, tick the checks and submit.
+
+What gets filled in:
+
+- **Protocol**: the one selected on the home screen.
+- **Car**: what the head unit reported about itself the last time it connected (Android Auto: make and model; CarPlay: the head unit's maker and model). The car's Bluetooth name is added only when private details are not hidden. Empty for a car that never got that far; type it in.
+- **Phone** and **DroidCar version**: read from the phone.
+
+With **Hide private details** on, the log keeps only the maker part of every Bluetooth address (`A4:04:50:xx:xx:xx`) and replaces Wi-Fi network names and Bluetooth device names with `<car-wifi-1>`, `<bt-name-1>` and so on. IP addresses, timings and protocol data stay, since problems are solved from them. The log never contains Wi-Fi passwords, notification text or call details. DroidCar does not use your GitHub account: everything is sent by you, in the browser.
+
+Without the button: open a [new issue](https://github.com/ezn24/DroidCar/issues/new/choose), and get the log from **Diagnostics → Session logs → Copy logs** or **Export log file**.
+
 ## Testing status
 
 DroidCar is developed and checked mainly on these benches; real-car testing is still in progress:

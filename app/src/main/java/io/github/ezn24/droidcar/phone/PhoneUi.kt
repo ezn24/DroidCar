@@ -177,6 +177,7 @@ class PhoneUiModel {
     var onBridge: () -> Unit = {}
     var onDisclaimer: () -> Unit = {}
     var onCheckUpdate: () -> Unit = {}
+    var onReport: () -> Unit = {}
     val appVersion = UiText()
 
     // ---- Snackbar ----

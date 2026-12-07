@@ -273,8 +273,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** The Android Auto certificates DroidCar can offer, with download and import. */
+    /**
+     * The Android Auto certificates DroidCar can offer, with import. Google's is downloaded and kept current by itself
+     * ([io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate]); the Download button went away (user 2026-12-07).
+     */
     private fun showAaCertificates() {
+        io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate
+            .maybeRefresh(this)
         io.github.ezn24.droidcar.util.Bg.run("aa-cert-list") {
             val entries =
                 runCatching {
@@ -308,42 +313,7 @@ class MainActivity : AppCompatActivity() {
                                     .show()
                                 aaCertPicker.launch(arrayOf("*/*"))
                             },
-                            DarkMessageDialog.Action(getString(R.string.aa_cert_download), DarkMessageDialog.Emphasis.PRIMARY) {
-                                downloadAaCertificate()
-                            },
                         ),
-                )
-            }
-        }
-    }
-
-    private fun downloadAaCertificate() {
-        io.github.ezn24.droidcar.util.Bg.run("aa-cert-download") {
-            val result =
-                runCatching {
-                    val d =
-                        io.github.ezn24.droidcar.aa.cert.CertificateDownload
-                            .fetch()
-                    io.github.ezn24.droidcar.aa.cert
-                        .CertificateStore(this)
-                        .importDownloaded(d)
-                }
-            SessionController.appendLog(
-                "AA: certificate download " + if (result.isSuccess) "done" else "failed - ${result.exceptionOrNull()?.message}",
-            )
-            runOnUiThread {
-                aaCertResult(
-                    result.fold(
-                        {
-                            getString(
-                                R.string.aa_cert_download_done,
-                                java.text.DateFormat
-                                    .getDateInstance()
-                                    .format(it.notAfter),
-                            )
-                        },
-                        { getString(R.string.aa_cert_download_failed, it.message ?: it.javaClass.simpleName) },
-                    ),
                 )
             }
         }
@@ -824,16 +794,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Android Auto's own settings screen, else its app info page, else null (not installed). */
-    private fun androidAutoSettingsIntent(): Intent? {
-        val pkg = "com.google.android.projection.gearhead"
-        return listOf(
-            Intent(Intent.ACTION_APPLICATION_PREFERENCES).setPackage(pkg),
-            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg")),
-        ).firstOrNull { intent ->
-            intent.resolveActivity(packageManager) != null &&
-                runCatching { packageManager.getPackageInfo(pkg, 0) }.isSuccess
-        }?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    private fun androidAutoSettingsIntent(): Intent? =
+        io.github.ezn24.droidcar.aa
+            .androidAutoSettingsIntent(this)
 
     private fun promptDisconnect() {
         DarkMessageDialog.show(
@@ -1062,6 +1025,10 @@ class MainActivity : AppCompatActivity() {
 
         appVersionFooter.text = "DroidCar v${BuildConfig.VERSION_NAME}"
         ui.onCheckUpdate = { checkForUpdate(manual = true) }
+        ui.onReport = {
+            io.github.ezn24.droidcar.ui.ReportDialog
+                .show(this) { snack(it) }
+        }
         btnResidualCleanup.setOnClickListener {
             pendingResidualDisplays?.let { promptResidualDisplays(it) }
         }
@@ -1169,6 +1136,8 @@ class MainActivity : AppCompatActivity() {
             showDisclaimer(requireAcceptance = true)
         }
         maybeAutoCheckUpdate()
+        io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate
+            .maybeRefresh(this)
     }
 
     /** Bottom "Disclaimer" entry: read-only review (no time limit, no scroll-to-bottom requirement). */
@@ -1275,6 +1244,8 @@ class MainActivity : AppCompatActivity() {
             log("MODE: next connection uses ${chosen.name}")
             // First time Auto is picked: the steps come up by themselves (the car prefers the phone's own Android Auto)
             if (chosen == io.github.ezn24.droidcar.launcher.settings.ConnectProtocol.ANDROID_AUTO) {
+                io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate
+                    .maybeRefresh(this)
                 val prefs = getSharedPreferences("hints", MODE_PRIVATE)
                 if (!prefs.getBoolean(KEY_AA_HELP_SEEN, false)) {
                     prefs.edit().putBoolean(KEY_AA_HELP_SEEN, true).apply()

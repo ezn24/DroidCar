@@ -1313,6 +1313,13 @@ class Iap2SenderSession(
         val model = params[1]?.value?.asStringOrEmpty()
         val manufacturer = params[2]?.value?.asStringOrEmpty()
         log("iap2 rx=0x1d01 head unit identity name=$name model=$model manufacturer=$manufacturer")
+        HeadUnitIdentity.last =
+            listOfNotNull(manufacturer, model)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString(" ")
+                .ifEmpty { null }
         // Params 6/7 = the lists of message IDs the head unit declares "it will send / it can receive".
         // Param 7 (it can receive) tells us directly whether it recognizes 0x4300; key evidence for real-car debugging.
         val sends = params[6]?.value?.asU16List()

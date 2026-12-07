@@ -86,6 +86,8 @@ import io.github.ezn24.droidcar.bt.AutoConnectPrefs
 import io.github.ezn24.droidcar.bt.TargetDevicePrefs
 import io.github.ezn24.droidcar.launcher.AssistiveDot
 import io.github.ezn24.droidcar.launcher.VirtualLauncher
+import io.github.ezn24.droidcar.launcher.settings.ConnectProtocol
+import io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
 import io.github.ezn24.droidcar.launcher.settings.DisplayPrefs
 import io.github.ezn24.droidcar.launcher.settings.SettingsMenus
 import io.github.ezn24.droidcar.legal.DisclaimerDialog
@@ -152,7 +154,7 @@ object SetupPrefs {
  * bar fills with a spring, and the settings links open the same phone subpages as the Car tab, inside the guide.
  */
 class SetupActivity : AppCompatActivity() {
-    private enum class Page { WELCOME, DISCLAIMER, PERMISSIONS, CAR, CONNECTION, DASHBOARD, WALLPAPER, NOTIFICATIONS, EXTRAS, DONE }
+    private enum class Page { WELCOME, DISCLAIMER, PERMISSIONS, PROTOCOL, CAR, CONNECTION, DASHBOARD, WALLPAPER, NOTIFICATIONS, EXTRAS, DONE }
 
     private val pages = Page.values()
     private var index by mutableIntStateOf(0)
@@ -338,6 +340,7 @@ class SetupActivity : AppCompatActivity() {
                 Page.WELCOME -> welcome()
                 Page.DISCLAIMER -> disclaimer()
                 Page.PERMISSIONS -> permissions()
+                Page.PROTOCOL -> protocol()
                 Page.CAR -> car()
                 Page.CONNECTION -> connection()
                 Page.DASHBOARD -> dashboard()
@@ -522,6 +525,66 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Which protocol "Start connection" uses (added 2026-12-07; the home page selector came 2026-12-01). Choosing
+     * Android Auto shows the steps to turn off the phone's own wireless Android Auto, which the car otherwise prefers.
+     */
+    @Composable
+    private fun protocol(): LazyListScope.() -> Unit {
+        var chosen by remember { mutableStateOf(ConnectProtocolPrefs.get(this)) }
+        val options =
+            listOf(
+                Triple(ConnectProtocol.CARPLAY, R.string.setup_proto_carplay, R.string.setup_proto_carplay_desc),
+                Triple(ConnectProtocol.ANDROID_AUTO, R.string.setup_proto_aa, R.string.setup_proto_aa_desc),
+                Triple(ConnectProtocol.CARLIFE, R.string.setup_proto_carlife, R.string.setup_proto_carlife_desc),
+                Triple(ConnectProtocol.CARLINK, R.string.setup_proto_carlink, R.string.setup_proto_carlink_desc),
+            )
+        val aaSettings = remember { io.github.ezn24.droidcar.aa.androidAutoSettingsIntent(this) }
+        return {
+            header(R.string.setup_proto_title, R.string.setup_proto_body)
+            item {
+                SettingsGroup(
+                    options.map<Triple<ConnectProtocol, Int, Int>, @Composable (Shape) -> Unit> { (protocol, title, desc) ->
+                        { s ->
+                            RadioRow(stringResource(title), stringResource(desc), chosen == protocol, s) {
+                                chosen = protocol
+                                ConnectProtocolPrefs.set(this@SetupActivity, protocol)
+                                if (protocol == ConnectProtocol.ANDROID_AUTO) {
+                                    io.github.ezn24.droidcar.aa.cert.CertificateAutoUpdate
+                                        .maybeRefresh(this@SetupActivity)
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+            if (chosen == ConnectProtocol.ANDROID_AUTO) {
+                item { SectionTitle(stringResource(R.string.aa_help_title)) }
+                item {
+                    SurfaceCard(shape = RoundedCornerShape(Defaults.CornerLargeIncreased)) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                stringResource(R.string.aa_help_body),
+                                style =
+                                    MaterialTheme.typography.bodyMedium
+                                        .copy(lineBreak = io.github.ezn24.droidcar.phone.ui.LongTextBreak),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (aaSettings != null) {
+                                Spacer(Modifier.height(12.dp))
+                                PillButton(
+                                    stringResource(R.string.aa_help_open),
+                                    { runCatching { startActivity(aaSettings) } },
+                                    tone = PillTone.Outlined,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Composable
     private fun car(): LazyListScope.() -> Unit {
         val t = tick
@@ -664,7 +727,15 @@ class SetupActivity : AppCompatActivity() {
         }
         return {
             header(R.string.setup_dash_title, R.string.setup_dash_body)
-            item { DashboardPreview(swapped) }
+            item {
+                io.github.ezn24.droidcar.phone.CarPreview(
+                    Modifier.padding(bottom = Defaults.SpaceMedium),
+                    dockWidthPercent = io.github.ezn24.droidcar.launcher.DockPrefs.widthPercent(this@SetupActivity),
+                    dockScrim = io.github.ezn24.droidcar.launcher.DockPrefs.scrimOpacity(this@SetupActivity),
+                    dockBlur = io.github.ezn24.droidcar.launcher.DockPrefs.blur(this@SetupActivity),
+                    swapped = swapped,
+                )
+            }
             item {
                 SettingsGroup(
                     listOf(
@@ -689,76 +760,6 @@ class SetupActivity : AppCompatActivity() {
                         },
                     ),
                 )
-            }
-        }
-    }
-
-    /** A car screen in miniature: map and music card swap places with a spring as the choice changes. */
-    @Composable
-    private fun DashboardPreview(swapped: Boolean) {
-        val scheme = MaterialTheme.colorScheme
-        val shift by animateFloatAsState(
-            if (swapped) 1f else 0f,
-            io.github.ezn24.droidcar.phone.ui.Animations
-                .listSpring(0.7f),
-            label = "dash_swap",
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(bottom = Defaults.SpaceMedium)
-                .aspectRatio(8f / 3f)
-                .clip(RoundedCornerShape(Defaults.CornerLargeIncreased))
-                .background(scheme.surfaceContainerHighest)
-                .padding(10.dp),
-        ) {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                val dock = maxWidth * 0.08f
-                val gap = 8.dp
-                val area = maxWidth - dock - gap
-                val mapW = area * 0.7f - gap / 2
-                val cardW = area * 0.3f - gap / 2
-                Box(
-                    Modifier
-                        .width(dock)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(scheme.surfaceContainerLow),
-                )
-                val mapX = dock + gap + (cardW + gap) * shift
-                val cardX = dock + gap + (mapW + gap) * (1f - shift)
-                Box(
-                    Modifier
-                        .padding(start = mapX)
-                        .width(mapW)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(scheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_menu_map),
-                        contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(28.dp),
-                    )
-                }
-                Box(
-                    Modifier
-                        .padding(start = cardX)
-                        .width(cardW)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(scheme.tertiaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_music),
-                        contentDescription = null,
-                        tint = scheme.onTertiaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
             }
         }
     }

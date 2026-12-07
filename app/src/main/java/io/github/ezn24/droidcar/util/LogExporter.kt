@@ -52,10 +52,23 @@ object LogExporter {
         context: Context,
         fallbackText: String,
         scope: Scope = Scope.CURRENT_SESSION,
+    ): Result? = write(context, buildContent(context, fallbackText, scope), scope, scope.fileNameTag)
+
+    /** Writes [body] (already built, e.g. redacted for a report) as an export file. */
+    fun exportText(
+        context: Context,
+        body: String,
+        fileNameTag: String,
+    ): Result? = write(context, body, Scope.CURRENT_SESSION, fileNameTag)
+
+    private fun write(
+        context: Context,
+        body: String,
+        scope: Scope,
+        fileNameTag: String,
     ): Result? {
-        val body = buildContent(context, fallbackText, scope)
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val fileName = "DroidCar-log-$stamp${scope.fileNameTag}.txt"
+        val fileName = "DroidCar-log-$stamp$fileNameTag.txt"
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values =

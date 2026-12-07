@@ -105,14 +105,14 @@ object VirtualLauncher {
      * below,
      * and the target is "card height / card width".
      */
-    private const val MEDIA_CARD_ASPECT_LANDSCAPE = 0.62f
-    private const val MEDIA_CARD_ASPECT_PORTRAIT = 0.45f
+    const val MEDIA_CARD_ASPECT_LANDSCAPE = 0.62f
+    const val MEDIA_CARD_ASPECT_PORTRAIT = 0.45f
 
     /**
      * Clamp of the adaptive ratio: map at least half, at most 80% (an ultra-wide screen must not shrink the media card into a thin strip).
      */
-    private const val ADAPTIVE_SPLIT_MIN = 0.55f
-    private const val ADAPTIVE_SPLIT_MAX = 0.8f
+    const val ADAPTIVE_SPLIT_MIN = 0.55f
+    const val ADAPTIVE_SPLIT_MAX = 0.8f
 
     /**
      * Computes the map/media split ratio from the app-area size (pure function, pinned by unit tests): the media card keeps a fixed shape,
@@ -137,7 +137,11 @@ object VirtualLauncher {
      * Thickness factor of the landscape bottom dock relative to the side bar (side bar width ~ 23% of canvas short side, bottom bar takes
      * 72% of it ~ 17%).
      */
-    private const val BOTTOM_DOCK_FACTOR = 0.72f
+    const val BOTTOM_DOCK_FACTOR = 0.72f
+
+    /** Canvas of the last car (`settings` prefs), for the settings preview. */
+    const val KEY_LAST_CANVAS_W = "last_canvas_w"
+    const val KEY_LAST_CANVAS_H = "last_canvas_h"
 
     /** Split ratio in effect this session (used by the compositor's default midline formula). */
     fun currentDashSplitFraction(): Float = dashSplitFraction
@@ -1343,6 +1347,13 @@ object VirtualLauncher {
         DashMetrics.configure(totalWidth, totalHeight)
         streamWidthPx = totalWidth
         streamHeightPx = totalHeight
+        // The phone settings' car preview draws this car's shape outside a session too
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_LAST_CANVAS_W, totalWidth)
+            .putInt(KEY_LAST_CANVAS_H, totalHeight)
+            .apply()
         val appWidth: Int
         if (dockAtBottom) {
             dockWidthPx = totalWidth

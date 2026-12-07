@@ -856,7 +856,16 @@ private fun DiagPage(
                     shape = s,
                 )
             }
-            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, update, disclaimer)
+            val report: @Composable (Shape) -> Unit = { s ->
+                SettingsItem(
+                    stringResource(R.string.report_title),
+                    model.onReport,
+                    icon = R.drawable.ic_chat,
+                    subtitle = stringResource(R.string.report_subtitle),
+                    shape = s,
+                )
+            }
+            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, report, update, disclaimer)
             SettingsGroup(rows)
         }
         item {

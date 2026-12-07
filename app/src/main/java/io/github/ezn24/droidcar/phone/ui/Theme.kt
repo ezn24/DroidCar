@@ -35,6 +35,14 @@ private val BaseTypography = Typography()
 private val Balanced =
     LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
 
+/**
+ * For long multi-paragraph text (dialog messages, step lists): Balanced evens a paragraph's lines out, which on long
+ * mixed Chinese / English paragraphs wrapped every line at about two thirds of the width (Android Auto help,
+ * 2026-12-07). High quality still avoids short last lines without shrinking the rest.
+ */
+val LongTextBreak =
+    LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
+
 /** Material 3 type scale with Morphe's body line, CJK-friendly line heights (Chinese glyphs sit taller). */
 val PhoneTypography =
     BaseTypography.copy(
