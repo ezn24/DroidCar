@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -105,6 +106,7 @@ import io.github.ezn24.droidcar.phone.ui.ThemedIcon
 import io.github.ezn24.droidcar.phone.ui.cardFill
 import io.github.ezn24.droidcar.phone.ui.pageTitle
 import io.github.ezn24.droidcar.phone.ui.pressClickable
+import io.github.ezn24.droidcar.update.UpdateCheck
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -856,6 +858,14 @@ private fun DiagPage(
                     shape = s,
                 )
             }
+            val autoUpdate: @Composable (Shape) -> Unit = { s ->
+                val context = LocalContext.current
+                var auto by remember { mutableStateOf(UpdateCheck.autoEnabled(context)) }
+                SettingsSwitchItem(stringResource(R.string.update_auto_title), auto, {
+                    auto = it
+                    UpdateCheck.setAutoEnabled(context, it)
+                }, shape = s, icon = R.drawable.ic_bell, subtitle = stringResource(R.string.update_auto_note))
+            }
             val report: @Composable (Shape) -> Unit = { s ->
                 SettingsItem(
                     stringResource(R.string.report_title),
@@ -865,7 +875,7 @@ private fun DiagPage(
                     shape = s,
                 )
             }
-            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, report, update, disclaimer)
+            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, report, update, autoUpdate, disclaimer)
             SettingsGroup(rows)
         }
         item {

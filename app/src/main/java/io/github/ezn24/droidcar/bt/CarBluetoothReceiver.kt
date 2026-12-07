@@ -51,6 +51,10 @@ class CarBluetoothReceiver : BroadcastReceiver() {
             // CarPlay: who calls whom depends on when this link came up
             val orders = LinkOrders.of(app)
             if (action == BluetoothDevice.ACTION_ACL_CONNECTED) orders.linkUp(linkAddress) else orders.linkDown(linkAddress)
+            val target = TargetDevicePrefs.get(app)
+            if (action == BluetoothDevice.ACTION_ACL_CONNECTED && (target == null || TargetDevicePrefs.matches(target, linkAddress))) {
+                Discoverable.linkUp()
+            }
             io.github.ezn24.droidcar.SessionController
                 .nudgeBluetooth()
         }

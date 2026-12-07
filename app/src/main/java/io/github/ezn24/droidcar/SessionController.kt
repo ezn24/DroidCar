@@ -923,7 +923,17 @@ object SessionController {
         }
         ensure(context)
         publishedForPairing = true
-        if (bluetoothServer?.start() != true) publishedForPairing = false
+        if (bluetoothServer?.start() != true) publishedForPairing = false else showPhoneToCars(context)
+    }
+
+    /** Visible to a car's device search while we wait for it ([io.github.ezn24.droidcar.bt.Discoverable]). */
+    private fun showPhoneToCars(context: Context) {
+        io.github.ezn24.droidcar.bt.Discoverable.start(
+            context,
+            running = { bluetoothServer?.isRunning == true && !AdapterMode.active },
+            waiting = { !BtSessionGate.inboundActive && !BtSessionGate.sessionActive && !isStreaming() },
+            log = ::appendLog,
+        )
     }
 
     /** The picker was closed without starting a connection. */
@@ -931,6 +941,8 @@ object SessionController {
         if (!publishedForPairing) return
         publishedForPairing = false
         bluetoothServer?.stop()
+        io.github.ezn24.droidcar.bt.Discoverable
+            .wake()
     }
 
     /**
@@ -1037,7 +1049,7 @@ object SessionController {
         } else {
             bluetoothClient?.start()
         }
-        bluetoothServer?.start()
+        if (bluetoothServer?.start() == true && !AdapterMode.active) showPhoneToCars(context)
         // Diagnostics (Audi measurement: when the phone and head unit are "Bluetooth connected" the head unit does not open CarPlay):
         // print the target's Bluetooth profile state before connecting, so a failure shows at a glance whether this is the cause.
         Bg.run("bt-profile-diag") {
@@ -1133,6 +1145,8 @@ object SessionController {
         CarPlayService
             .stop(context)
         bluetoothServer?.stop()
+        io.github.ezn24.droidcar.bt.Discoverable
+            .wake()
         bluetoothClient?.stop()
         ctrlAdvertiser?.stop()
         endpointBrowser?.stop()

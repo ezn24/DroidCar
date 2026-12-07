@@ -672,6 +672,8 @@
     <string name="aa_help_open">開啟 Android Auto 設定</string>
     <string name="aa_help_ok">知道了</string>
     <string name="update_check_title">檢查更新</string>
+    <string name="update_auto_title">自動檢查更新</string>
+    <string name="update_auto_note">開啟應用程式時檢查，有新版本會提示</string>
     <string name="update_checking">正在檢查更新…</string>
     <string name="update_check_failed">無法檢查更新，請確認網路後再試</string>
     <string name="update_none">已是最新版本</string>

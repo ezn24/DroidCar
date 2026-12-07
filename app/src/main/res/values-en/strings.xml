@@ -672,6 +672,8 @@
     <string name="aa_help_open">Open Android Auto settings</string>
     <string name="aa_help_ok">Got it</string>
     <string name="update_check_title">Check for updates</string>
+    <string name="update_auto_title">Check for updates automatically</string>
+    <string name="update_auto_note">Checks when the app opens and tells you about a new version</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_check_failed">Could not check for updates. Check the network and try again</string>
     <string name="update_none">You have the latest version</string>

@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
             override fun run() {
                 if (isFinishing || isDestroyed) return
                 tickHero()
+                askDiscoverableIfNeeded()
                 mainHandler.postDelayed(this, 1_000L)
             }
         }
@@ -1901,6 +1902,41 @@ class MainActivity : AppCompatActivity() {
         val rssi: Int,
         val bonded: Boolean,
     )
+
+    /** Android's own "make this phone visible" question, when the shell could not do it (bt/Discoverable). */
+    private val discoverableLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            log("DISCOVERABLE: Android's question was ${if (result.resultCode == RESULT_CANCELED) "declined" else "accepted"}")
+        }
+
+    private val advertisePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) askDiscoverable() }
+
+    private fun askDiscoverableIfNeeded() {
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        if (!io.github.ezn24.droidcar.bt.Discoverable
+                .takeQuestion()
+        ) {
+            return
+        }
+        val permission = android.Manifest.permission.BLUETOOTH_ADVERTISE
+        // Part of "nearby devices", which is granted already: Android then grants it without a dialog
+        if (checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            askDiscoverable()
+        } else {
+            advertisePermissionLauncher.launch(permission)
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun askDiscoverable() {
+        runCatching {
+            discoverableLauncher.launch(
+                Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(android.bluetooth.BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300),
+            )
+        }.onFailure { log("DISCOVERABLE: Android's question could not be shown - ${it.message}") }
+    }
 
     /** Set when the scan permission was denied: the grant callback continues (the dialog may already be closed, then it is ignored). */
     private var pendingTargetScan = false

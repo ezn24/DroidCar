@@ -141,3 +141,56 @@ Collected for issues #1 and #2 and the RAV4. Implemented the same day unless not
   only after its phone connection mode was switched to CarPlay by hand. Its first session may list only 0xEA02; it then
   drops the link and dials again for the real one. Its touch range is 0-32767, not pixels, and `/info` answers 455.
 - BMW (fw867/hypercar#195, #244): the car dialled only while the phone was discoverable. Not seen on Toyota.
+
+## Third round (2026-12-08): projects not read before, first connection only
+
+Read from code and notes, nothing reproduced. Points 1 and 2 (without the byte-swapped UUID) were implemented the same day
+(AGENTS.md section 5), not verified on a phone or car.
+
+| Project | Licence | What it adds |
+| --- | --- | --- |
+| [0312birdzhang/harbour-sailplay](https://github.com/0312birdzhang/harbour-sailplay) | GPL-3.0 | Sailfish sender tested on Toyota HSAE units; notes on Levin, Wildlander, Honda Civic, Fiat (Marelli) |
+| [jsntsch/CarplayAPK](https://github.com/jsntsch/CarplayAPK) | MIT for its own code (the firmware extracts are not) | Buick Info 3.6 firmware: how the car decides that a phone is a CarPlay phone |
+| [jiuzihe36/carbridge](https://github.com/jiuzihe36/carbridge) | MIT | Desay T1E firmware, set of Bluetooth services the car recognised |
+| [LSJKC/carlife-to-carplay](https://github.com/LSJKC/carlife-to-carplay) | own licence: facts only | Buick, compared with an iPhone sysdiagnose of the same car |
+| pavunato/CarDroid, hatak30/cp-bridge (no source), is-hp-is-mad/carplay-carwith-plugin, Abeiwang/CarDeck | - | nothing new, or derived from upstream |
+| StrivingRabbit/colorplay-next, zhouhuan1005/CarWith2CarPlay | GPL-3.0 | HyperCar derivatives |
+
+### 1. The phone must be discoverable while it waits (high)
+
+- Apple's specification, as quoted by CarplayAPK: a CarPlay phone carries `2d8d2466-...` in its inquiry response (EIR) and a
+  car may use that to tell it from an ordinary phone. The Buick firmware has that UUID in its Bluetooth search code; the
+  project concludes that this is the only way to become a wireless CarPlay device there.
+- The projects disagreed on whether Android can do it. AOSP main settles it: `btif_sock_sdp.cc` puts the UUID of every
+  app RFCOMM service into the EIR (`bta_sys_add_cust_uuid`), `bta_dm_act.cc` writes the 128-bit list. CarplayAPK's
+  claim that only 16-bit UUIDs fit is wrong for AOSP main; vendor stacks can differ (ColorOS reports: hypercar#239, #243).
+- The EIR is only sent while the phone is **discoverable**. DroidCar never asked for that until then, so it happened only while
+  Android's own Bluetooth page was open.
+- BMW, same phone, car, app and pairing (fw867/hypercar#244): window expired = four links of 0.3-0.4 s and no dial; window
+  open = the car dialled `...cafe` 4.6 s after the link. Shizuku was also not ready in the failed round, so not a pure A/B.
+- HyperCar opens it from the shell (`BluetoothAdapter.setDiscoverableTimeout` + `setScanMode`), else with Android's own
+  prompt (`ACTION_REQUEST_DISCOVERABLE`). Whether the S24 allows the shell call is not checked.
+
+### 2. More iPhone Bluetooth services (medium, unclear which one matters)
+
+carbridge publishes `02030302-1d19-415f-86f2-22a2106a0a77` (Wireless iAP v2) and a byte-swapped `00000000-cade-defa-...` next to
+our two, and its car then listed the phone as supporting wireless CarPlay. Sailplay publishes the first as well. No A/B exists.
+
+### 3. The car caches its verdict (known, now with firmware evidence)
+
+Two firmwares keep the paired phone's type. A car that paired before our services existed may never ask again; deleting the
+pairing **on the car** is what clears it. Stays a fallback step, not a first one.
+
+### 4. Video form (later stage)
+
+A Honda Civic showed a picture only with iPhone-style frame headers (time, size, key-frame flag on every packet), the
+form DroidCar uses for the CFMOTO only. Wildlander / Desay closed the session 4 s after the first key frame and
+Sailplay went back to the old form for them, unverified. So no general switch.
+
+### Reports close to ours
+
+- RAV4: "Pixel 7 Pro + Toyota bZ3X" is listed as working (fw867/hypercar#160, one line, no log). A Levin closed RFCOMM
+  before sending a byte, as the CFMOTO does; Sailplay suspected the missing iAP2 UUID in its EIR, unconfirmed.
+- Issue #2: the same reporter tried HyperCar (fw867/hypercar#251). Silent dial with HFP / A2DP kept: the car spoke after
+  138 ms and sent its Wi-Fi credentials about a second later; that round failed joining the Wi-Fi. They mention one earlier
+  connection with a black screen, without a log. So Bluetooth is not that car's problem.

@@ -1487,6 +1487,21 @@ class CarInputServiceImpl(
         }
     }
 
+    private val discoverable by lazy { ShellDiscoverable(::shellContext, ::fileLog) }
+
+    override fun setDiscoverable(
+        on: Boolean,
+        seconds: Int,
+        client: android.os.IBinder?,
+    ): String {
+        val identity = android.os.Binder.clearCallingIdentity()
+        return try {
+            if (on) discoverable.show(seconds, client) else discoverable.hide()
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     // ---- Wake keys under the dim cover (approach from Extinguish, GPL-3.0: read hardware keys with getevent) ----
 
     private val wakeKeyLock = Any()

@@ -16,6 +16,7 @@ import java.util.Calendar
 object UpdateCheck {
     private const val RELEASES_URL = "https://api.github.com/repos/ezn24/DroidCar/releases?per_page=20"
     private const val PREFS = "update_check"
+    private const val KEY_AUTO = "auto_check"
     private const val KEY_IGNORED = "ignored_version"
     private const val KEY_SNOOZE_UNTIL = "snooze_until"
     private const val KEY_LAST_AUTO = "last_auto_check"
@@ -159,11 +160,22 @@ object UpdateCheck {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Whether an automatic check should run now (not snoozed, not checked within the last hour). */
+    /** The "check automatically" switch, on by default. The manual check ignores it. */
+    fun autoEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO, true)
+
+    fun setAutoEnabled(
+        context: Context,
+        on: Boolean,
+    ) {
+        prefs(context).edit().putBoolean(KEY_AUTO, on).apply()
+    }
+
+    /** Whether an automatic check should run now (switched on, not snoozed, not checked within the last hour). */
     fun autoCheckDue(
         context: Context,
         now: Long = System.currentTimeMillis(),
     ): Boolean {
+        if (!autoEnabled(context)) return false
         val p = prefs(context)
         if (now < p.getLong(KEY_SNOOZE_UNTIL, 0L)) return false
         return now - p.getLong(KEY_LAST_AUTO, 0L) >= AUTO_INTERVAL_MS

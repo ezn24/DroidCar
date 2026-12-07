@@ -62,6 +62,13 @@ class Iap2BluetoothServer(
          */
         val CARPLAY_PHONE_UUID: UUID = UUID.fromString("2d8d2466-e14d-451c-88bc-7301abea291a")
         private const val CARPLAY_SDP_NAME = "CarPlay"
+
+        /**
+         * The second iAP service of an iPhone. carbridge, Sailplay and HyperCar publish it next to the other two; which of
+         * them a car looks at is not known. A car that dials it gets the same iAP2 session as on [IPHONE_IAP2_UUID].
+         */
+        val WIRELESS_IAP_V2_UUID: UUID = UUID.fromString("02030302-1d19-415f-86f2-22a2106a0a77")
+        private const val WIRELESS_IAP_V2_NAME = "Wireless iAP v2"
         private const val SESSION_TIMEOUT_MILLIS = 60_000L
         private const val RELISTEN_MILLIS = 100L
         private val CHANNEL_REGEX = Regex("Channel:\\s*(-?\\d+)")
@@ -69,6 +76,7 @@ class Iap2BluetoothServer(
 
     private var serverSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val markerSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
+    private val secondSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val linkOrder by lazy { LinkOrders.of(context) }
 
     /**
@@ -132,6 +140,7 @@ class Iap2BluetoothServer(
                 start()
             }
             publishCarPlayMarker(adapter)
+            publishSecondService(adapter)
             true
         } catch (error: IOException) {
             log("BT: listen failed - ${error.message}")
@@ -166,6 +175,41 @@ class Iap2BluetoothServer(
                 runCatching { socket.close() }
             }
         }, "carplay-bt-marker").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** [WIRELESS_IAP_V2_UUID]; optional like the marker. */
+    @SuppressLint("MissingPermission")
+    private fun publishSecondService(adapter: android.bluetooth.BluetoothAdapter) {
+        secondSocket.getAndSet(null)?.let { runCatching { it.close() } }
+        if (AdapterMode.active) return
+        val listener =
+            try {
+                adapter.listenUsingRfcommWithServiceRecord(WIRELESS_IAP_V2_NAME, WIRELESS_IAP_V2_UUID)
+            } catch (error: IOException) {
+                log("BT: could not publish the second iAP service - ${error.message}")
+                return
+            }
+        secondSocket.set(listener)
+        Thread({
+            while (secondSocket.get() === listener) {
+                val socket =
+                    try {
+                        listener.accept() ?: break
+                    } catch (_: IOException) {
+                        break
+                    }
+                if (BtSessionGate.inboundActive) {
+                    log("BT: second iAP service dialled while a session runs - closed")
+                    runCatching { socket.close() }
+                } else {
+                    log("BT: the car dialled the second iAP service")
+                    handleCall(socket)
+                }
+            }
+        }, "iap2-bt-accept-v2").apply {
             isDaemon = true
             start()
         }
@@ -208,60 +252,65 @@ class Iap2BluetoothServer(
                     if (running && serverSocket.get() === listener) log("BT: accept failed - ${error.message}")
                     break
                 }
-            val peerName =
-                try {
-                    socket.remoteDevice?.name
-                } catch (_: SecurityException) {
-                    null
-                } ?: "unknown"
-            // When a target head unit is set, reject connections from other devices (the user paired several head units: the
-            // controllers of non-target
-            // head units also reconnect periodically, and letting them in would hijack/wrongly build a session). Address comparison
-            // is case-insensitive.
-            val target = targetProvider()
-            val peerAddress =
-                try {
-                    socket.remoteDevice?.address
-                } catch (_: SecurityException) {
-                    null
-                }
-            if (target != null && !TargetDevicePrefs.matches(target, peerAddress)) {
-                log(
-                    "BT: ignoring connection from non-target device name=$peerName addr=${peerAddress ?: "?"}" +
-                        " (current target: \"${target.name}\")",
-                )
-                runCatching { socket.close() }
-                continue
+            handleCall(socket)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun handleCall(socket: BluetoothSocket) {
+        val peerName =
+            try {
+                socket.remoteDevice?.name
+            } catch (_: SecurityException) {
+                null
+            } ?: "unknown"
+        // When a target head unit is set, reject connections from other devices (the user paired several head units: the
+        // controllers of non-target
+        // head units also reconnect periodically, and letting them in would hijack/wrongly build a session). Address comparison
+        // is case-insensitive.
+        val target = targetProvider()
+        val peerAddress =
+            try {
+                socket.remoteDevice?.address
+            } catch (_: SecurityException) {
+                null
             }
-            if (AdapterMode.active && adapterHandedOff) {
-                log(
-                    "ADAPTER: adapter re-dialed RFCOMM after the Wi-Fi handoff (name=$peerName) - holding it open without " +
-                        "answering its markers (reference behaviour; no second bootstrap)",
-                )
-                Thread({ holdSilently(socket) }, "iap2-bt-hold").apply {
-                    isDaemon = true
-                    start()
-                }
-                continue
-            }
-            if (!AdapterMode.active && AdapterMode.looksLikeAdapter(peerName)) {
-                // When the target is "auto", startConnection cannot recognize an adapter box: a box dialing in confirms it,
-                // and the flag must be set before Iap2LinkChannel is built (responder mode of the link is read at construction).
-                // The box has no ...caff service, so the SDP gate of the outbound client never touches its profiles anyway.
-                AdapterMode.active = true
-                log("ADAPTER: incoming device \"$peerName\" is a wireless CarPlay adapter box; this connection uses the adapter flow")
-            }
-            log("BT: receiver connected name=$peerName, starting iAP2 sender session")
-            BtSessionGate.lastPeerAddress = peerAddress
-            if (peerAddress != null) {
-                if (!AdapterMode.active) linkOrder.carCalled(peerAddress)
-                io.github.ezn24.droidcar.cars.KnownCars
-                    .selectCar(context, peerAddress, peerName)
-            }
-            Thread({ runSession(socket, peerAddress) }, "iap2-bt-session").apply {
+        if (target != null && !TargetDevicePrefs.matches(target, peerAddress)) {
+            log(
+                "BT: ignoring connection from non-target device name=$peerName addr=${peerAddress ?: "?"}" +
+                    " (current target: \"${target.name}\")",
+            )
+            runCatching { socket.close() }
+            return
+        }
+        if (AdapterMode.active && adapterHandedOff) {
+            log(
+                "ADAPTER: adapter re-dialed RFCOMM after the Wi-Fi handoff (name=$peerName) - holding it open without " +
+                    "answering its markers (reference behaviour; no second bootstrap)",
+            )
+            Thread({ holdSilently(socket) }, "iap2-bt-hold").apply {
                 isDaemon = true
                 start()
             }
+            return
+        }
+        if (!AdapterMode.active && AdapterMode.looksLikeAdapter(peerName)) {
+            // When the target is "auto", startConnection cannot recognize an adapter box: a box dialing in confirms it,
+            // and the flag must be set before Iap2LinkChannel is built (responder mode of the link is read at construction).
+            // The box has no ...caff service, so the SDP gate of the outbound client never touches its profiles anyway.
+            AdapterMode.active = true
+            log("ADAPTER: incoming device \"$peerName\" is a wireless CarPlay adapter box; this connection uses the adapter flow")
+        }
+        log("BT: receiver connected name=$peerName, starting iAP2 sender session")
+        BtSessionGate.lastPeerAddress = peerAddress
+        if (peerAddress != null) {
+            if (!AdapterMode.active) linkOrder.carCalled(peerAddress)
+            io.github.ezn24.droidcar.cars.KnownCars
+                .selectCar(context, peerAddress, peerName)
+        }
+        Thread({ runSession(socket, peerAddress) }, "iap2-bt-session").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -367,6 +416,7 @@ class Iap2BluetoothServer(
         closeHeldSockets()
         serverSocket.getAndSet(null)?.let { runCatching { it.close() } }
         markerSocket.getAndSet(null)?.let { runCatching { it.close() } }
+        secondSocket.getAndSet(null)?.let { runCatching { it.close() } }
         linkOrder.unpublished()
         log("BT: listener stopped")
     }
