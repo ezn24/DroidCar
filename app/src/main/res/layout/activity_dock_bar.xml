@@ -68,8 +68,19 @@
                 android:gravity="center" />
         </HorizontalScrollView>
 
-        <!-- Bottom bar: the clock large on the left, signal and battery stacked beside it (was all three stacked, which
-             kept the clock small) -->
+        <!-- Volume button (user request 2026-12-07): swaps the app row for the volume panel -->
+        <ImageView
+            android:id="@+id/dockVolume"
+            android:layout_width="34dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/dock_volume"
+            android:padding="9.90dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_dock_volume" />
+
+        <!-- Bottom bar: signal and battery stacked, then the clock large on the far right (user request 2026-12-07;
+             was clock left of them, and before that all three stacked, which kept the clock small) -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
@@ -77,19 +88,9 @@
             android:gravity="center_vertical"
             android:paddingLeft="3.81dp">
 
-            <TextView
-                android:id="@+id/dockClock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:singleLine="true"
-                android:letterSpacing="0.03"
-                android:textColor="#FFFFFF"
-                android:textStyle="bold" />
-
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginLeft="4dp"
                 android:orientation="vertical"
                 android:gravity="center">
 
@@ -104,6 +105,16 @@
                     android:layout_height="11dp"
                     android:layout_marginTop="2dp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/dockClock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginLeft="4dp"
+                android:singleLine="true"
+                android:letterSpacing="0.03"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

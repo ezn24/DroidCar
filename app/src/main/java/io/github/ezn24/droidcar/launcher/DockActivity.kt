@@ -49,32 +49,6 @@ class DockActivity : AppCompatActivity() {
         return if (tm.simState == android.telephony.TelephonyManager.SIM_STATE_READY) level else -1
     }
 
-    /**
-     * Wi-Fi bars: tracks the RSSI of any Wi-Fi network (during a session, the head-unit hotspot). The callback runs on a background thread,
-     * so it is posted back to the main thread to update; the icon is hidden on disconnect.
-     */
-    private val wifiCallback =
-        object : android.net.ConnectivityManager.NetworkCallback() {
-            override fun onCapabilitiesChanged(
-                network: android.net.Network,
-                caps: android.net.NetworkCapabilities,
-            ) {
-                val rssi = caps.signalStrength
-                val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
-                val level =
-                    if (rssi == android.net.NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || wm == null) {
-                        3
-                    } else {
-                        val max = wm.maxSignalLevel.coerceAtLeast(1)
-                        ((wm.calculateSignalLevel(rssi) * 3f / max) + 0.5f).toInt().coerceIn(0, 3)
-                    }
-                runOnUiThread { statusView?.setWifiLevel(level) }
-            }
-
-            override fun onLost(network: android.net.Network) {
-                runOnUiThread { statusView?.setWifiLevel(-1) }
-            }
-        }
     private var barForm = false
 
     /**
@@ -136,7 +110,10 @@ class DockActivity : AppCompatActivity() {
     fun focusViews(): List<android.view.View> {
         val items = ArrayList<android.view.View>()
         findViewById<android.view.View>(R.id.dockHome)?.let { items += it }
-        appsContainer?.let { container -> for (i in 0 until container.childCount) items += container.getChildAt(i) }
+        appsContainer?.let { container ->
+            for (i in 0 until container.childCount) container.getChildAt(i).takeIf { it.isClickable }?.let { items += it }
+        }
+        findViewById<android.view.View>(R.id.dockVolume)?.let { items += it }
         return items
     }
 
@@ -173,6 +150,10 @@ class DockActivity : AppCompatActivity() {
             )
         }
 
+        findViewById<ImageView>(R.id.dockVolume)?.setOnClickListener { setVolumeOpen(!volumeOpen) }
+        io.github.ezn24.droidcar.audio.AudioGain
+            .addListener(gainListener)
+
         VirtualLauncher.addRunningAppsListener(refreshListener)
         pollHandler.postDelayed(pollRunnable, 3_000)
         clockHandler.post(clockTicker)
@@ -207,12 +188,16 @@ class DockActivity : AppCompatActivity() {
 
         /** Clock size in the bottom bar, design px (the side strip's is 22 at most). */
         private const val BAR_CLOCK_PX = 34f
+
+        private const val VOLUME_AUTO_CLOSE_MS = 6_000L
     }
 
     override fun onDestroy() {
         if (current === this) current = null
         if (!isChangingConfigurations) VirtualLauncher.onCarActivityDestroyed(dock = true)
         VirtualLauncher.removeRunningAppsListener(refreshListener)
+        io.github.ezn24.droidcar.audio.AudioGain
+            .removeListener(gainListener)
         dashboardListener?.let(VirtualLauncher::removeDashboardListener)
         dashboardListener = null
         pollHandler.removeCallbacksAndMessages(null)
@@ -223,9 +208,6 @@ class DockActivity : AppCompatActivity() {
         runCatching { unregisterReceiver(batteryReceiver) }
         runCatching {
             getSystemService(android.telephony.TelephonyManager::class.java)?.unregisterTelephonyCallback(signalCallback)
-        }
-        runCatching {
-            getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(wifiCallback)
         }
         super.onDestroy()
     }
@@ -364,24 +346,19 @@ class DockActivity : AppCompatActivity() {
         runOnUiThread { batteryView?.setLevel(percent, charging) }
     }
 
-    /** Signal / Wi-Fi status row under the time: registers system callbacks (a failure only affects this row, not the dock). */
+    /**
+     * Signal row next to the time: registers system callbacks (a failure only affects this row, not the dock). No Wi-Fi icon: a
+     * session always runs over the car's Wi-Fi, so it said nothing (removed at the user's request 2026-12-07).
+     */
     private fun startStatusTracking() {
         runCatching {
             val tm = getSystemService(android.telephony.TelephonyManager::class.java) ?: return@runCatching
             statusView?.setCellLevel(cellLevelOf(tm.signalStrength?.level ?: 0))
             tm.registerTelephonyCallback(mainExecutor, signalCallback)
         }
-        runCatching {
-            val request =
-                android.net.NetworkRequest
-                    .Builder()
-                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
-                    .build()
-            getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(request, wifiCallback)
-        }
     }
 
-    private var lastRendered: List<String> = emptyList()
+    private var lastRendered: List<String>? = emptyList()
 
     /**
      * Icon table used in the last render (redraw after the desktop scan refreshes: the dock often finishes its first draw before the scan).
@@ -405,8 +382,148 @@ class DockActivity : AppCompatActivity() {
             ?: runCatching { packageManager.getApplicationIcon(component.packageName) }.getOrNull()
             ?: packageManager.defaultActivityIcon
 
+    // ---- Volume panel (user request 2026-12-07) ----
+    // The volume button swaps the app row / column for per-channel volume controls (AudioGain: scales what is sent to
+    // the car, the phone's own volumes are untouched). It stays inside the dock: a panel on the app area would need a
+    // window on another display over whatever app runs there. Closes by itself after a few seconds without a tap.
+
+    private var volumeOpen = false
+    private val gainListener: () -> Unit = { runOnUiThread { if (volumeOpen) updateVolumeViews() } }
+    private val volumeAutoClose = Runnable { setVolumeOpen(false) }
+    private val levelViews = ArrayList<Pair<Boolean, LevelBarView>>()
+
+    private fun setVolumeOpen(open: Boolean) {
+        volumeOpen = open
+        pollHandler.removeCallbacks(volumeAutoClose)
+        if (open) pollHandler.postDelayed(volumeAutoClose, VOLUME_AUTO_CLOSE_MS)
+        findViewById<ImageView>(R.id.dockVolume)?.alpha = if (open) 1f else 0.85f
+        lastRendered = null
+        refresh()
+    }
+
+    private fun buildVolumePanel(container: LinearLayout) {
+        container.removeAllViews()
+        levelViews.clear()
+        val density = resources.displayMetrics.density
+        val guidanceOn =
+            io.github.ezn24.droidcar.aa.AndroidAutoController.guidanceSeparated
+        addVolumeGroup(container, guidance = false, enabled = true, density = density)
+        addVolumeGroup(container, guidance = true, enabled = guidanceOn, density = density)
+        updateVolumeViews()
+    }
+
+    private fun addVolumeGroup(
+        container: LinearLayout,
+        guidance: Boolean,
+        enabled: Boolean,
+        density: Float,
+    ) {
+        // Larger than the first try (15 / 12 design px read too small on the car, user 2026-12-07)
+        val textPx = (if (barForm) 24f else 20f) * designScale
+        val buttonPx = ((if (barForm) 42 else 36) * density).toInt()
+        val alpha = if (enabled) 1f else 0.35f
+        val label =
+            TextView(this).apply {
+                text = getString(if (guidance) R.string.dock_volume_guidance else R.string.dock_volume_media)
+                setTextColor(android.graphics.Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx)
+                gravity = android.view.Gravity.CENTER
+                this.alpha = alpha
+                if (!enabled) contentDescription = getString(R.string.dock_volume_guidance_off)
+            }
+
+        fun step(
+            glyph: String,
+            delta: Int,
+        ) = TextView(this).apply {
+            text = glyph
+            setTextColor(android.graphics.Color.WHITE)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx * 1.6f)
+            gravity = android.view.Gravity.CENTER
+            this.alpha = alpha
+            isClickable = enabled
+            isFocusable = enabled
+            if (enabled) {
+                background = getDrawable(android.R.drawable.list_selector_background)
+                setOnClickListener { changeLevel(guidance, delta) }
+            }
+        }
+        val bar = LevelBarView(this, horizontal = barForm).apply { this.alpha = alpha }
+        levelViews += guidance to bar
+        if (barForm) {
+            val gap = (10 * density).toInt()
+            container.addView(label, LinearLayout.LayoutParams(-2, -1).apply { leftMargin = if (guidance) gap * 2 else 0 })
+            container.addView(step("−", -1), LinearLayout.LayoutParams(buttonPx, -1))
+            container.addView(bar, LinearLayout.LayoutParams((70 * density).toInt(), (10 * density).toInt()))
+            container.addView(step("+", 1), LinearLayout.LayoutParams(buttonPx, -1))
+        } else {
+            val gap = (8 * density).toInt()
+            container.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (guidance) gap * 2 else 0 })
+            container.addView(step("+", 1), LinearLayout.LayoutParams(-1, buttonPx))
+            container.addView(bar, LinearLayout.LayoutParams((10 * density).toInt(), (60 * density).toInt()))
+            container.addView(step("−", -1), LinearLayout.LayoutParams(-1, buttonPx))
+        }
+    }
+
+    private fun changeLevel(
+        guidance: Boolean,
+        delta: Int,
+    ) {
+        val gain = io.github.ezn24.droidcar.audio.AudioGain
+        if (guidance) gain.setGuidance(this, gain.guidanceLevel + delta) else gain.setMedia(this, gain.mediaLevel + delta)
+        pollHandler.removeCallbacks(volumeAutoClose)
+        pollHandler.postDelayed(volumeAutoClose, VOLUME_AUTO_CLOSE_MS)
+        updateVolumeViews()
+    }
+
+    private fun updateVolumeViews() {
+        val gain = io.github.ezn24.droidcar.audio.AudioGain
+        for ((guidance, bar) in levelViews) bar.setLevel(if (guidance) gain.guidanceLevel else gain.mediaLevel)
+    }
+
+    /** Segmented level meter: [AudioGain.MAX_LEVEL] segments, lit up to the level (left to right / bottom to top). */
+    private class LevelBarView(
+        context: Context,
+        private val horizontal: Boolean,
+    ) : android.view.View(context) {
+        private var level = 0
+        private val on = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        private val off = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
+
+        fun setLevel(value: Int) {
+            if (value == level) return
+            level = value
+            invalidate()
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val n = io.github.ezn24.droidcar.audio.AudioGain.MAX_LEVEL
+            val len = if (horizontal) width.toFloat() else height.toFloat()
+            val gap = len / n * 0.2f
+            val seg = (len - gap * (n - 1)) / n
+            val r = (if (horizontal) height else width) / 2f
+            for (i in 0 until n) {
+                val start = i * (seg + gap)
+                val paint = if (i < level) on else off
+                if (horizontal) {
+                    canvas.drawRoundRect(start, 0f, start + seg, height.toFloat(), r, r, paint)
+                } else {
+                    val bottom = height - start
+                    canvas.drawRoundRect(0f, bottom - seg, width.toFloat(), bottom, r, r, paint)
+                }
+            }
+        }
+    }
+
     private fun refresh() {
         val container = appsContainer ?: return
+        if (volumeOpen) {
+            if (lastRendered == null) {
+                lastRendered = listOf("volume")
+                buildVolumePanel(container)
+            }
+            return
+        }
         val apps = VirtualLauncher.dockApps()
         val current = apps.map { it.flattenToString() }
         val iconCache = VirtualLauncher.iconCache

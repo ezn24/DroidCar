@@ -122,4 +122,20 @@ interface ICarInput {
 
     // Visible root tasks on a display (RootTaskInfo.visible); -1 when the hidden API is missing. Appended last.
     int visibleTaskCountOnDisplay(int displayId);
+
+    // Writes the phone's (default device) clipboard as shell (appended last). While DroidCar has activities on the car's
+    // virtual-device displays, ClipboardService sends DroidCar's own writes to that device's clipboard whatever context
+    // it uses, so nothing could be pasted on the phone while connected. Returns false when the hidden API refuses.
+    boolean setPhoneClipboard(String label, String text);
+
+    // Navigation voice on its own (appended last): loopback capture of USAGE_ASSISTANCE_NAVIGATION_GUIDANCE playback, which
+    // also takes it out of the system capture and off the phone speaker, so Android Auto can play it on the car's
+    // guidance channel (the car ducks music under it). 16-bit little-endian PCM; null when the AudioPolicy is refused.
+    ParcelFileDescriptor startGuidanceCapture(int sampleRate, int channels);
+    void stopGuidanceCapture();
+
+    // A TCP connection to the car opened as shell (appended last): a VPN without bypass refuses our own socket on the car's
+    // Wi-Fi (EPERM), while shell may bind and protect a socket from the VPN. networkHandle = Network.getNetworkHandle();
+    // the connected socket comes back as a file descriptor, null on failure.
+    ParcelFileDescriptor connectTcpOnNetwork(long networkHandle, String host, int port, int timeoutMs);
 }

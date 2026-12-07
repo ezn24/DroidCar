@@ -79,6 +79,17 @@
             android:gravity="center" />
     </ScrollView>
 
+    <!-- Volume button (user request 2026-12-07): swaps the app column for the volume panel -->
+    <ImageView
+        android:id="@+id/dockVolume"
+        android:layout_width="match_parent"
+        android:layout_height="34dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/dock_volume"
+        android:padding="9.90dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_dock_volume" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="0.38dp"

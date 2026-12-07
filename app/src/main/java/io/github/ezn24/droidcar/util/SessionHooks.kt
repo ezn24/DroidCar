@@ -102,12 +102,31 @@ object SessionHooks {
     fun onConnected(context: Context) {
         connectedFired = true
         val app = context.applicationContext
+        hidePhoneTasks(app, true)
         io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = true
         Bg.run("hook-connected") {
             // Cluster navigation info: the accessibility service is in the system list only during a session
             io.github.ezn24.droidcar.nav.NavAccessibilityAccess
                 .ensureEnabled(app, io.github.ezn24.droidcar.SessionController::appendLog)
             fireAll(app, EVENT_CONNECTED)
+        }
+    }
+
+    /**
+     * Keeps DroidCar's phone card out of the recent apps while connected (user request 2026-12-07): swiping it away
+     * there took the car's dock and desktop with it. The car activities are excludeFromRecents already; the phone task
+     * is shown again after the session. [MainActivity] re-applies it on resume (a task started during the session).
+     */
+    fun hidePhoneTasks(
+        context: Context,
+        hide: Boolean,
+    ) {
+        runCatching {
+            val phone = io.github.ezn24.droidcar.MainActivity::class.java.name
+            context.getSystemService(android.app.ActivityManager::class.java)?.appTasks?.forEach { task ->
+                // Only the phone console's task: the car activities keep their own excludeFromRecents
+                runCatching { if (task.taskInfo.baseActivity?.className == phone) task.setExcludeFromRecents(hide) }
+            }
         }
     }
 
@@ -118,6 +137,7 @@ object SessionHooks {
         io.github.ezn24.droidcar.SessionController
             .pauseMusicAfterSession()
         val app = context.applicationContext
+        hidePhoneTasks(app, false)
         io.github.ezn24.droidcar.carapp.CarNight
             .clearCar()
         io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = false

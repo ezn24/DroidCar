@@ -38,6 +38,8 @@ open class SenderApp : Application() {
         // this launch. It must be written here (Application is the earliest process entry point); anything later than
         // the first business log would count it as "history".
         DebugFileLog.markSessionStart(this)
+        io.github.ezn24.droidcar.audio.AudioGain
+            .load(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e(TAG, "Uncaught exception (thread ${thread.name}, swallowed to keep the process alive)", throwable)

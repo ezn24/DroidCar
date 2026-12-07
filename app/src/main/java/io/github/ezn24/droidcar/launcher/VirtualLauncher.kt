@@ -1464,7 +1464,21 @@ object VirtualLauncher {
             io.github.ezn24.droidcar.SessionController.activeTargetFps
                 .takeIf { it > 0 } ?: DisplayPrefs.fps(context)
         this.composer = composer
-        composer.statsLog = { line -> log(line) }
+        // Thermal status (0 none .. 6 shutdown) and battery temperature on the 30 s fps line, to tell which load heats
+        // the phone (user report 2026-12-07)
+        val power = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val batteryCtx = context.applicationContext
+        composer.statsLog = { line ->
+            val thermal = power?.currentThermalStatus ?: -1
+            val tenths =
+                runCatching {
+                    batteryCtx
+                        .registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                        ?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                }.getOrNull()
+            val battery = if (tenths == null || tenths == Int.MIN_VALUE) "?" else "%.1f".format(java.util.Locale.ROOT, tenths / 10f)
+            log("$line thermal=$thermal battery=${battery}C")
+        }
         applyGlass(context)
         DockPrefs.addListener(glassPrefsListener)
         io.github.ezn24.droidcar.ui.WallpaperStore

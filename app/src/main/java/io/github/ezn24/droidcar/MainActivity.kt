@@ -61,6 +61,11 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val KEY_AA_HELP_SEEN = "aa_help_seen"
 
+        /** GitHub comments hold 65,536 characters; above this a copied log will not fit in one. */
+        const val GITHUB_COMMENT_SAFE_CHARS = 60_000
+
+        const val CLIP_MAX_CHARS = 300_000
+
         val DEFAULT_CONNECTING_HINT get() =
             UiStrings.text(
                 R.string.screen_001,
@@ -1404,20 +1409,46 @@ class MainActivity : AppCompatActivity() {
             renderConsole(SessionController.logText())
         }
         ui.onCopyLog = copy@{
-            val text = SessionController.logText()
-            if (text.isEmpty()) {
+            val buffer = SessionController.logText()
+            if (buffer.isEmpty()) {
                 snack(
                     UiStrings
                         .text(R.string.screen_039),
                 )
                 return@copy
             }
-            if (!io.github.ezn24.droidcar.util.PhoneClipboard
-                    .copy(this, UiStrings.text(R.string.screen_040), text)
-            ) {
-                return@copy
+            // Same text as an export (header + this process's whole file log). The on-screen buffer keeps only the last
+            // 20-40k characters, cut mid-line, so a copied log lost its start: issue #2 (2026-12-07) arrived beginning
+            // mid-word, without the /info exchange that explained the failure.
+            Bg.run("copy-log") {
+                val full =
+                    io.github.ezn24.droidcar.util.LogExporter
+                        .text(applicationContext, buffer)
+                // A clip goes through one binder transaction (about 1 MB): very long sessions keep the header and the
+                // newest lines
+                val text =
+                    if (full.length <= CLIP_MAX_CHARS) {
+                        full
+                    } else {
+                        full.take(600) + "\n… (older lines left out, \"Export log file\" has all of them)\n" +
+                            full.takeLast(CLIP_MAX_CHARS - 700)
+                    }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (!io.github.ezn24.droidcar.util.PhoneClipboard
+                            .copy(this, UiStrings.text(R.string.screen_040), text)
+                    ) {
+                        return@runOnUiThread
+                    }
+                    snack(
+                        if (text.length > GITHUB_COMMENT_SAFE_CHARS) {
+                            UiStrings.format(R.string.logs_copied_too_long, text.length)
+                        } else {
+                            UiStrings.format(R.string.logs_copied, text.length)
+                        },
+                    )
+                }
             }
-            snack(UiStrings.format(R.string.logs_copied, text.length))
         }
         ui.onExportLog = { exportLogFile() }
         // The full history (not only this launch) stays one long press away
@@ -3037,6 +3068,10 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         uiResumed = true
+        if (io.github.ezn24.droidcar.util.SessionHooks.isConnected) {
+            io.github.ezn24.droidcar.util.SessionHooks
+                .hidePhoneTasks(this, true)
+        }
         ScreenDimmer.addCoverListener(dimmerCoverListener)
         syncPhoneUiActivity()
         // Not yet accepted after rotation/recreate: resume the dialog from the original deadline (no new 10s wait).

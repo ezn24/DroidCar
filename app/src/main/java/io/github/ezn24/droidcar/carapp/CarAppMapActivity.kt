@@ -31,7 +31,11 @@ class CarAppMapActivity : ComponentActivity() {
         current = java.lang.ref.WeakReference(this)
         runtime = CarRuntime(this)
         applyDisplayMetrics()
-        runtime.onFinish = { finish() }
+        // The app ended its own car UI (finishCarApp): logged, since the map then vanishes until the map watch reopens it
+        runtime.onFinish = { conn ->
+            SessionController.appendLog("CARAPP: ${conn.info.packageName} closed its car UI itself")
+            finish()
+        }
         runtime.onTrip = { conn, trip -> CarAppGuidance.onTrip(conn, trip) }
         runtime.startLocation()
         updateNight(initial = true)

@@ -36,7 +36,7 @@ class SystemAudioTap(
                     while (running) {
                         if (readPcmFrame(input, frame) < 0) break
                         if (frame.any { it.toInt() != 0 }) {
-                            onPcm(frame.copyOf())
+                            onPcm(frame.copyOf().also { AudioGain.applyMedia(it, 0, it.size) })
                             if (++sent == 1L || sent % 3000 == 0L) log("AUDIO: system audio frames sent: $sent")
                         }
                     }

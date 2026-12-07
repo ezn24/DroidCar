@@ -3,6 +3,10 @@
     <string name="app_name" formatted="false">DroidCar</string>
     <string name="car_settings" formatted="false">Car settings</string>
     <string name="ui_001" formatted="false">Home</string>
+    <string name="dock_volume">Volume</string>
+    <string name="dock_volume_media">Media</string>
+    <string name="dock_volume_guidance">Nav</string>
+    <string name="dock_volume_guidance_off">Navigation voice is mixed into media right now; the media volume controls it</string>
     <string name="ui_005" formatted="false">Disconnected</string>
     <string name="ui_006" formatted="false">Release leftover displays</string>
     <string name="ui_007" formatted="false">Pair with your car over Bluetooth, then tap below to connect.</string>
@@ -213,6 +217,7 @@
     <string name="screen_108" formatted="false">Allow permission</string>
     <string name="wifi_password_copied">Hotspot password copied (%1$d characters). Paste it into the password field.</string>
     <string name="logs_copied">Copied %1$d characters of logs</string>
+    <string name="logs_copied_too_long">Copied %1$d characters of logs, too long for a GitHub comment: use "Export log file" instead</string>
     <string name="leftover_displays">%1$d leftover displays from the previous session</string>
     <string name="target_device_only">Target: %1$s · Connect only to this device</string>
     <string name="paired_devices_auto">%1$d paired devices · Try each in order</string>

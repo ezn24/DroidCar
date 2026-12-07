@@ -21,6 +21,7 @@ import io.github.ezn24.droidcar.aa.transport.TcpServer
 import io.github.ezn24.droidcar.aa.transport.UsbAccessoryTransport
 import io.github.ezn24.droidcar.aa.transport.WirelessConnector
 import io.github.ezn24.droidcar.aa.transport.WirelessPermissionException
+import io.github.ezn24.droidcar.aa.transport.WirelessVpnBlockedException
 import io.github.ezn24.droidcar.audio.SystemAudioTap
 import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.input.TouchReports
@@ -118,6 +119,14 @@ object AndroidAutoController {
     @Volatile private var tap: SystemAudioTap? = null
 
     @Volatile private var lastPcmAt = 0L
+
+    /** The car's navigation-voice channel and the reader of the phone's separated navigation voice. */
+    @Volatile private var guidance: AudioChannel? = null
+
+    @Volatile private var guidanceThread: Thread? = null
+
+    /** Navigation voice runs on its own car channel now (the dock volume panel enables its navigation row). */
+    val guidanceSeparated: Boolean get() = guidanceThread != null
     private var permissionLogged = false
 
     // ---- entry points ----
@@ -207,6 +216,12 @@ object AndroidAutoController {
                         ),
                     preApproveWifi = { approveWifiRequests(ctx) },
                     onStep = { step, detail -> showStep(step, detail) },
+                    // A VPN without bypass refuses our socket on the car's Wi-Fi (user report 2026-12-07): shell may
+                    // still open it (CarInputServiceImpl.connectTcpOnNetwork)
+                    connectElsewhere = { network, ip, port, timeoutMs ->
+                        io.github.ezn24.droidcar.shizuku.CarInputClient.service
+                            ?.connectTcpOnNetwork(network.networkHandle, ip, port, timeoutMs)
+                    },
                 ),
             )
         takeBackLeftoverWifiApproval(ctx)
@@ -249,7 +264,9 @@ object AndroidAutoController {
                 if (failingSince == 0L) failingSince = now
                 // The head unit takes one Android Auto client at a time: the phone's own Android Auto app connects
                 // to it as well (a Toyota RAV4 refused every RFCOMM connect for minutes, 2026-12-05)
-                if (!busyHintLogged && now - failingSince > 60_000L) {
+                // Not for a VPN refusal: the car answered fine there, and the hint sent the user the wrong way (2026-12-07)
+                val vpn = generateSequence<Throwable>(e) { it.cause }.any { it is WirelessVpnBlockedException }
+                if (!busyHintLogged && !vpn && now - failingSince > 60_000L) {
                     busyHintLogged = true
                     log(
                         "AA: the head unit keeps refusing; if the phone's own Android Auto app is connected to it, turn off " +
@@ -393,9 +410,13 @@ object AndroidAutoController {
                 channel: AudioChannel,
                 config: AudioConfiguration,
             ) {
-                if (channel.streamType == AudioStreamType.AUDIO_STREAM_MEDIA) {
+                if (channel.streamType == AudioStreamType.AUDIO_STREAM_MEDIA && media == null) {
                     media = channel
                     log("AA: media audio ${config.samplingRate} Hz, ${config.numberOfChannels} ch")
+                } else if (channel.streamType == AudioStreamType.AUDIO_STREAM_GUIDANCE && guidance == null) {
+                    guidance = channel
+                    log("AA: navigation voice channel ${config.samplingRate} Hz, ${config.numberOfChannels} ch")
+                    if (streaming) startGuidance()
                 }
             }
         }
@@ -427,6 +448,7 @@ object AndroidAutoController {
     // ---- projection ----
 
     private fun startProjection(config: VideoConfiguration) {
+        tapLogs = 0
         val ctx = app ?: return
         val ch = video ?: return
         endProjection(null)
@@ -524,6 +546,7 @@ object AndroidAutoController {
     }
 
     private fun startAudio() {
+        startGuidance()
         tap =
             SystemAudioTap(48_000, 2, log) { pcm ->
                 val ch = media ?: return@SystemAudioTap
@@ -555,6 +578,83 @@ object AndroidAutoController {
         }
     }
 
+    /**
+     * Spoken directions on the car's guidance channel instead of mixed into music (user request 2026-12-07): the Shizuku
+     * service loops USAGE_ASSISTANCE_NAVIGATION_GUIDANCE playback out of the system capture, and each prompt asks the
+     * car for transient focus that may duck, so the car lowers music itself and its navigation volume applies. Before,
+     * prompts went out inside the media stream at music volume. If the loopback is refused they stay in the media stream.
+     */
+    @Synchronized
+    private fun startGuidance() {
+        if (guidanceThread != null || !streaming) return
+        val ch = guidance ?: return
+        val cfg = ch.config ?: return
+        val rate = cfg.samplingRate.takeIf { it > 0 } ?: 16_000
+        val channels = cfg.numberOfChannels.takeIf { it in 1..2 } ?: 1
+        val pipe =
+            runCatching {
+                io.github.ezn24.droidcar.shizuku.CarInputClient.service
+                    ?.startGuidanceCapture(rate, channels)
+            }.getOrNull() ?: return log("AA: navigation voice could not be separated, it stays in the media stream")
+        log("AA: navigation voice goes to the car's guidance channel ($rate Hz, $channels ch)")
+        guidanceThread =
+            Thread({
+                val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
+                val frame = ByteArray(rate / 50 * channels * 2)
+                var lastVoiceAt = 0L
+                var prompts = 0
+                try {
+                    while (streaming && guidance === ch) {
+                        if (io.github.ezn24.droidcar.audio.readPcmFrame(input, frame) < 0) break
+                        val now = System.currentTimeMillis()
+                        if (frame.any { it.toInt() != 0 }) {
+                            if (lastVoiceAt == 0L) {
+                                session?.requestAudioFocus(AudioFocusRequestType.AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                ch.startPlayback()
+                                if (++prompts <= 3) log("AA: navigation prompt -> car guidance channel")
+                            }
+                            lastVoiceAt = now
+                            val buf = ByteArray(frame.size + HEADROOM)
+                            System.arraycopy(frame, 0, buf, HEADROOM, frame.size)
+                            io.github.ezn24.droidcar.audio.AudioGain
+                                .applyGuidance(buf, HEADROOM, frame.size)
+                            ch.sendPcm(buf, HEADROOM, frame.size, System.nanoTime() / 1000)
+                        } else if (lastVoiceAt > 0 && now - lastVoiceAt > GUIDANCE_IDLE_MS) {
+                            endPrompt(ch)
+                            lastVoiceAt = 0L
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    if (lastVoiceAt > 0) endPrompt(ch)
+                    runCatching { input.close() }
+                }
+            }, "aa-guidance").apply {
+                isDaemon = true
+                start()
+            }
+    }
+
+    /** Prompt over: stop the guidance stream and give focus back to the music if it plays, else release it. */
+    private fun endPrompt(ch: AudioChannel) {
+        runCatching { ch.stopPlayback() }
+        val musicPlaying = lastPcmAt > 0 && System.currentTimeMillis() - lastPcmAt < AUDIO_IDLE_MS
+        session?.requestAudioFocus(
+            if (musicPlaying) AudioFocusRequestType.AUDIO_FOCUS_GAIN else AudioFocusRequestType.AUDIO_FOCUS_RELEASE,
+        )
+    }
+
+    @Synchronized
+    private fun stopGuidance() {
+        val t = guidanceThread ?: return
+        guidanceThread = null
+        runCatching {
+            io.github.ezn24.droidcar.shizuku.CarInputClient.service
+                ?.stopGuidanceCapture()
+        }
+        t.interrupt()
+    }
+
     private val inputListener =
         object : InputChannel.Listener {
             override fun onInput(report: InputReport) {
@@ -581,11 +681,48 @@ object AndroidAutoController {
             val p = pointers.getOrNull(i) ?: return
             TouchRouter.onContact(ctx, TouchReports.Contact(p.pointerId.coerceIn(0, 1), p.x, p.y, down))
         }
+        tapTiming(e.action, report.timestamp)
         when (e.action) {
             PointerAction.ACTION_DOWN, PointerAction.ACTION_MOVED -> pointers.indices.forEach { contact(it, true) }
             PointerAction.ACTION_UP -> pointers.indices.forEach { contact(it, false) }
             PointerAction.ACTION_POINTER_DOWN -> pointers.indices.forEach { contact(it, true) }
             PointerAction.ACTION_POINTER_UP -> contact(e.actionIndex, false)
+            else -> Unit
+        }
+    }
+
+    private var tapDownCar = 0L
+    private var tapDownPhone = 0L
+    private var tapLogs = 0
+
+    /**
+     * Taps typed on the car sometimes count as long presses in the keyboard (user report 2026-12-07; rare on the phone).
+     * A long press is timed on the phone from the arrival of DOWN, so it can come from the car holding the touch
+     * (its own report times) or from UP arriving late over Wi-Fi (arrival times). Logs both for held taps, at most
+     * 30 per session, so a drive's log shows which one it is.
+     */
+    private fun tapTiming(
+        action: PointerAction,
+        carTimestamp: Long,
+    ) {
+        val now = android.os.SystemClock.uptimeMillis()
+        when (action) {
+            PointerAction.ACTION_DOWN -> {
+                tapDownCar = carTimestamp
+                tapDownPhone = now
+            }
+            PointerAction.ACTION_UP -> {
+                if (tapDownPhone == 0L) return
+                val phoneMs = now - tapDownPhone
+                val raw = carTimestamp - tapDownCar
+                // Head units stamp in nanoseconds or microseconds; pick the unit that fits a human tap.
+                val carMs = if (raw > 50_000_000L) raw / 1_000_000 else if (raw > 50_000L) raw / 1_000 else raw
+                tapDownPhone = 0L
+                if ((phoneMs >= TAP_HELD_MS || carMs >= TAP_HELD_MS) && tapLogs < TAP_LOG_LIMIT) {
+                    tapLogs++
+                    log("AA-TOUCH: held tap: car says ${carMs} ms, arrived ${phoneMs} ms apart (raw car delta $raw)")
+                }
+            }
             else -> Unit
         }
     }
@@ -709,6 +846,7 @@ object AndroidAutoController {
         micWatch = null
         tap?.stop()
         tap = null
+        stopGuidance()
         source?.release()
         source = null
         inset?.release()
@@ -719,6 +857,7 @@ object AndroidAutoController {
             video = null
             input = null
             media = null
+            guidance = null
             mic = null
         }
         if (wasStreaming) {
@@ -1001,6 +1140,9 @@ object AndroidAutoController {
     private const val MIC_WATCH_MS = 400L
     private const val MIC_QUIET_MS = 2_000L
     private const val AUDIO_IDLE_MS = 1_000L
+    private const val TAP_HELD_MS = 250L
+    private const val GUIDANCE_IDLE_MS = 800L
+    private const val TAP_LOG_LIMIT = 30
     private const val WIRELESS_POLL_MS = 5_000L
 
     private val carWait = Object()

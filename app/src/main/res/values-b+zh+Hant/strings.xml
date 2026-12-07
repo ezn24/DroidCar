@@ -3,6 +3,10 @@
     <string name="app_name" formatted="false">DroidCar</string>
     <string name="car_settings" formatted="false">車機設定</string>
     <string name="ui_001" formatted="false">回到桌面</string>
+    <string name="dock_volume">音量</string>
+    <string name="dock_volume_media">媒體</string>
+    <string name="dock_volume_guidance">導航</string>
+    <string name="dock_volume_guidance_off">導航語音目前混在媒體裡，由媒體音量控制</string>
     <string name="ui_005" formatted="false">未連線</string>
     <string name="ui_006" formatted="false">清理殘留屏</string>
     <string name="ui_007" formatted="false">與車機藍芽完成配對後，點選下方按鈕發起無線連線</string>
@@ -213,6 +217,7 @@
     <string name="screen_108" formatted="false">去授權</string>
     <string name="wifi_password_copied">已複製熱點密碼（%1$d 位），可貼上到密碼框</string>
     <string name="logs_copied">已複製 %1$d 字元日誌</string>
+    <string name="logs_copied_too_long">已複製 %1$d 字元日誌，超過 GitHub 留言上限，請改用「匯出日誌檔」</string>
     <string name="leftover_displays">上次會話遺留 %1$d 個虛擬屏待清理</string>
     <string name="target_device_only">目標「%1$s」· 只連線此裝置</string>
     <string name="paired_devices_auto">已配對 %1$d 臺 · 將逐個嘗試</string>

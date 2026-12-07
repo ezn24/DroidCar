@@ -313,7 +313,13 @@ object ScreenDimmer {
         if (!force && !autoDimAllowed) return
         // The idle timer must not cover a locked or sleeping phone: the probe sees no touches on the lock screen, so the timer
         // ran out there and the user unlocked into a black cover (user report 2026-12-06, S24)
-        if (!force && !phoneInUse()) return
+        if (!force && !phoneInUse()) {
+            // Screen on over the lock screen: try again later instead of dropping the timer. Dropping it left the phone
+            // lit at the session's "never" timeout whenever it came back without an unlock (USER_PRESENT), e.g. woken
+            // within the auto-lock delay, until someone touched it.
+            if (isInteractive()) schedule()
+            return
+        }
         val ctx = appContext
         if (ctx == null) {
             android.util.Log.w("ScreenDimmer", "showDim: appContext is null (attach did not run)")
@@ -501,6 +507,9 @@ object ScreenDimmer {
         val sm = appContext?.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager
         sm?.unregisterListener(listener)
     }
+
+    private fun isInteractive(): Boolean =
+        (appContext?.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive != false
 
     /** Screen on and not on the lock screen. */
     private fun phoneInUse(): Boolean {
@@ -725,6 +734,10 @@ object ScreenDimmer {
                                 handler?.removeCallbacks(showRunnable)
                                 hideDim()
                             }
+                            // SCREEN_OFF stopped the timer; a wake that needs no unlock (within the auto-lock delay,
+                            // no lock set) sends no USER_PRESENT, so the timer has to restart here or the screen stays
+                            // on at the session's "never" timeout
+                            if (enabled && sessionActive && isAttached()) schedule()
                         }
 
                         Intent.ACTION_USER_PRESENT -> {

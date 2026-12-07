@@ -80,6 +80,12 @@ object LogExporter {
         }
     }
 
+    /** The same text an export writes (header + this process's file log), for "Copy logs". Does file IO. */
+    fun text(
+        context: Context,
+        fallbackText: String,
+    ): String = buildContent(context, fallbackText, Scope.CURRENT_SESSION)
+
     private fun buildContent(
         context: Context,
         fallbackText: String,

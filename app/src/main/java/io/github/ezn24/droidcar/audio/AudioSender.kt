@@ -633,6 +633,9 @@ class AudioSender(
                         break
                     }
                 }
+                // Dock volume panel, after the silence check so a muted car stream is not taken for a dead capture
+                // (little-endian s16 here, before the wire swap / AAC encoder)
+                AudioGain.applyMedia(pcm, 0, read)
                 if (!silent) {
                     silenceSince = 0L
                 } else if (silenceSince == 0L) {

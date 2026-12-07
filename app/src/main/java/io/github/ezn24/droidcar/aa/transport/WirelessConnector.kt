@@ -15,8 +15,10 @@ import android.content.pm.PackageManager
 import android.net.InetAddresses
 import android.net.Network
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.os.ParcelUuid
 import android.system.ErrnoException
+import android.system.Os
 import android.system.OsConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -55,14 +57,15 @@ class WirelessException(
 /** Runtime permissions the user has not granted (yet). Request [missing] and try again. */
 
 /**
- * Android refused to bind AARE's socket to the head unit's Wi-Fi network: a VPN that doesn't let
+ * Android refused to bind our socket to the head unit's Wi-Fi network: a VPN that doesn't let
  * apps use another network than its own (no bypass) is the usual reason. Excluding the car's
- * address range from the VPN doesn't help then; excluding AARE from the VPN app does.
+ * address range from the VPN doesn't help then; excluding DroidCar from the VPN app does.
+ * Thrown only after [WirelessConnector.Options.connectElsewhere] failed too.
  */
 class WirelessVpnBlockedException(
     cause: Throwable,
 ) : IOException(
-        "the phone's VPN doesn't let AARE use the car's Wi-Fi (${cause.message}): add AARE to the VPN app's " +
+        "the phone's VPN doesn't let DroidCar use the car's Wi-Fi (${cause.message}): add DroidCar to the VPN app's " +
             "excluded apps (split tunnelling), or turn the VPN off",
         cause,
     )
@@ -100,6 +103,11 @@ class WirelessConnector(
         val preApproveWifi: ((WifiCredentials) -> AutoCloseable?)? = null,
         /** Progress for the phone's status line: the step and its detail (the network name for [Step.JOINING_WIFI]). */
         val onStep: ((Step, String?) -> Unit)? = null,
+        /**
+         * Opens the TCP connection somewhere allowed to use the car's network when a VPN refuses our own socket
+         * (DroidCar: the Shizuku service as shell). Args: network, address, port, timeout ms; null = it failed too.
+         */
+        val connectElsewhere: ((Network, String, Int, Int) -> ParcelFileDescriptor?)? = null,
     )
 
     enum class Step { BLUETOOTH, NEGOTIATING, JOINING_WIFI, CONNECTING_SERVER }
@@ -234,6 +242,9 @@ class WirelessConnector(
 
         @Volatile private var tcp: Socket? = null
 
+        /** The connection [Options.connectElsewhere] opened, until [transport] owns it. */
+        @Volatile private var elsewhere: Transport? = null
+
         @Volatile private var transport: Transport? = null
 
         /** The head unit started its setup over while the TCP connect ran (see [bootstrap]). */
@@ -263,14 +274,19 @@ class WirelessConnector(
                 val (ip, port) = bootstrap(socket, net)
                 val headUnitNetwork = net.network ?: throw WirelessException("lost the head unit's network")
                 step(Step.CONNECTING_SERVER)
-                val tcpSocket = connectTcp(headUnitNetwork, ip, port)
+                val name = "wifi \"${net.ssid}\" $ip:$port (${runCatching { device.name }.getOrNull() ?: device.address})"
+                val tcpTransport =
+                    try {
+                        SocketTransport(connectTcp(headUnitNetwork, ip, port), name)
+                    } catch (e: WirelessVpnBlockedException) {
+                        connectElsewhere(headUnitNetwork, ip, port, name) ?: throw e
+                    }
                 // From here a new request from the head unit is ignored again, unless it came first.
                 if (bootstrap?.sessionConnected() == false) {
-                    runCatching { tcpSocket.close() }
+                    runCatching { tcpTransport.close() }
                     throw setupRestarted()
                 }
-                val name = "wifi \"${net.ssid}\" $ip:$port (${runCatching { device.name }.getOrNull() ?: device.address})"
-                val t = WirelessTransport(SocketTransport(tcpSocket, name), ::abort)
+                val t = WirelessTransport(tcpTransport, ::abort)
                 transport = t
                 // A dead Wi-Fi link otherwise only shows up as a TCP timeout much later.
                 net.onLost = { t.close() }
@@ -301,6 +317,7 @@ class WirelessConnector(
         private fun releaseAll() {
             transport?.let { runCatching { it.close() } }
             tcp?.let { runCatching { it.close() } }
+            elsewhere?.let { runCatching { it.close() } }
             bootstrap?.close()
             rfcomm?.let { runCatching { it.close() } }
             network?.release()
@@ -444,6 +461,28 @@ class WirelessConnector(
             throw WirelessException("cannot connect to the head unit's Android Auto server at $ip:$port", last)
         }
 
+        /** The VPN refused our socket: let [Options.connectElsewhere] open it, once. Null when that is missing or fails. */
+        private fun connectElsewhere(
+            network: Network,
+            ip: String,
+            port: Int,
+            name: String,
+        ): Transport? {
+            val open = options.connectElsewhere ?: return null
+            checkNotAborted()
+            log.i("wireless: the phone's VPN refused our socket on the car's Wi-Fi, opening it through Shizuku")
+            val fd = runCatching { open(network, ip, port, options.tcpConnectTimeoutMs) }.getOrNull()
+            if (fd == null) {
+                log.w("wireless: Shizuku could not open it either")
+                return null
+            }
+            val t = FdTransport(fd, name)
+            elsewhere = t
+            if (aborted.get()) throw WirelessException("cancelled")
+            log.i("wireless: connected through Shizuku past the VPN")
+            return t
+        }
+
         private fun checkNotAborted() {
             if (aborted.get()) throw WirelessException("cancelled")
         }
@@ -487,7 +526,7 @@ class WirelessConnector(
 
     /** The TCP transport plus what keeps it alive: closing it also drops the RFCOMM link and the network request. */
     private class WirelessTransport(
-        private val tcp: SocketTransport,
+        private val tcp: Transport,
         private val release: () -> Unit,
     ) : Transport {
         override val name: String get() = tcp.name
@@ -499,6 +538,23 @@ class WirelessConnector(
             if (!closed.compareAndSet(false, true)) return
             tcp.close()
             release()
+        }
+    }
+
+    /** A connected TCP socket handed over as a descriptor ([Options.connectElsewhere]); options were set where it was opened. */
+    private class FdTransport(
+        private val fd: ParcelFileDescriptor,
+        override val name: String,
+    ) : Transport {
+        override val input: InputStream = java.io.FileInputStream(fd.fileDescriptor)
+        override val output: OutputStream = java.io.FileOutputStream(fd.fileDescriptor)
+        private val closed = AtomicBoolean(false)
+
+        override fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            // shutdown wakes a reader blocked in read(); closing the descriptor alone does not
+            runCatching { Os.shutdown(fd.fileDescriptor, OsConstants.SHUT_RDWR) }
+            runCatching { fd.close() }
         }
     }
 

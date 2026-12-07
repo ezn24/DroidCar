@@ -3,6 +3,10 @@
     <string name="app_name" formatted="false">DroidCar</string>
     <string name="car_settings" formatted="false">车机设置</string>
     <string name="ui_001" formatted="false">回到桌面</string>
+    <string name="dock_volume">音量</string>
+    <string name="dock_volume_media">媒体</string>
+    <string name="dock_volume_guidance">导航</string>
+    <string name="dock_volume_guidance_off">导航语音目前混在媒体里，由媒体音量控制</string>
     <string name="ui_005" formatted="false">未连接</string>
     <string name="ui_006" formatted="false">清理残留屏</string>
     <string name="ui_007" formatted="false">与车机蓝牙完成配对后，点击下方按钮发起无线连接</string>
@@ -213,6 +217,7 @@
     <string name="screen_108" formatted="false">去授权</string>
     <string name="wifi_password_copied">已复制热点密码（%1$d 位），可粘贴到密码框</string>
     <string name="logs_copied">已复制 %1$d 字符日志</string>
+    <string name="logs_copied_too_long">已复制 %1$d 字符日志，超过 GitHub 评论上限，请改用「导出日志文件」</string>
     <string name="leftover_displays">上次会话遗留 %1$d 个虚拟屏待清理</string>
     <string name="target_device_only">目标「%1$s」· 只连接此设备</string>
     <string name="paired_devices_auto">已配对 %1$d 台 · 将逐个尝试</string>

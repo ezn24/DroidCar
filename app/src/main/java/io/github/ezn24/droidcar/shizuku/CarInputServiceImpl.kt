@@ -509,6 +509,194 @@ class CarInputServiceImpl(
         }
     }
 
+    // ---- Navigation voice loopback (Android Auto guidance channel) ----
+    private var guidancePolicy: Any? = null
+    private var guidanceRecord: android.media.AudioRecord? = null
+
+    /**
+     * Same AudioPolicy loopback as [startCallCapture], matching USAGE_ASSISTANCE_NAVIGATION_GUIDANCE: the mix takes the
+     * map apps' spoken directions out of the REMOTE_SUBMIX system capture and off the phone speaker and hands them to us.
+     */
+    @SuppressLint("MissingPermission", "WrongConstant")
+    @Synchronized
+    override fun startGuidanceCapture(
+        sampleRate: Int,
+        channels: Int,
+    ): android.os.ParcelFileDescriptor? {
+        stopGuidanceCapture()
+        if (sampleRate !in 8_000..48_000 || channels !in 1..2) return null
+        val identity = android.os.Binder.clearCallingIdentity()
+        var policy: Any? = null
+        var record: android.media.AudioRecord? = null
+        val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+        val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
+        val mixClass = Class.forName("android.media.audiopolicy.AudioMix")
+        val outMask = if (channels == 2) android.media.AudioFormat.CHANNEL_OUT_STEREO else android.media.AudioFormat.CHANNEL_OUT_MONO
+        val inMask = if (channels == 2) android.media.AudioFormat.CHANNEL_IN_STEREO else android.media.AudioFormat.CHANNEL_IN_MONO
+        return try {
+            val ruleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
+            val ruleBuilder = ruleBuilderClass.getConstructor().newInstance()
+            val attrs =
+                android.media.AudioAttributes
+                    .Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .build()
+            ruleBuilderClass
+                .getMethod("addRule", android.media.AudioAttributes::class.java, Int::class.java)
+                .invoke(ruleBuilder, attrs, 1) // RULE_MATCH_ATTRIBUTE_USAGE
+            val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
+            val mixFormat =
+                android.media.AudioFormat
+                    .Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(outMask)
+                    .build()
+            val mixBuilderClass = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
+            val mixBuilder =
+                mixBuilderClass
+                    .getConstructor(Class.forName("android.media.audiopolicy.AudioMixingRule"))
+                    .newInstance(rule)
+            mixBuilderClass.getMethod("setFormat", android.media.AudioFormat::class.java).invoke(mixBuilder, mixFormat)
+            mixBuilderClass.getMethod("setRouteFlags", Int::class.java).invoke(mixBuilder, 2) // ROUTE_FLAG_LOOP_BACK
+            val mix = mixBuilderClass.getMethod("build").invoke(mixBuilder)
+            val policyBuilderClass = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
+            val policyBuilder = policyBuilderClass.getConstructor(Context::class.java).newInstance(shellContext())
+            policyBuilderClass.getMethod("addMix", mixClass).invoke(policyBuilder, mix)
+            policyBuilderClass.getMethod("setLooper", android.os.Looper::class.java).invoke(policyBuilder, micLooper())
+            policy = policyBuilderClass.getMethod("build").invoke(policyBuilder)
+            val registered =
+                android.media.AudioManager::class.java
+                    .getMethod("registerAudioPolicy", policyClass)
+                    .invoke(audioManager, policy) as Int
+            check(registered == 0) { "registerAudioPolicy=$registered" }
+            val registration = mix.javaClass.getMethod("getRegistration").invoke(mix) as String
+            val recordAttrs = android.media.AudioAttributes.Builder()
+            android.media.AudioAttributes.Builder::class.java
+                .getMethod("setInternalCapturePreset", Int::class.java)
+                .invoke(recordAttrs, android.media.MediaRecorder.AudioSource.REMOTE_SUBMIX)
+            android.media.AudioAttributes.Builder::class.java
+                .getMethod("addTag", String::class.java)
+                .invoke(recordAttrs, "addr=$registration")
+            val recordFormat =
+                android.media.AudioFormat
+                    .Builder()
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(inMask)
+                    .build()
+            val builder = android.media.AudioRecord.Builder()
+            android.media.AudioRecord.Builder::class.java
+                .getMethod("setAudioAttributes", android.media.AudioAttributes::class.java)
+                .invoke(builder, recordAttrs.build())
+            builder.setAudioFormat(recordFormat)
+            android.media.AudioRecord.Builder::class.java
+                .getMethod("setContext", Context::class.java)
+                .invoke(builder, shellContext())
+            val minimum = android.media.AudioRecord.getMinBufferSize(sampleRate, inMask, android.media.AudioFormat.ENCODING_PCM_16BIT)
+            record = builder.setBufferSizeInBytes(maxOf(minimum, 4096) * 2).build()
+            check(record.state == android.media.AudioRecord.STATE_INITIALIZED) { "record sink not initialized" }
+            record.startRecording()
+            val pipe = android.os.ParcelFileDescriptor.createPipe()
+            guidancePolicy = policy
+            guidanceRecord = record
+            val activeRecord: android.media.AudioRecord = record
+            val writer = pipe[1]
+            Thread({
+                try {
+                    android.os.ParcelFileDescriptor.AutoCloseOutputStream(writer).use { output ->
+                        val pcm = ByteArray(sampleRate / 50 * 2 * channels)
+                        while (guidanceRecord === activeRecord) {
+                            val read = activeRecord.read(pcm, 0, pcm.size)
+                            if (read < 0) break
+                            if (read > 0) output.write(pcm, 0, read)
+                        }
+                    }
+                } catch (error: Exception) {
+                    fileLog("guidance capture pipe ended: ${error.message}")
+                } finally {
+                    // App closed the pipe / died: the directions go back to the phone (and the system capture) at once
+                    synchronized(this) {
+                        if (guidanceRecord === activeRecord) stopGuidanceCapture()
+                    }
+                }
+            }, "shell-guidance-capture").apply {
+                isDaemon = true
+                start()
+            }
+            fileLog("guidance capture started: ${sampleRate}Hz ${channels}ch")
+            pipe[0]
+        } catch (error: Throwable) {
+            var root: Throwable = error
+            while (root.cause != null && root.cause !== root) root = root.cause!!
+            fileLog("guidance capture failed: ${root.javaClass.name}: ${root.message}")
+            runCatching { record?.release() }
+            policy?.let { p ->
+                runCatching {
+                    android.media.AudioManager::class.java
+                        .getMethod("unregisterAudioPolicy", policyClass)
+                        .invoke(audioManager, p)
+                }
+            }
+            null
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    @Synchronized
+    override fun stopGuidanceCapture() {
+        val record = guidanceRecord
+        val policy = guidancePolicy
+        guidanceRecord = null
+        guidancePolicy = null
+        runCatching { record?.stop() }
+        runCatching { record?.release() }
+        if (policy != null) {
+            runCatching {
+                val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+                android.media.AudioManager::class.java
+                    .getMethod("unregisterAudioPolicy", Class.forName("android.media.audiopolicy.AudioPolicy"))
+                    .invoke(audioManager, policy)
+            }
+            fileLog("guidance capture stopped")
+        }
+    }
+
+    /**
+     * Opens a TCP connection to the car on [networkHandle] as shell. A VPN without bypass makes netd refuse an app's
+     * socket bind to another network (EPERM); a uid with netd's system permission may still bind, and its socket is
+     * then protected from the VPN. Whether shell has that permission on a given ROM is not known (unverified on the S24):
+     * a refusal here throws the same EPERM and the caller reports the VPN as before. The descriptor is a dup: the
+     * Java socket is closed here, the connection stays open in the caller.
+     */
+    override fun connectTcpOnNetwork(
+        networkHandle: Long,
+        host: String,
+        port: Int,
+        timeoutMs: Int,
+    ): android.os.ParcelFileDescriptor? {
+        val identity = android.os.Binder.clearCallingIdentity()
+        return try {
+            val network = android.net.Network.fromNetworkHandle(networkHandle)
+            val address = java.net.InetAddress.getByName(host) // literal address from the car, no DNS
+            network.socketFactory.createSocket().use { socket ->
+                socket.tcpNoDelay = true
+                runCatching { socket.sendBufferSize = 512 * 1024 }
+                runCatching { socket.receiveBufferSize = 256 * 1024 }
+                socket.connect(java.net.InetSocketAddress(address, port), timeoutMs.coerceIn(1_000, 30_000))
+                fileLog("tcp on network $networkHandle to port $port connected")
+                // API 29+ (minSdk 31): a dup of the socket's descriptor, which survives closing the socket
+                android.os.ParcelFileDescriptor.fromSocket(socket)
+            }
+        } catch (t: Throwable) {
+            fileLog("tcp on network $networkHandle failed: ${t.javaClass.simpleName}: ${t.message}")
+            null
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     // ---- Who is recording: trigger source for automatic car-microphone switching ----
 
     private val activeRecorders = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
@@ -599,6 +787,40 @@ class CarInputServiceImpl(
         } catch (t: Throwable) {
             fileLog("visibleTaskCountOnDisplay failed: ${t.cause ?: t}")
             -1
+        }
+
+    override fun setPhoneClipboard(
+        label: String?,
+        text: String?,
+    ): Boolean =
+        try {
+            val binder =
+                Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "clipboard")
+            val cb =
+                Class.forName("android.content.IClipboard\$Stub")
+                    .getMethod("asInterface", android.os.IBinder::class.java)
+                    .invoke(null, binder)
+            val clip = android.content.ClipData.newPlainText(label ?: "", text ?: "")
+            // The signature grew over releases: (clip, pkg, userId) -> (+ attributionTag) -> (+ deviceId). Fill by type:
+            // the first String is the calling package, other Strings null, the first int the user, the next the device (0 = default).
+            val m = cb.javaClass.methods.filter { it.name == "setPrimaryClip" }.maxByOrNull { it.parameterTypes.size }
+                ?: error("no setPrimaryClip")
+            var strings = 0
+            var ints = 0
+            val args =
+                m.parameterTypes.map { t ->
+                    when (t) {
+                        android.content.ClipData::class.java -> clip
+                        String::class.java -> if (strings++ == 0) "com.android.shell" else null
+                        Int::class.javaPrimitiveType -> if (ints++ == 0) android.os.Process.myUid() / 100_000 else 0
+                        else -> null
+                    }
+                }
+            m.invoke(cb, *args.toTypedArray())
+            true
+        } catch (t: Throwable) {
+            fileLog("setPhoneClipboard failed: ${t.cause ?: t}")
+            false
         }
 
     private fun rootTasksOn(displayId: Int): List<*> {
@@ -1668,6 +1890,37 @@ class CarInputServiceImpl(
     }
 
     /**
+     * Android 14+: the same display with its own requested refresh rate (60 Hz, map and media 30 Hz, see
+     * [VirtualDeviceSession.refreshRateFor]). Without one a legacy virtual display follows the phone panel, which on a
+     * 120 Hz phone let a map app draw up to 120 fps nobody sees. Null when unavailable; the caller then creates it the
+     * old way. A SecurityException is rethrown so the flag degrade steps still see it.
+     */
+    private fun createWithRefreshRate(
+        dm: android.hardware.display.DisplayManager,
+        name: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        surface: Surface,
+        flags: Int,
+    ): android.hardware.display.VirtualDisplay? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val config =
+            runCatching {
+                android.hardware.display.VirtualDisplayConfig
+                    .Builder(name, width, height, dpi)
+                    .setSurface(surface)
+                    .setFlags(flags)
+                    .setRequestedRefreshRate(VirtualDeviceSession.refreshRateFor(name))
+                    .build()
+            }.getOrElse {
+                fileLog("createDisplay($name) refresh rate config unavailable: $it")
+                return null
+            }
+        return dm.createVirtualDisplay(config, null, null)
+    }
+
+    /**
      * Creates a virtual display once; on failure (including SecurityException / ROM silently returning null) returns
      * null and leaves a trace.
      */
@@ -1683,7 +1936,8 @@ class CarInputServiceImpl(
     ): android.hardware.display.VirtualDisplay? =
         try {
             fileLog("createDisplay($name) $label flags=0x${flags.toString(16)}")
-            dm.createVirtualDisplay(name, width, height, dpi, surface, flags, null, null)
+            createWithRefreshRate(dm, name, width, height, dpi, surface, flags)
+                ?: dm.createVirtualDisplay(name, width, height, dpi, surface, flags, null, null)
         } catch (t: Throwable) {
             fileLog("createDisplay($name) $label exception: $t")
             null

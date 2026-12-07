@@ -240,7 +240,7 @@ internal class VirtualDeviceSession(
         // Own refresh rate: without it a virtual display follows the phone panel's vsync, which drops when the panel
         // goes to AOD / off, and apps on the car displays render slower while the phone is locked
         runCatching {
-            builderClass.getMethod("setRequestedRefreshRate", Float::class.javaPrimitiveType).invoke(builder, REFRESH_RATE)
+            builderClass.getMethod("setRequestedRefreshRate", Float::class.javaPrimitiveType).invoke(builder, refreshRateFor(name))
         }.onFailure { log("VDM: setRequestedRefreshRate unavailable: ${it.message}") }
         val config = builderClass.getMethod("build").invoke(builder)
         val display =
@@ -329,6 +329,18 @@ internal class VirtualDeviceSession(
     companion object {
         const val SHELL_PACKAGE = "com.android.shell"
         const val REFRESH_RATE = 60f
+
+        /**
+         * Map and media displays run at 30 Hz (heat, user request 2026-12-07): a map app draws its own frames at the
+         * display's rate whether or not the car shows it (Google Maps kept 60 fps behind the dashboard), and the media
+         * display is supersampled up to 3x on the S24, so each of its frames costs up to 9x the pixels. Navigation and
+         * music cards look the same at 30 fps (Waze draws ~24-30 anyway); the dock and app displays keep 60 Hz for
+         * scrolling.
+         */
+        const val SLOW_REFRESH_RATE = 30f
+
+        fun refreshRateFor(displayName: String): Float =
+            if (displayName == "CarPlayMap" || displayName == "CarPlayMedia") SLOW_REFRESH_RATE else REFRESH_RATE
         const val ROLE_APP_STREAMING = "android.app.role.COMPANION_DEVICE_APP_STREAMING"
     }
 }
