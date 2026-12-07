@@ -44,6 +44,9 @@ class AirPlayClient(
      * the head unit tears the link down after ~10 s; the screen switch relies on the modesChanged re-assertion after negotiation completes).
      */
     private val linkGeneration: ReceiverProfile.LinkGeneration? = null,
+    /** 0x1D01 maker and model, and whether this car projected before ([TunnelPolicy]). */
+    private val headUnit: String = "",
+    private val workedBefore: Boolean = true,
     /**
      * Endpoint refresher during the pairing window (called before every retry; must not block): returns the endpoint after merging new mDNS results,
      * null = nothing new. The Audi MIB3 `_airplay._tcp` often comes online only after the first resolution;
@@ -1454,6 +1457,11 @@ class AirPlayClient(
             log("TUNNEL: adapter mode, iAPChannel not enabled ($sessionEnabledFeatures) - Wi-Fi iAP2 runs over the control channel")
             return null
         }
+        val channelEnabled = "iAPChannel" in sessionEnabledFeatures
+        if (!TunnelPolicy.askForTunnelStream(headUnit, receiverVersion(), workedBefore, channelEnabled)) {
+            log("TUNNEL: not asking this head unit for stream type 130 ($headUnit, AirPlay ${receiverVersion()})")
+            return null
+        }
         val host = receiverHost() ?: return null
         val seed = (System.currentTimeMillis() % 0x7FFF_FFFFL) + 1L
         val connectionId = java.security.SecureRandom().nextLong() and Long.MAX_VALUE or 1L
@@ -1587,8 +1595,7 @@ class AirPlayClient(
     var onTunnelControlSessionComplete: (() -> Unit)? = null
 
     /** Whether the MIB3 virtual link is armed (armMib3 succeeded); for teardown attribution: armed but torn down before the control session completed = link watchdog, unrelated to the audio profile. */
-    var mib3LinkArmed: Boolean = false
-        private set
+    val mib3LinkArmed: Boolean get() = iapLink?.engaged == true
 
     /** Whether the MIB3 control session ever completed (auth+burst sent). */
     var mib3ControlSessionDone: Boolean = false
@@ -1641,9 +1648,13 @@ class AirPlayClient(
         }
         val generation = linkGeneration ?: ReceiverProfile.LinkGeneration.EVENT_LINK
         obtainIapLink().setGeneration(generation)
-        obtainIapLink().armMib3()
-        mib3LinkArmed = true
+        val detect = TunnelPolicy.detect(headUnit, receiverVersion(), workedBefore)
+        if (detect != TunnelPolicy.Detect.AT_ONCE) log("IAPLINK: waiting for the head unit's own marker ($detect)")
+        obtainIapLink().armMib3(detect)
     }
+
+    /** AirPlay version of the head unit: /info, else the endpoint (0x4301 / mDNS). */
+    private fun receiverVersion(): String? = (negotiatedInfo?.get("sourceVersion") as? String) ?: endpoint.sourceVersion
 
     /**
      * Control-channel iAPSendMessage outbound (MIB3): phone-side iAP2 link frames **must** go over POST /command on the RTSP control

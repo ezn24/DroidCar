@@ -118,9 +118,19 @@ class CarPlayCtrlAdvertiser(
     var inviteCount: Int = 0
         private set
 
+    /** elapsedRealtime of the latest invitation and of the moment our registration became visible; 0 = none. */
+    @Volatile
+    var lastInviteAt: Long = 0L
+        private set
+
+    @Volatile
+    var visibleAt: Long = 0L
+        private set
+
     /** Cleared when a new connection round starts (so a previous round's invitation is not taken as this round's signal). */
     fun resetInviteCount() {
         inviteCount = 0
+        lastInviteAt = 0L
     }
 
     /**
@@ -359,6 +369,7 @@ class CarPlayCtrlAdvertiser(
                         }?.substringAfter(':')
                         ?.trim()
                 inviteCount++
+                lastInviteAt = SystemClock.elapsedRealtime()
                 log("$TAG: OK head unit ctrl invitation (#$inviteCount, receiver=${receiverId ?: "?"}); AirPlay window opened")
             }
 
@@ -438,6 +449,7 @@ class CarPlayCtrlAdvertiser(
     private fun unregisterServiceOnly() {
         registered = false
         registeredWithMac = null
+        visibleAt = 0L
         activeListener?.let { runCatching { nsdManager.unregisterService(it) } }
         activeListener = null
     }
@@ -457,6 +469,8 @@ class CarPlayCtrlAdvertiser(
     private fun createListener(): NsdManager.RegistrationListener =
         object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(serviceInfo: NsdServiceInfo) {
+                // A late answer to a registration that was replaced meanwhile says nothing about the current one
+                if (activeListener === this) visibleAt = SystemClock.elapsedRealtime()
                 log("$TAG: mDNS registration succeeded ${serviceInfo.serviceName}")
             }
 

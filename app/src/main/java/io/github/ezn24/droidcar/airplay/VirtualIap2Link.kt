@@ -68,6 +68,14 @@ class VirtualIap2Link(
     // ---- MIB3 path state ----
     private var mib3Armed = false
 
+    /** The link negotiation has begun, by our marker or by answering the car's. */
+    @Volatile
+    var engaged = false
+        private set
+
+    /** When our marker goes out if the car stays silent; 0 = never. */
+    private var detectAtMs = 0L
+
     /**
      * Head-unit link generation (enum and classification live in [ReceiverProfile]; the basis is printed in the PROFILE/IAPLINK
      * logs).
@@ -203,11 +211,17 @@ class VirtualIap2Link(
      * If the head unit keeps resending markers like Honda HFT does, only then does
      * [startControlRoundLocked] upgrade to "marker + our session table" and retry.
      */
-    fun armMib3() {
+    fun armMib3(detect: TunnelPolicy.Detect = TunnelPolicy.Detect.AT_ONCE) {
         synchronized(lock) {
             begin()
             if (mib3Armed) return
             mib3Armed = true
+            if (detect != TunnelPolicy.Detect.AT_ONCE) {
+                // [drainLocked] sends the marker later, or the car's own one is answered (onCarBytes)
+                if (detect == TunnelPolicy.Detect.IF_SILENT) detectAtMs = nowMillis() + TunnelPolicy.FALLBACK_MILLIS
+                return
+            }
+            engaged = true
             sendControlIap(Iap2LinkEngine.MARKER)
             log("IAPLINK: MIB3 detect sent (control-channel iAPSendMessage, generation=$generation) - waiting for the head unit")
         }
@@ -290,6 +304,13 @@ class VirtualIap2Link(
             if (isMarker && tunnelWriter() == null) {
                 if (mib3Armed) {
                     if (restartAfterChallengeLocked()) return
+                    if (!engaged) {
+                        // The car opens the link: one marker back, then it sends its SYN (slipstream on the CFMOTO)
+                        engaged = true
+                        log("IAPLINK: the head unit opened the link - answering its marker")
+                        sendControlIap(Iap2LinkEngine.MARKER)
+                        return
+                    }
                     mib3MarkerIgnores++
                     val now = nowMillis()
                     when (generation) {
@@ -425,6 +446,11 @@ class VirtualIap2Link(
             }
         }
         noteLinkStateLocked()
+        if (!engaged && detectAtMs != 0L && nowMillis() >= detectAtMs) {
+            engaged = true
+            log("IAPLINK: no marker from the head unit for ${TunnelPolicy.FALLBACK_MILLIS}ms - sending ours")
+            sendControlIap(Iap2LinkEngine.MARKER)
+        }
         // Flush first (the echo must reach the peer first), then start the CSM; a timeout step-down may queue new frames, so flush once more at the end
         flushOutputLocked()
         maybeStartControlCsmLocked()

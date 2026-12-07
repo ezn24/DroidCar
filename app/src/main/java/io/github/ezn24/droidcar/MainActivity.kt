@@ -1982,10 +1982,17 @@ class MainActivity : AppCompatActivity() {
             stopTargetScan()
             targetPicker = null
             pendingBondAddress = null
+            // After a pairing the connection starts right away and takes over; give it that moment
+            window.decorView.postDelayed({ SessionController.endPublishForPairing() }, if (justPaired) 30_000L else 0L)
+            justPaired = false
             updateReadyRow()
         }
+        SessionController.publishForPairing(applicationContext)
         startTargetScan()
     }
+
+    /** The picker is closing because a car was just paired. */
+    private var justPaired = false
 
     /** State of the open target picker (read by the Compose sheet). */
     private val picker =
@@ -2207,6 +2214,7 @@ class MainActivity : AppCompatActivity() {
                 val name = deviceDisplayName(device)
                 log("BT-PAIR: ✓ paired with \"$name\" ($address) - set as target automatically")
                 // Close the dialog before the notice: the snackbar lives in the Activity window and is covered while the dialog is open
+                justPaired = true
                 dialog.dismiss()
                 setTarget(device, name)
                 if (AdapterMode.looksLikeAdapter(name)) {
@@ -2221,6 +2229,12 @@ class MainActivity : AppCompatActivity() {
                         .of(applicationContext)
                         .order(address) != io.github.ezn24.droidcar.bt.LinkOrder.PHONE_FIRST
                 ) {
+                    // The car looks for CarPlay now, so do not wait for the button
+                    val carPlay =
+                        io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+                            .get(this)
+                            .carPlay
+                    if (carPlay && !SessionController.isSessionRunning()) ensureShizukuReady { showAudioChoiceDialog() }
                     return
                 }
                 // "Pair only, do not connect": after pairing the system/head unit often sets up HFP/A2DP

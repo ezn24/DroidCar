@@ -43,6 +43,17 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         }
         val device = deviceOf(intent) ?: return
         val app = context.applicationContext
+        val linkAddress = runCatching { device.address }.getOrNull()
+        val lowEnergy =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_BREDR) == BluetoothDevice.TRANSPORT_LE
+        if (linkAddress != null && !lowEnergy) {
+            // CarPlay: who calls whom depends on when this link came up
+            val orders = LinkOrders.of(app)
+            if (action == BluetoothDevice.ACTION_ACL_CONNECTED) orders.linkUp(linkAddress) else orders.linkDown(linkAddress)
+            io.github.ezn24.droidcar.SessionController
+                .nudgeBluetooth()
+        }
         // A running Android Auto wait polls for a connected head unit every 5 s: look now instead (the car's ACL usually
         // comes up seconds after the user pressed connect, 2026-12-06)
         if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {

@@ -34,6 +34,7 @@ import io.github.ezn24.droidcar.net.CarNetwork
 import io.github.ezn24.droidcar.net.CarPlayCtrlAdvertiser
 import io.github.ezn24.droidcar.net.CarPlayServiceBrowser
 import io.github.ezn24.droidcar.net.EndpointHosts
+import io.github.ezn24.droidcar.net.InviteWait
 import io.github.ezn24.droidcar.net.WifiCarPlayConnector
 import io.github.ezn24.droidcar.net.WifiConnectCommand
 import io.github.ezn24.droidcar.net.WifiSavedNetworks
@@ -101,14 +102,6 @@ object SessionController {
      * catplay treats the invitation as the connect trigger; measured: it arrives ~1.0-1.3s after the ctrl re-registration.
      * When the head unit sends no invitation (old models), an already-discovered _airplay._tcp releases the wait early; worst case is this long.
      */
-    private const val CTRL_INVITE_WAIT_MS = 4_000L
-
-    /**
-     * How long a head unit that is already visible in mDNS gets to invite us. VW Tiguan L (issue #2) invites about 1 s
-     * after the hotspot join; connected 0.1 s after the join it closed the session or sent /info without displays.
-     */
-    private const val CTRL_INVITE_GRACE_MS = 2_000L
-
     /** Wait for an mDNS cache hit when the endpoint is incomplete: discovery started at network bind, so it usually hits within a few hundred ms. */
     private const val ENDPOINT_RESOLVE_WAIT_MS = 3_000L
 
@@ -605,7 +598,10 @@ object SessionController {
 
     private fun forgetFailedRound() {
         failedRoundEndpoint = null
-        synchronized(inviteLock) { inviteRestarts = 0 }
+        synchronized(inviteLock) {
+            inviteRestarts = 0
+            streamRebuilds = 0
+        }
     }
 
     private val inviteLock = Any()
@@ -616,8 +612,12 @@ object SessionController {
      * a new invitation 18-20 s later that succeeds).
      */
     private fun onCarInvite() {
+        if (videoSender?.isRunning == true) {
+            onInviteWhileStreaming()
+            return
+        }
         val endpoint = failedRoundEndpoint ?: return
-        if (videoSender?.isRunning == true || sessionStarting.get()) return
+        if (sessionStarting.get()) return
         // User cancel / disconnect stops these
         if (bluetoothClient?.isRunning != true && bluetoothServer?.isRunning != true) return
         if (wifiConnector?.currentNetwork == null) return
@@ -631,6 +631,49 @@ object SessionController {
         onCarPlayEndpoint(endpoint, "head-unit invitation")
     }
 
+    /** Endpoint of the round that is streaming now, and since when (elapsedRealtime). */
+    @Volatile
+    private var streamingEndpoint: Iap2SenderSession.CarPlayEndpoint? = null
+
+    @Volatile
+    private var streamingSince = 0L
+
+    /** Until then a local end of the stream is a rebuild, not the end of the connection. */
+    @Volatile
+    private var rebuildUntil = 0L
+
+    /**
+     * VW head units ask for a new session with an invitation while we stream; ignored, they end it about 18 s later (VW4131,
+     * VW4211 in wangxso/mcarplay; the Tiguan of issue #2 sent one a second). Only for them: others repeat invitations for no
+     * reason. The rebuild itself brings new invitations, hence the gap.
+     */
+    private fun onInviteWhileStreaming() {
+        val endpoint = streamingEndpoint ?: return
+        if (!io.github.ezn24.droidcar.airplay.TunnelPolicy.isVw(
+                io.github.ezn24.droidcar.iap2.HeadUnitIdentity.last
+                    .orEmpty(),
+            )
+        ) {
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(inviteLock) {
+            if (streamingSince == 0L || now - streamingSince < STREAM_INVITE_GAP_MS) return
+            if (streamRebuilds >= INVITE_RESTARTS_MAX || now - lastInviteRestartAt < STREAM_REBUILD_GAP_MS) return
+            lastInviteRestartAt = now
+            streamRebuilds++
+        }
+        appendLog(">>> head unit invites while we are streaming (VW: it wants a new session) - rebuilding it")
+        rebuildUntil = now + 5_000L
+        retireSession()
+        onCarPlayEndpoint(endpoint, "head-unit invitation while streaming")
+    }
+
+    private var streamRebuilds = 0
+
+    /** Invitations of the connection phase still trickle in when the stream starts. */
+    private const val STREAM_INVITE_GAP_MS = 4_000L
+    private const val STREAM_REBUILD_GAP_MS = 15_000L
     private const val INVITE_RESTART_GAP_MS = 5_000L
     private const val INVITE_RESTARTS_MAX = 5
 
@@ -809,7 +852,7 @@ object SessionController {
     /** Whether the session is active (the streaming process or BT is running). */
     fun isSessionRunning(): Boolean =
         videoSender?.isRunning == true ||
-            bluetoothServer?.isRunning == true ||
+            (bluetoothServer?.isRunning == true && !publishedForPairing) ||
             bluetoothClient?.isRunning == true ||
             otherProtocolWaiting
 
@@ -853,12 +896,41 @@ object SessionController {
      */
     fun listenForAdapterPairing(context: Context) {
         ensure(context)
+        publishedForPairing = false
         AdapterMode.active = true
         bluetoothServer?.resetAdapterHandoff()
-        // start() is idempotent and re-publishes an existing "iAP2" record as "Wireless iAP".
+        // start() is idempotent
         if (bluetoothServer?.start() == true) {
             appendLog("ADAPTER: phone iAP2 service published before pairing (the adapter dials it after pairing)")
         }
+    }
+
+    /** Only the Bluetooth services are up, for a car that is being paired; no connection was started. */
+    @Volatile
+    private var publishedForPairing = false
+
+    /**
+     * A car looks for the CarPlay services right after pairing and may never look again (CFMOTO, issue #1: paired in the app,
+     * the connection was started 7 s later and the bike never called). So they are up while a car is being chosen.
+     */
+    fun publishForPairing(context: Context) {
+        if (!io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
+                .get(context)
+                .carPlay ||
+            isSessionRunning()
+        ) {
+            return
+        }
+        ensure(context)
+        publishedForPairing = true
+        if (bluetoothServer?.start() != true) publishedForPairing = false
+    }
+
+    /** The picker was closed without starting a connection. */
+    fun endPublishForPairing() {
+        if (!publishedForPairing) return
+        publishedForPairing = false
+        bluetoothServer?.stop()
     }
 
     /**
@@ -929,6 +1001,7 @@ object SessionController {
         }
         CarPlayService
             .start(context)
+        if (protocol.carPlay) publishedForPairing = false else endPublishForPairing()
         if (!protocol.carPlay) {
             // No CarPlay this time: no ctrl advertisement, no iAP2 Bluetooth; the chosen protocol waits for its head unit
             val name =
@@ -2256,51 +2329,45 @@ object SessionController {
     }
 
     /**
-     * Wait for the head unit's ctrl invitation (`GET /ctrl-int/1/connect`) - catplay's connect trigger.
+     * Wait for the head unit's ctrl invitation (`GET /ctrl-int/1/connect`) - catplay's connect trigger: the head unit has
+     * discovered us on WiFi and opened its AirPlay window. Old models send none, [InviteWait] decides how long they get.
      *
-     * An invitation means "the head unit has discovered us on WiFi and has opened the AirPlay port", so only then
-     * does connecting AirPlay avoid Connection refused. The old code bet on a fixed sleep of 1.6s for the invitation to have arrived:
-     * wasted wait when the head unit is fast, not enough when slow. This is event-driven, and also releases early if mDNS has already discovered
-     * `_airplay._tcp` (the port is connectable), so old models that send no invitation do not wait out the whole window.
-     * Since 2026-12-08 only after [CTRL_INVITE_GRACE_MS]: visible in mDNS does not mean ready.
-     *
-     * @return true = invitation received / endpoint discovered; false = wait window exhausted
+     * @return true = invitation received / endpoint discovered; false = nothing seen
      */
-    private fun awaitCtrlInvite(
-        ssid: String,
-        timeoutMillis: Long,
-    ): Boolean {
-        val advertiser = ctrlAdvertiser
-        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMillis
-        val startedAt = android.os.SystemClock.uptimeMillis()
+    private fun awaitCtrlInvite(ssid: String): Boolean {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         var lastLogAt = startedAt
         var reannounced = false
-        var discoveredAt = 0L
-        while (android.os.SystemClock.uptimeMillis() < deadline) {
-            if (connectCancelled) return false
-            val invites = advertiser?.inviteCount ?: 0
-            if (invites > 0) {
-                appendLog(
-                    "CTRL: ✓ head-unit invitation received (${android.os.SystemClock.uptimeMillis() - startedAt}ms, #$invites)" +
-                        " - connecting AirPlay immediately",
-                )
-                return true
+        var carSeenAt = 0L
+        while (!connectCancelled) {
+            val advertiser = ctrlAdvertiser
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (carSeenAt == 0L && endpointBrowser?.awaitEndpoint(0) != null) carSeenAt = now
+            val visibleAt = advertiser?.visibleAt ?: 0L
+            when (InviteWait.decide(now, startedAt, advertiser?.lastInviteAt ?: 0L, carSeenAt, visibleAt)) {
+                InviteWait.Decision.INVITED -> {
+                    appendLog("CTRL: ✓ head-unit invitation received (${now - startedAt}ms) - connecting AirPlay immediately")
+                    return true
+                }
+
+                InviteWait.Decision.NOT_INVITED -> {
+                    appendLog("CTRL: _airplay._tcp is there but no invitation came (old-model behavior) - connecting AirPlay directly")
+                    return true
+                }
+
+                InviteWait.Decision.BLIND -> {
+                    appendLog("CTRL: neither an invitation nor _airplay._tcp - continuing (the head unit may use the old discovery path)")
+                    return false
+                }
+
+                InviteWait.Decision.WAIT -> Unit
             }
-            val now = android.os.SystemClock.uptimeMillis()
-            if (discoveredAt == 0L && endpointBrowser?.awaitEndpoint(0) != null) discoveredAt = now
-            if (discoveredAt != 0L && now - discoveredAt >= CTRL_INVITE_GRACE_MS) {
-                appendLog(
-                    "CTRL: _airplay._tcp discovered but no invitation in ${CTRL_INVITE_GRACE_MS}ms (old-model behavior) - " +
-                        "connecting AirPlay directly",
-                )
-                return true
-            }
-            // catplay measurement: the iPhone's Bonjour announcements are often dropped by the head unit - it does a
-            // force_announce before every invitation. Send one more midway through the wait, covering "the announcement was lost the instant the network was bound".
-            if (!reannounced && now - startedAt >= 2_000) {
+            // catplay measurement: the iPhone's Bonjour announcements are often dropped by the head unit. Only while ours is
+            // not confirmed: announcing again withdraws a visible one, and the car has to find us anew.
+            if (!reannounced && visibleAt == 0L && now - startedAt >= 2_000) {
                 reannounced = true
-                appendLog("CTRL: no invitation after 2s - forcing a re-announcement (same force_announce as catplay)")
-                ctrlAdvertiser?.ensureForNetwork(ssid, force = true, network = wifiConnector?.currentNetwork)
+                appendLog("CTRL: our advertisement is not confirmed after 2s - announcing it again")
+                advertiser?.ensureForNetwork(ssid, force = true, network = wifiConnector?.currentNetwork)
             }
             if (now - lastLogAt > 1_200) {
                 appendLog("CTRL: waiting for the head unit's ctrl invitation... (${now - startedAt}ms so far)")
@@ -2312,9 +2379,6 @@ object SessionController {
                 return false
             }
         }
-        appendLog(
-            "CTRL: no invitation after ${timeoutMillis}ms - continuing the connection on timeout (the head unit may use the old discovery path)",
-        )
         return false
     }
 
@@ -3025,7 +3089,7 @@ object SessionController {
                         // Wait for the ctrl invitation (catplay CarPlayCtrlServer: invitation = the head unit has discovered the phone and its
                         // AirPlay window is open, connect as soon as it arrives). Before, it was "sleep a fixed 1.6s and bet it has arrived",
                         // wasted wait when fast and not enough when slow; now event-driven.
-                        awaitCtrlInvite(endpoint.ssid, CTRL_INVITE_WAIT_MS)
+                        awaitCtrlInvite(endpoint.ssid)
                     }
                     // Endpoint resolution comes after the invitation: the head unit's `_airplay._tcp` often goes online only once invited,
                     // and this step takes up to 3s - it must run on a background thread and not hold the network callback thread.
@@ -3053,6 +3117,12 @@ object SessionController {
                             // Link generation: the BT-side 0x1D01 profile has decided it (CLASSIC_MIB3/EVENT_LINK),
                             // and the MIB3 arming in the AirPlay phase dispatches the marker strategy from it (generation-based refactor, 2026-10-23)
                             linkGeneration = senderLinkGeneration(),
+                            headUnit =
+                                io.github.ezn24.droidcar.iap2.HeadUnitIdentity.last
+                                    .orEmpty(),
+                            workedBefore =
+                                io.github.ezn24.droidcar.bt.LinkOrders
+                                    .workedBefore(context, BtSessionGate.lastPeerAddress),
                             endpointRefresher = { current -> enrichEndpointFromBrowser(current, source) },
                             retryTick = { attempt ->
                                 // During pairing retries the head unit may still not have detected ctrl (Bonjour missed the first announcement):
@@ -3577,6 +3647,11 @@ object SessionController {
                                                 // The session has truly ended: lift the session quiet mode (the client resumes probing/reconnecting)
                                                 appendLog(">>> CarPlay session ended (streaming stopped) - resuming Bluetooth probing")
                                                 stopAltScreen()
+                                                streamingSince = 0L
+                                                if (!byPeer && android.os.SystemClock.elapsedRealtime() < rebuildUntil) {
+                                                    // The next round follows at once on the same hotspot: keep it and everything else
+                                                    return@VideoSender
+                                                }
                                                 BtSessionGate.sessionActive = false
                                                 appContext?.let {
                                                     io.github.ezn24.droidcar.util.SessionHooks
@@ -3633,6 +3708,8 @@ object SessionController {
                                     //   screen SETUP -> connect data port -> RECORD -> start encoder (frames out) -> audio SETUP
                                     // An audio SETUP failure only loses sound, the video session stays.
                                     client.record()
+                                    streamingEndpoint = endpoint
+                                    streamingSince = android.os.SystemClock.elapsedRealtime()
                                     if (host != null) {
                                         val videoW = pendingVideoW
                                         val videoH = pendingVideoH

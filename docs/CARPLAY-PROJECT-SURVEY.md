@@ -100,3 +100,44 @@ The burst always says `zh`. CarPToCarL picks a language the car lists in 0x1D01 
 
 Random first link sequence (Ford), 0x4301 arriving late, real Bluetooth address in 0x4300, MFi challenge length per
 car, ports 7001 / 17000, IPv6 link-local endpoints, pre-HomeKit receivers, the Wi-Fi tunnel on MIB3.
+
+## Second round (2026-12-08): logs of sessions that worked
+
+Collected for issues #1 and #2 and the RAV4. Implemented the same day unless noted (AGENTS.md sections
+5, 8 and 9), not verified on a real car. Not done: discoverability for BMW, the DENSO touch range.
+
+### CFMOTO 1000MT-X (issue #1)
+
+- A stock Nothing Phone (2a) with slipstream 0.7.3 (cfraz89/slipstream#3): both services published 22 s before the bike
+  linked; 2.7 s after the link the bike opened `...cafe`, sent its marker and SYN within 225 ms, then identification,
+  32 B challenge (608 B certificate), 0x4300 -> 0x4301 with an IPv6 link-local endpoint. Streaming 8 s after the link.
+- slipstream docs: the bike opens iAP only on a **fresh** Bluetooth link. A link that was up before the service existed
+  never carries it, so slipstream restarts Bluetooth through the shell (`cmd bluetooth_manager disable` / `enable`, at
+  most twice) and never drops HFP / A2DP. A hang-up after 62 ms also happened to a real iPhone before the session that worked.
+- DroidCar 1.47 log: service published 6 s after the link; three idle waits on an old link (50-90 s) without a dial;
+  four dials, all after a reconnect, closed after 11-122 ms while we were only listening. So "the phone spoke first" is
+  not the whole cause. Never tried yet: service first, fresh link, profiles left alone, no scan running.
+- The bike reports AirPlay 475.8.2 and opens the Wi-Fi tunnel itself. A CarLetter module with the same version rebooted
+  450-940 ms after RECORD because the phone sent the MIB3 detect and stream type 130; waiting for the car's own marker
+  and leaving out type 130 fixed it, confirmed on the device (wangxso/mcarplay#223). DroidCar sends both to everyone.
+
+### VW (issue #2)
+
+- Certificate rule confirmed by two more cars: VW3161 with a 912 B certificate answers 20 B only, 32 B kills the link
+  (wangxso/mcarplay#230); Toyota Wildlander with a 613 B certificate answers 32 B on the Wi-Fi tunnel after 0.4 s.
+- Passat VW4211 (mCarPlay `CtrlInviteGate`): 5 of 7 connections were closed right after the session SETUP, all without a
+  fresh invitation; the two that worked followed one by 7 and 13 s, a 42 s old one failed. Count the grace (3 s) from the
+  moment our advertisement is visible; a re-announcement in between restarts it.
+- VW4131 / VW4211: an invitation **while streaming** asks for a new session; ignored, the car ends it after about 18 s.
+  The issue #2 log has one invitation per second during the round that started without one.
+
+### Toyota / DENSO (RAV4, "CAR MULTIMEDIA", hotspot `Smartphone_connect_...`)
+
+- Wildlander (sister model, Hangsheng unit, same model text and hotspot name pattern, fw867/hypercar#171): wireless
+  CarPlay works. The phone dialled `...caff` 70 ms after the car's Bluetooth connected and stayed silent; the car sent its
+  marker after 0.1-2.4 s. Dialled later on an old link the same car accepted the channel and said nothing for 9 s.
+- The car asks once which projection to use; Apple CarPlay must be picked within 8 s, later under its phone-connection menu.
+- Subaru Outback with a DENSO unit (fw867/hypercar#40, #154): the car dials `...cafe` and speaks first (60-630 ms), but
+  only after its phone connection mode was switched to CarPlay by hand. Its first session may list only 0xEA02; it then
+  drops the link and dials again for the real one. Its touch range is 0-32767, not pixels, and `/info` answers 455.
+- BMW (fw867/hypercar#195, #244): the car dialled only while the phone was discoverable. Not seen on Toyota.

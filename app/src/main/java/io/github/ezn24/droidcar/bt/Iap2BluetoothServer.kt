@@ -50,7 +50,9 @@ class Iap2BluetoothServer(
          * CarPlayController.IAP2_IPHONE_UUID). The accessory side is ...decacaff.
          */
         val IPHONE_IAP2_UUID: UUID = UUID.fromString("00000000-deca-fade-deca-deafdecacafe")
-        private const val SDP_NAME = "iAP2"
+
+        /** The name an iPhone publishes. It was "iAP2" for cars until 2026-12-08; the CFMOTO reads the name (slipstream). */
+        private const val SDP_NAME = "Wireless iAP"
 
         /**
          * What an iPhone with wireless CarPlay advertises besides iAP2. Head units may use it to tell a CarPlay phone from
@@ -60,20 +62,14 @@ class Iap2BluetoothServer(
          */
         val CARPLAY_PHONE_UUID: UUID = UUID.fromString("2d8d2466-e14d-451c-88bc-7301abea291a")
         private const val CARPLAY_SDP_NAME = "CarPlay"
-
-        /** Service name the reference sender / a real iPhone publish for the smartBox. */
-        private const val ADAPTER_SDP_NAME = "Wireless iAP"
         private const val SESSION_TIMEOUT_MILLIS = 60_000L
+        private const val RELISTEN_MILLIS = 100L
         private val CHANNEL_REGEX = Regex("Channel:\\s*(-?\\d+)")
     }
 
     private var serverSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val markerSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val linkOrder by lazy { LinkOrders.of(context) }
-
-    /** SDP service name of the current listener. */
-    @Volatile
-    private var publishedName: String? = null
 
     /**
      * Set once an adapter session has handed over Wi-Fi credentials. The smartBox re-dials RFCOMM
@@ -97,14 +93,8 @@ class Iap2BluetoothServer(
             PackageManager.PERMISSION_GRANTED
 
     fun start(): Boolean {
-        val wantedName = if (AdapterMode.active) ADAPTER_SDP_NAME else SDP_NAME
-        if (running) {
-            if (wantedName == publishedName || activeChannel != null) return true
-            // Adapter mode was decided after the record went out under the other name
-            log("ADAPTER: re-publishing the phone iAP2 service as \"$wantedName\" (was \"$publishedName\")")
-            running = false
-            serverSocket.getAndSet(null)?.let { runCatching { it.close() } }
-        }
+        val wantedName = SDP_NAME
+        if (running) return true
         if (!hasPermission()) {
             log("BT: missing BLUETOOTH_CONNECT permission")
             return false
@@ -122,8 +112,8 @@ class Iap2BluetoothServer(
         return try {
             val listener = adapter.listenUsingRfcommWithServiceRecord(wantedName, IPHONE_IAP2_UUID)
             serverSocket.set(listener)
-            publishedName = wantedName
             running = true
+            if (!AdapterMode.active) linkOrder.published()
             // toString() looks like "ServerSocket: Type: TYPE_RFCOMM Channel: N": the reference implementation
             // uses channel 4 on the smartBox, and the channel number helps when debugging "head unit does not reconnect".
             log("BT: listening on $wantedName ($listener), waiting for the receiver to connect back...")
@@ -181,8 +171,35 @@ class Iap2BluetoothServer(
         }
     }
 
+    /**
+     * Bluetooth went off under the running listener (the user, or [BluetoothRestart]): publish again as soon as it is back.
+     * A car that reconnects looks for the service within a second.
+     */
+    private fun relisten(dead: BluetoothServerSocket) {
+        val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return
+        linkOrder.unpublished()
+        while (running && serverSocket.get() === dead) {
+            if (runCatching { adapter.isEnabled }.getOrDefault(false)) {
+                running = false
+                if (start()) return
+                running = true
+            }
+            try {
+                Thread.sleep(RELISTEN_MILLIS)
+            } catch (_: InterruptedException) {
+                return
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun acceptLoop(listener: BluetoothServerSocket) {
+        acceptCalls(listener)
+        if (running && serverSocket.get() === listener) relisten(listener)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun acceptCalls(listener: BluetoothServerSocket) {
         while (running && serverSocket.get() === listener) {
             val socket: BluetoothSocket =
                 try {
@@ -237,6 +254,7 @@ class Iap2BluetoothServer(
             log("BT: receiver connected name=$peerName, starting iAP2 sender session")
             BtSessionGate.lastPeerAddress = peerAddress
             if (peerAddress != null) {
+                if (!AdapterMode.active) linkOrder.carCalled(peerAddress)
                 io.github.ezn24.droidcar.cars.KnownCars
                     .selectCar(context, peerAddress, peerName)
             }
@@ -254,7 +272,7 @@ class Iap2BluetoothServer(
         val openedAt = android.os.SystemClock.elapsedRealtime()
         val listenMillis =
             when (address?.let { linkOrder.order(it) }) {
-                LinkOrder.CAR_FIRST -> LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS
+                LinkOrder.CAR_FIRST, LinkOrder.PHONE_DIALS -> LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS
                 LinkOrder.UNKNOWN -> LinkOrderPolicy.LISTEN_UNKNOWN_MILLIS
                 else -> 0L
             }
@@ -291,7 +309,7 @@ class Iap2BluetoothServer(
         } finally {
             activeChannel = null
             BtSessionGate.inboundActive = false
-            linkOrder.reportLink(address, channel, openedAt, log)
+            linkOrder.reportLink(address, channel, openedAt, carDialled = true, log = log)
             channel.close()
             log("SESSION ended, waiting for the receiver to reconnect (BT listener still running)")
         }
@@ -349,7 +367,7 @@ class Iap2BluetoothServer(
         closeHeldSockets()
         serverSocket.getAndSet(null)?.let { runCatching { it.close() } }
         markerSocket.getAndSet(null)?.let { runCatching { it.close() } }
-        publishedName = null
+        linkOrder.unpublished()
         log("BT: listener stopped")
     }
 }

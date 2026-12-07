@@ -335,6 +335,52 @@ class VirtualIap2LinkTest {
         )
     }
 
+    @Test
+    fun aCarThatOpensTheLinkGetsOneMarkerAndNoDetectBefore() {
+        val h = Harness()
+        h.link.armMib3(TunnelPolicy.Detect.ANSWER_ONLY)
+        h.clock += 60_000
+        h.link.onCarBytes(ByteArray(0))
+        assertTrue("never by ourselves: it rebooted a receiver (mcarplay#223)", h.controlSent.isEmpty())
+        h.link.onCarBytes(Iap2LinkEngine.MARKER)
+        assertEquals(listOf(Iap2LinkEngine.MARKER.toList()), h.controlSent.map { it.toList() })
+        h.controlSent.clear()
+        h.car.start(0)
+        h.exchangeUntilNormal()
+        assertEquals(Iap2LinkEngine.State.NORMAL, h.car.state)
+        assertTrue(h.controlFrames().map { it.second }.contains(0x1D00))
+    }
+
+    @Test
+    fun aSilentVwGetsOurMarkerAfterAMoment() {
+        val h = Harness()
+        h.link.armMib3(TunnelPolicy.Detect.IF_SILENT)
+        h.clock += TunnelPolicy.FALLBACK_MILLIS - 1
+        h.link.onCarBytes(ByteArray(0))
+        assertTrue(h.controlSent.isEmpty())
+        h.clock += 1
+        h.link.onCarBytes(ByteArray(0))
+        h.link.onCarBytes(ByteArray(0))
+        assertEquals(listOf(Iap2LinkEngine.MARKER.toList()), h.controlSent.map { it.toList() })
+    }
+
+    @Test
+    fun onlyAudiAndCarsThatWorkedAreProbedAtOnce() {
+        fun detect(
+            id: String,
+            version: String,
+            worked: Boolean = false,
+        ) = TunnelPolicy.detect(id, version, worked)
+        assertEquals(TunnelPolicy.Detect.AT_ONCE, detect("DELPHI AUDI 5163", "450.14.2"))
+        assertEquals(TunnelPolicy.Detect.AT_ONCE, detect("CarLetter CarPlay", "475.8.2", worked = true))
+        assertEquals(TunnelPolicy.Detect.IF_SILENT, detect("Volkswagen VW3260_", "320.17.3"))
+        assertEquals(TunnelPolicy.Detect.IF_SILENT, detect("Toppower VW4211", "320.17.3"))
+        assertEquals(TunnelPolicy.Detect.ANSWER_ONLY, detect("GUANGZHOU CHUANGRUI FA85", "475.8.2"))
+        assertEquals(false, TunnelPolicy.askForTunnelStream("CHUANGRUI FA85", "475.8.2", workedBefore = false, channelEnabled = false))
+        assertEquals(true, TunnelPolicy.askForTunnelStream("CHUANGRUI FA85", "475.8.2", workedBefore = false, channelEnabled = true))
+        assertEquals(true, TunnelPolicy.askForTunnelStream("DiPlay", "950.7.1", workedBefore = false, channelEnabled = false))
+    }
+
     /** Key type OID of an elliptic-curve certificate (MFi 3.0 chip) inside an otherwise empty one. */
     private val ecCertificate =
         ByteArray(300) + byteArrayOf(0x06, 0x07, 0x2A, 0x86.toByte(), 0x48, 0xCE.toByte(), 0x3D, 0x02, 0x01) + ByteArray(300)
