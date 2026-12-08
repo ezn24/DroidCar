@@ -194,3 +194,42 @@ Sailplay went back to the old form for them, unverified. So no general switch.
 - Issue #2: the same reporter tried HyperCar (fw867/hypercar#251). Silent dial with HFP / A2DP kept: the car spoke after
   138 ms and sent its Wi-Fi credentials about a second later; that round failed joining the Wi-Fi. They mention one earlier
   connection with a black screen, without a log. So Bluetooth is not that car's problem.
+
+## Fourth round (2026-12-09): issue #1 again and issue #3 (BMW F20, iDrive 6)
+
+About 35 more senders, receivers and firmware notes were searched, the ones below read in detail. Facts from their code and
+notes, nothing reproduced. Implemented the same day, unverified on a car (AGENTS.md sections 5 and 9): calmer Bluetooth restarts
+and dials, one RECORD on iDrive 6, the Bluetooth capture. Not done: dropping HFP / A2DP while waiting, insecure RFCOMM.
+
+| Project | Licence | What it adds |
+| --- | --- | --- |
+| [tomislav177/x1-drive](https://github.com/tomislav177/x1-drive) | none: facts only | Samsung S25 (Android 17, no root) to BMW X1 F48 EntryNav2, works |
+| [jjuugk/CarPToCarL](https://github.com/jjuugk/CarPToCarL) `docs/archive/bmw-fork-port-20261108.md` | check before copying | BMW G38 NBT Evo, 670 s of streaming |
+| [blazinsheath/highland-mirror](https://github.com/blazinsheath/highland-mirror) | Apache-2.0 / MIT | slipstream fork, Samsung S25+ to a CFMOTO U10 (a different dash) |
+| [LordixDemon/pixel-carplay-watch-bt](https://github.com/LordixDemon/pixel-carplay-watch-bt) | check before copying | AOSP patches for NBT Evo: Audio bit in the class of device, CarPlay records first in SDP, channel 19 |
+| [joeyQuery/MHI2-wirelessCarPlay](https://github.com/joeyQuery/MHI2-wirelessCarPlay) | none: facts only | receiver firmware (MH2p): checks EIR and SDP of the phone before any iAP2 |
+| [wangxso/mcarplay](https://github.com/wangxso/mcarplay) `docs/DIAGNOSTICS.md` | see above | reads a Bluetooth HCI capture: who opened the link, EIR, SDP queries of the car |
+
+### CFMOTO 1000MT-X
+
+- The hang-up without a byte is known: slipstream's early versions got it after 20-411 ms, a real iPhone after 62 ms. It
+  is not proof of a refusal.
+- In the first captures the bike spoke only on a Bluetooth link it had opened itself. Later runs contradict a strict
+  rule: 9 of 17 working runs followed a page by the phone, all within 0.9 s.
+- The bike withdraws `...caff` after a failed or ended session; restarting the bike republishes it. Once it took one
+  restart per session. In the issue #1 log one dial was accepted and the next six refused within 50-250 ms, which fits.
+- Five fast Bluetooth cycles made the bike stop answering; every 20-60 s did not. Our eight restarts in a row may do harm.
+- The verdict "CarPlay phone" is probably made at pairing and kept.
+
+### iDrive 6 (NBT Evo) and EntryNav2
+
+- "Apple CarPlay not supported" is decided from EIR / SDP before iAP2. All three phone services must be up before pairing;
+  a verdict from an earlier pairing stays until the phone is deleted **in the car**. In the issue #3 log the car was first
+  connected while CarLife was selected, so without our services.
+- The car dials `...cafe`. x1-drive leaves the phone's own dial off, HyperCar dials at most once.
+- HFP / A2DP is contradictory: CarPToCarL keeps dropping them until the car has dialled, x1-drive drops them once before
+  listening, HyperCar leaves them up. All three report working cars.
+- x1-drive listens with the insecure RFCOMM call by default; CarPToCarL and slipstream use the secure one, so it is not
+  required everywhere.
+- Second RECORD: on NBT Evo it closes the event channel after 3-17 ms. Audio SETUP has to come before the only RECORD
+  (HyperCar `nbtAudioFirst`, CarPToCarL `StreamOrderMemory`). DroidCar sent two until 2026-12-09.

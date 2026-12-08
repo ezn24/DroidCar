@@ -531,6 +531,11 @@ class CarAppConnection(
             val wrapper = w as? TemplateWrapper ?: return@call
             if (seq < appliedSeq) return@call
             appliedSeq = seq
+            if (TemplateQuirks.isOwnErrorScreen(wrapper.id)) {
+                val text = (wrapper.template as? androidx.car.app.model.MessageTemplate)?.message?.toString()
+                failAsScreen(text ?: context.getString(R.string.carhost_carapp_error_stopped, info.label))
+                return@call
+            }
             val stack = runCatching { wrapper.templateInfosForScreenStack }.getOrNull().orEmpty()
             val refresh =
                 templateId != null &&
@@ -679,6 +684,21 @@ class CarAppConnection(
         status = Status.FAILED
         error = message
         if (starting) onStartFailed?.invoke(permanent, reason)
+    }
+
+    /** The app replaced its map by its own error screen after it had worked: a new session brings the map back. */
+    var onBroken: ((reason: String) -> Unit)? = null
+
+    /** The app is up but shows its own error screen. At the start that is a failed start, later [onBroken]. */
+    private fun failAsScreen(text: String) {
+        Log.w(TAG, "${info.packageName}: $text")
+        val up = if (readyAt == 0L) 0L else android.os.SystemClock.elapsedRealtime() - readyAt
+        readyAt = 0L
+        cleanup()
+        unbind()
+        status = Status.FAILED
+        error = text
+        if (TemplateQuirks.brokeLater(up)) onBroken?.invoke(text.take(160)) else onStartFailed?.invoke(false, text.take(160))
     }
 
     private fun cleanup() {

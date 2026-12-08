@@ -146,4 +146,9 @@ interface ICarInput {
     // Ends every touch still held (appended last) and returns how many there were. A finger whose UP never came used to
     // swallow all later taps, also in the next sessions, because this service outlives them.
     int releaseTouches();
+
+    // Bluetooth capture (appended last): a system bug report made by `bugreportz` lies in the shell's own folder, and the
+    // Bluetooth log itself is readable on some phones ("" = that one). Anything else is refused; null = not there.
+    ParcelFileDescriptor openBluetoothReport(String path);
+    void deleteBluetoothReport(String path);
 }

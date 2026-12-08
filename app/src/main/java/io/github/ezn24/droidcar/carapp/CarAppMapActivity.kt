@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.SessionController
 
 /**
@@ -141,8 +142,28 @@ class CarAppMapActivity : ComponentActivity() {
         connection =
             CarAppConnection(this, info, runtime).also { conn ->
                 conn.onStartFailed = { permanent, reason -> onStartFailed(info, permanent, reason) }
+                conn.onBroken = { reason -> onBroken(info, reason) }
                 conn.connect()
             }
+    }
+
+    /** Its car UI worked until now: open it again, however often, instead of giving it up for the phone app. */
+    private fun onBroken(
+        info: CarAppInfo,
+        reason: String,
+    ) {
+        SessionController.appendLog("CARAPP: ${info.packageName} car UI broke ($reason), opening it again")
+        android.widget.Toast
+            .makeText(this, getString(R.string.carapp_reopening, info.label), android.widget.Toast.LENGTH_LONG)
+            .show()
+        reconnectSoon(info)
+    }
+
+    private fun reconnectSoon(info: CarAppInfo) {
+        window.decorView.postDelayed({
+            val conn = connection
+            if (!isDestroyed && conn?.info?.service == info.service) conn.connect()
+        }, RETRY_DELAY_MS)
     }
 
     private var retried: ComponentName? = null
@@ -160,10 +181,7 @@ class CarAppMapActivity : ComponentActivity() {
         if (!permanent && retried != info.service) {
             retried = info.service
             SessionController.appendLog("CARAPP: retrying ${info.packageName} once")
-            window.decorView.postDelayed({
-                val conn = connection
-                if (!isDestroyed && conn?.info?.service == info.service) conn.connect()
-            }, RETRY_DELAY_MS)
+            reconnectSoon(info)
             return
         }
         fallBackToPhoneApp(info.packageName, permanent)

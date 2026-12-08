@@ -103,6 +103,18 @@ object LogExporter {
         context: Context,
         fallbackText: String,
         scope: Scope,
+    ): String {
+        runCatching {
+            io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                .beforeCopy(context)
+        }
+        return content(context, fallbackText, scope)
+    }
+
+    private fun content(
+        context: Context,
+        fallbackText: String,
+        scope: Scope,
     ): String =
         buildString {
             appendLine("DroidCar runtime log")

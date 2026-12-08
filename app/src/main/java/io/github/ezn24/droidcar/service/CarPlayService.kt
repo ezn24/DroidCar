@@ -67,7 +67,7 @@ class CarPlayService : Service() {
                 SessionController.isStreaming() -> fileLog("SVC: streaming started; cancelling the leave-car teardown")
                 SessionController.isSessionRunning() -> {
                     fileLog(
-                        "SVC: car Bluetooth disconnect not recovered within ${AUTO_STOP_GRACE_MILLIS / 1000}s; tearing the " +
+                        "SVC: car Bluetooth disconnect not recovered within ${autoStopGrace() / 1000}s; tearing the " +
                             "session down",
                     )
                     SessionController.disconnect(applicationContext)
@@ -78,12 +78,14 @@ class CarPlayService : Service() {
 
     private fun scheduleAutoStop() {
         mainHandler.removeCallbacks(autoStopRunnable)
-        mainHandler.postDelayed(autoStopRunnable, AUTO_STOP_GRACE_MILLIS)
+        mainHandler.postDelayed(autoStopRunnable, autoStopGrace())
         fileLog(
             "SVC: car Bluetooth disconnected while connecting; tearing the session down only if not recovered within " +
-                "${AUTO_STOP_GRACE_MILLIS / 1000}s",
+                "${autoStopGrace() / 1000}s",
         )
     }
+
+    private fun autoStopGrace() = if (SessionController.startedByCar) AUTO_STOP_GRACE_MILLIS else AUTO_STOP_MANUAL_MILLIS
 
     private fun cancelPendingAutoStop() = mainHandler.removeCallbacks(autoStopRunnable)
 
@@ -189,7 +191,7 @@ class CarPlayService : Service() {
                         io.github.ezn24.droidcar.cars.KnownCars
                             .lastProtocolFor(app, it)
                     }
-                SessionController.startConnection(app, lastProtocol)
+                SessionController.startConnection(app, lastProtocol, byCar = true)
             }
         }
         return START_STICKY
@@ -310,6 +312,12 @@ class CarPlayService : Service() {
          * repeatedly).
          */
         private const val AUTO_STOP_GRACE_MILLIS = 60_000L
+
+        /**
+         * A connection the user started waits longer: with the pairing deleted the car is gone for minutes, and our services
+         * must be up when it is paired again (issues #1 and #3: gone after 60 s).
+         */
+        private const val AUTO_STOP_MANUAL_MILLIS = 10 * 60_000L
 
         /**
          * Mirroring mode: written by MainActivity after authorization; the virtual display can only be created once the service

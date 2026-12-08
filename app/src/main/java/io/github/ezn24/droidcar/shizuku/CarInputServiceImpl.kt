@@ -1510,6 +1510,34 @@ class CarInputServiceImpl(
 
     private val discoverable by lazy { ShellDiscoverable(::shellContext, ::fileLog) }
 
+    private val bluetoothLogs = listOf("/data/log/bt/btsnoop_hci.log", "/data/misc/bluetooth/logs/btsnoop_hci.log")
+
+    override fun openBluetoothReport(path: String): android.os.ParcelFileDescriptor? {
+        val files = if (path.isEmpty()) bluetoothLogs.map { java.io.File(it) } else listOfNotNull(bugReport(path))
+        return files.firstNotNullOfOrNull { file ->
+            runCatching {
+                android.os.ParcelFileDescriptor
+                    .open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+                    .takeIf { file.length() > 0 }
+            }.getOrNull()
+        }
+    }
+
+    override fun deleteBluetoothReport(path: String) {
+        val file = bugReport(path) ?: return
+        runCatching { file.delete() }
+        // The report's text version lies next to it under the same name
+        runCatching { java.io.File(file.path.removeSuffix(".zip") + ".txt").delete() }
+    }
+
+    /** Only what bugreportz writes: a zip called bugreport- / dumpstate- in the shell's folder. */
+    private fun bugReport(path: String): java.io.File? =
+        runCatching { java.io.File(path).canonicalFile }.getOrNull()?.takeIf {
+            it.path.contains("com.android.shell/files/bugreports/") &&
+                it.name.endsWith(".zip") &&
+                (it.name.startsWith("bugreport") || it.name.startsWith("dumpstate"))
+        }
+
     override fun setDiscoverable(
         on: Boolean,
         seconds: Int,

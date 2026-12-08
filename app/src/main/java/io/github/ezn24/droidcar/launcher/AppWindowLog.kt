@@ -53,8 +53,14 @@ internal object AppWindowLog {
         val screens = screensOf(pkg, Shell.exec("dumpsys activity activities", timeoutMs = 4_000).output)
         val secure = forbidsCapture(pkg, Shell.exec("dumpsys window windows", timeoutMs = 4_000).output)
         val black = if (inFront) blackPercent() else null
+        // The car UI is DroidCar's own activity, the app has no screen there (the 2026-12-09 drive read "closed itself?")
+        val carUi =
+            io.github.ezn24.droidcar.carapp.CarAppMapActivity
+                .isShowingOn(display)
         val line =
-            "opened on #$display: ${screens.joinToString("; ").ifEmpty { "no screen anywhere (closed itself?)" }} " +
+            "opened on #$display${if (carUi) " as car UI" else ""}: ${screens.joinToString(
+                "; ",
+            ).ifEmpty { if (carUi) "no phone screen" else "no screen anywhere (closed itself?)" }} " +
                 "secure=$secure black=${black?.let { "$it%" } ?: "?"}" +
                 if (inFront) "" else " (not in front any more)"
         if (lastLine.put(pkg, line) == line) return

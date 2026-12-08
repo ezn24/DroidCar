@@ -3,6 +3,7 @@ package io.github.ezn24.droidcar.bt
 import io.github.ezn24.droidcar.bt.LinkOrderPolicy.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -118,19 +119,54 @@ class LinkOrderPolicyTest {
 
     @Test
     fun aCarThatWasJustPairedKeepsItsLink() {
+        // Issue #3: an iDrive 6 dropped the link 1 s after our call, 9 s into the pairing
         val p = policy()
-        p.paired(car)
+        p.pairing(car, true)
         p.linkUp(car)
+        time += 30_000
+        assertEquals("the code is being confirmed", Step.Wait, p.step())
+        p.paired(car)
         time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.PAIRED_CALL_MILLIS
         assertEquals(silent, p.step())
         p.fails()
-        time += 20_000
-        assertEquals("the driver may have chosen CarPlay meanwhile", silent, p.step())
-        p.fails()
-        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
-        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals("no restart now", Step.Wait, p.step())
         time += LinkOrderPolicy.PAIRED_MILLIS
         assertEquals(Step.RestartBluetooth, p.step())
+    }
+
+    @Test
+    fun aCarThatIsNotConnectedGetsTimeToConnectItself() {
+        val p = policy()
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.UNLINKED_GRACE_MILLIS - 1
+        assertEquals(Step.Wait, p.step())
+        time += 1
+        assertEquals(silent, p.step())
+        p.linkUp(car)
+        p.fails()
+        p.linkDown(car)
+        time += LinkOrderPolicy.UNLINKED_GRACE_MILLIS
+        assertEquals("not every few seconds", Step.Wait, p.step())
+        time += LinkOrderPolicy.UNLINKED_DIAL_MILLIS
+        assertEquals(silent, p.step())
+    }
+
+    @Test
+    fun theDriverIsToldOnceToPairAgain() {
+        shizuku = false
+        val p = policy()
+        p.linkSeen(car)
+        time += LinkOrderPolicy.GRACE_MILLIS
+        p.step()
+        assertNull(p.takeAdvice(car))
+        p.fails()
+        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
+        assertEquals(oldWay, p.step())
+        assertEquals(LinkOrderPolicy.Advice.PAIR_AGAIN, p.takeAdvice(car))
+        assertNull(p.takeAdvice(car))
     }
 
     @Test
@@ -167,35 +203,54 @@ class LinkOrderPolicyTest {
     }
 
     @Test
-    fun aCarThatCallsAndHangsUpGetsANewLinkAtOnceAndKeepsItsProfiles() {
+    fun aCarThatCallsAndHangsUpGetsFewNewLinksAndKeepsItsProfiles() {
         val p = policy()
-        // A fresh pairing does not delay it
-        p.paired(car)
-        repeat(LinkOrderPolicy.RENEWALS_PER_WINDOW) {
-            p.callsAndHangsUp()
-            assertEquals(Step.RestartBluetooth, p.step())
-            p.restarted(car, ok = true)
-        }
         p.callsAndHangsUp()
-        assertEquals("not without a pause", Step.Wait, p.step())
-        assertEquals(LinkOrder.CAR_FIRST_GUESS, stored[car])
-        repeat(LinkOrderPolicy.MAX_RENEWALS - LinkOrderPolicy.RENEWALS_PER_WINDOW) {
-            time += LinkOrderPolicy.RENEWAL_WINDOW_MILLIS
+        assertEquals("it may call again on this link", Step.Wait, p.step())
+        repeat(LinkOrderPolicy.MAX_RESTARTS) {
+            time += LinkOrderPolicy.RENEW_AFTER_MILLIS
             assertEquals(Step.RestartBluetooth, p.step())
+            assertNull(p.takeAdvice(car))
             p.restarted(car, ok = true)
             p.callsAndHangsUp()
         }
-        time += LinkOrderPolicy.PAIRED_MILLIS
-        assertEquals("the last link is only called", silentCaller, p.step())
+        assertEquals(LinkOrder.CAR_FIRST_GUESS, stored[car])
+        time += LinkOrderPolicy.RENEW_AFTER_MILLIS
+        assertEquals("no third restart", silentCaller, p.step())
+        assertEquals(LinkOrderPolicy.Advice.RESTART_CAR, p.takeAdvice(car))
         p.fails()
         time += 600_000
         assertEquals("never the old way", silentCaller, p.step())
+        assertNull(p.takeAdvice(car))
+    }
+
+    @Test
+    fun aSecondCallOnTheSameLinkDelaysTheNewOne() {
+        // First pairing of an iPhone: eight calls within 20 s before the one that worked
+        val p = policy()
+        p.callsAndHangsUp()
+        time += LinkOrderPolicy.RENEW_AFTER_MILLIS - 1_000
+        p.carCalled(car)
+        p.hungUp(car, 60, 0, weSpokeFirst = false)
+        time += 2_000
+        assertEquals(Step.Wait, p.step())
+    }
+
+    @Test
+    fun aFreshPairingIsNotCutByARestart() {
+        // Issue #1: the pairing was gone after Bluetooth restarted 20 s into it
+        val p = policy()
+        p.paired(car)
+        p.callsAndHangsUp()
+        time += LinkOrderPolicy.RENEW_AFTER_MILLIS
+        assertEquals(Step.Wait, p.step())
     }
 
     @Test
     fun aCallerThatStaysQuietOnANewLinkIsCalled() {
         val p = policy()
         p.callsAndHangsUp()
+        time += LinkOrderPolicy.RENEW_AFTER_MILLIS
         assertEquals(Step.RestartBluetooth, p.step())
         p.restarted(car, ok = true)
         p.published()
@@ -225,7 +280,7 @@ class LinkOrderPolicyTest {
         val p = policy()
         p.callsAndHangsUp()
         assertEquals(Step.Wait, p.step())
-        time += LinkOrderPolicy.GRACE_MILLIS
+        time += LinkOrderPolicy.RENEW_AFTER_MILLIS
         assertEquals(silentCaller, p.step())
     }
 

@@ -217,6 +217,24 @@
     <string name="screen_108" formatted="false">Allow permission</string>
     <string name="wifi_password_copied">Hotspot password copied (%1$d characters). Paste it into the password field.</string>
     <string name="logs_copied">Copied %1$d characters of logs</string>
+    <string name="advice_restart_car">The car keeps ending the connection. Switch the car or its screen off and on, and leave DroidCar running</string>
+    <string name="advice_pair_again">No answer from the car. If it says CarPlay is not supported, delete this phone in the car, delete the car on the phone, then pair again while DroidCar is waiting</string>
+    <string name="btcap_title">Bluetooth capture</string>
+    <string name="btcap_subtitle">Shows why a car refuses the connection</string>
+    <string name="btcap_message_no_shizuku">Start Shizuku first, or pick a system bug report you made yourself.</string>
+    <string name="btcap_analyse">Analyse now</string>
+    <string name="btcap_file">Choose a report</string>
+    <string name="btcap_running">Analysing</string>
+    <string name="btcap_done">Done. The result is also in the session log.</string>
+    <string name="btcap_no_report">No system report could be made or read. Make one in the developer options (Take bug report), then choose the file here.</string>
+    <string name="btcap_no_capture">The report has no HCI log. Switch Bluetooth off and on, try to connect, then analyse again.</string>
+    <string name="btcap_nothing">No Bluetooth history was found. Try to connect first.</string>
+    <string name="carapp_reopening">%1$s had a problem and is reopening. If this keeps happening, search on the phone</string>
+    <string name="btcap_switch">Add to the log automatically</string>
+    <string name="btcap_empty">Nothing analysed yet</string>
+    <string name="btcap_copied">Bluetooth capture copied</string>
+    <string name="btcap_exported">Saved to %1$s</string>
+    <string name="btcap_message">When CarPlay does not connect, and whenever you copy or export the log after an attempt, the Bluetooth steps are added. Names, numbers and keys are left out of them. With the HCI log of the developer options on, Analyse now also reads that, which takes a few minutes.</string>
     <string name="report_title">Report a problem</string>
     <string name="report_subtitle">Open a GitHub issue with phone, version and log filled in</string>
     <string name="report_message">Fills in phone, versions and protocol and copies the log to the clipboard. You need to be signed in to GitHub in the browser.</string>

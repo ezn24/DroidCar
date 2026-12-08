@@ -787,6 +787,16 @@ private fun DiagPage(
                 onToggle = { model.logExpanded = !model.logExpanded },
             ) { LogPanel(model) }
         }
+        item {
+            ExpandableCard(
+                title = stringResource(R.string.btcap_title),
+                subtitle = stringResource(R.string.btcap_subtitle),
+                icon = R.drawable.ic_terminal,
+                expanded = model.btCaptureExpanded,
+                onToggle = { model.btCaptureExpanded = !model.btCaptureExpanded },
+                modifier = Modifier.padding(top = Defaults.SpaceSmall),
+            ) { BtCapturePanel(model) }
+        }
         item { SectionTitle(stringResource(R.string.hero_diag_tools)) }
         item {
             val screenshot: @Composable (Shape) -> Unit = { s ->
@@ -875,7 +885,16 @@ private fun DiagPage(
                     shape = s,
                 )
             }
-            val rows = listOfNotNull(screenshot, shell, bridge.takeIf { model.bridgeVisible }, report, update, autoUpdate, disclaimer)
+            val rows =
+                listOfNotNull(
+                    screenshot,
+                    shell,
+                    bridge.takeIf { model.bridgeVisible },
+                    report,
+                    update,
+                    autoUpdate,
+                    disclaimer,
+                )
             SettingsGroup(rows)
         }
         item {
@@ -961,7 +980,7 @@ private fun LogPanel(model: PhoneUiModel) {
 }
 
 @Composable
-private fun RoundAction(
+internal fun RoundAction(
     icon: Int,
     description: String,
     onClick: () -> Unit,

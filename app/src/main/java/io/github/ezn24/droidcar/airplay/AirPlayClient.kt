@@ -2721,8 +2721,22 @@ class AirPlayClient(
         return ScreenStreamInfo(connectionId, dataPort, cipher)
     }
 
+    /** This receiver takes RECORD once ([StreamOrder]): streams that join later go without. */
+    val oneRecord: Boolean get() = StreamOrder.oneRecord("$headUnit ${receiverIdentity()}")
+
+    @Volatile
+    private var recorded = false
+
     /** RECORD: activates the session (receiver onSessionActive). The path is the relative `/` (same as catplay record()). */
-    fun record(): Boolean =
+    fun record(): Boolean {
+        if (recorded && oneRecord) {
+            log("AIRPLAY: no second RECORD for this head unit")
+            return true
+        }
+        return sendRecord().also { if (it) recorded = true }
+    }
+
+    private fun sendRecord(): Boolean =
         try {
             val (statusLine, _) =
                 request(

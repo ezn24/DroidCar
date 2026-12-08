@@ -50,7 +50,21 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         if (linkAddress != null && !lowEnergy) {
             // CarPlay: who calls whom depends on when this link came up
             val orders = LinkOrders.of(app)
-            if (action == BluetoothDevice.ACTION_ACL_CONNECTED) orders.linkUp(linkAddress) else orders.linkDown(linkAddress)
+            if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
+                orders.linkUp(linkAddress)
+                val kind = runCatching { device.bluetoothClass }.getOrNull()
+                if (!AutoCandidates.isPersonal(kind?.majorDeviceClass, kind?.deviceClass)) {
+                    io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                        .onCarLinked(app, linkAddress)
+                }
+            } else {
+                orders.linkDown(linkAddress)
+                val chosen = TargetDevicePrefs.get(app)
+                if (chosen != null && TargetDevicePrefs.matches(chosen, linkAddress)) {
+                    io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                        .onSetback(app)
+                }
+            }
             val target = TargetDevicePrefs.get(app)
             if (action == BluetoothDevice.ACTION_ACL_CONNECTED && (target == null || TargetDevicePrefs.matches(target, linkAddress))) {
                 Discoverable.linkUp()

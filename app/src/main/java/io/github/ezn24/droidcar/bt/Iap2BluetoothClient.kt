@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Once connected it reuses exactly the same sender bring-up as the test bench ([Iap2SenderSession]),
  * and on success calls [onEndpoint] to hand over the hotspot credentials and the AirPlay endpoint.
  */
-class Iap2BluetoothClient(
+class Iap2BluetoothClient internal constructor(
     private val context: Context,
     private val log: (String) -> Unit,
     private val onEndpoint: (Iap2SenderSession.CarPlayEndpoint) -> Unit = {},
@@ -46,6 +46,8 @@ class Iap2BluetoothClient(
     private val onGeneration: (ReceiverProfile.LinkGeneration) -> Unit = {},
     /** Target head unit (read dynamically: no link restart needed after selection, it takes effect on the next attempt). */
     private val targetProvider: () -> TargetDevicePrefs.Target? = { null },
+    /** Our own means are used up with this car: what the driver can do. */
+    private val onAdvice: (LinkOrderPolicy.Advice) -> Unit = {},
 ) {
     companion object {
         /**
@@ -170,6 +172,10 @@ class Iap2BluetoothClient(
         val address = device.address
         if (linkLookedUp.add(address) && BtProfiles.connectedNames(context, address).isNotEmpty()) linkOrder.linkSeen(address)
         val step = linkOrder.next(address) { BluetoothRestart.possible(context) }
+        linkOrder.takeAdvice(address)?.let {
+            log("LINK: nothing more to try from here with $name - $it")
+            onAdvice(it)
+        }
         if (step != LinkOrderPolicy.Step.RestartBluetooth) return step
         if (!running || generation.get() != myGeneration) return LinkOrderPolicy.Step.Wait
         log("LINK: $name has not started CarPlay on this Bluetooth connection - restarting the phone's Bluetooth for a new one")
@@ -178,6 +184,48 @@ class Iap2BluetoothClient(
     }
 
     val isRunning: Boolean get() = running
+
+    /** Pairing runs or just ended, also when it was started in Android's settings or on the car. */
+    private val bondReceiver =
+        object : android.content.BroadcastReceiver() {
+            override fun onReceive(
+                receiverContext: Context,
+                intent: android.content.Intent,
+            ) {
+                @Suppress("DEPRECATION")
+                val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
+                when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
+                    BluetoothDevice.BOND_BONDING -> linkOrder.pairing(device.address, true)
+                    BluetoothDevice.BOND_NONE -> linkOrder.pairing(device.address, false)
+                    BluetoothDevice.BOND_BONDED -> {
+                        linkOrder.paired(device.address)
+                        val target = targetProvider()
+                        if (target == null || TargetDevicePrefs.matches(target, device.address)) {
+                            log("LINK: paired just now (${device.address}) - if the car asks, choose Apple CarPlay")
+                        }
+                    }
+                }
+            }
+        }
+    private var bondReceiverUp = false
+
+    @Synchronized
+    private fun watchBonds(on: Boolean) {
+        if (on == bondReceiverUp) return
+        bondReceiverUp = on
+        runCatching {
+            if (on) {
+                ContextCompat.registerReceiver(
+                    context,
+                    bondReceiver,
+                    android.content.IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED),
+                    ContextCompat.RECEIVER_EXPORTED,
+                )
+            } else {
+                context.unregisterReceiver(bondReceiver)
+            }
+        }
+    }
 
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
@@ -204,6 +252,7 @@ class Iap2BluetoothClient(
         skippedNoService.clear()
         linkLookedUp.clear()
         linkOrder.started()
+        watchBonds(true)
         running = true
         val myGeneration = generation.incrementAndGet()
         val target = targetProvider()
@@ -233,7 +282,6 @@ class Iap2BluetoothClient(
             } ?: return
         var lastFailureLogAt = 0L
         var failingSince = 0L
-        var unpairedTarget: String? = null
         while (running && generation.get() == myGeneration) {
             // Quiet mode (enabled after the 2026-10-10 user test): fully silent during a session, no connection attempts/logs at all:
             //  - inboundActive: a receiver is connecting to us (two RFCOMM links step on each other; Audi measured a messy double session)
@@ -245,16 +293,6 @@ class Iap2BluetoothClient(
                 continue
             }
             val candidates = candidateDevices(adapter)
-            targetProvider()?.let { target ->
-                if (candidates.isEmpty()) {
-                    // With Bluetooth off the list is empty too
-                    if (adapter.isEnabled) unpairedTarget = target.address
-                } else if (TargetDevicePrefs.matches(target, unpairedTarget)) {
-                    unpairedTarget = null
-                    log("LINK: ${target.name} was paired just now - if the car asks, choose Apple CarPlay")
-                    linkOrder.paired(target.address)
-                }
-            }
             if (candidates.isEmpty()) {
                 log("BT-C: no paired Bluetooth devices; pair with the head unit in system settings first")
                 sleepQuietly(RETRY_DELAY_MILLIS * 3)
@@ -263,7 +301,7 @@ class Iap2BluetoothClient(
             var connected: BluetoothSocket? = null
             var connectedListen = 0L
             var usedOldWay = false
-            for (device in candidates) {
+            for (device in toTry(candidates)) {
                 if (!running || generation.get() != myGeneration) return
                 val name =
                     try {
@@ -359,6 +397,32 @@ class Iap2BluetoothClient(
             sleepQuietly(RETRY_DELAY_MILLIS)
         }
         log("BT-C: client stopped")
+    }
+
+    /**
+     * Without a chosen car: the ones connected right now, if any; earphones never (many carry the same iAP2 service). Paging
+     * one absent device after the other took 50 s per round while the BMW of issue #3 was connected and waiting.
+     */
+    @SuppressLint("MissingPermission")
+    private fun toTry(candidates: List<BluetoothDevice>): List<BluetoothDevice> {
+        if (targetProvider() != null) return candidates
+        val cars =
+            candidates.filter { device ->
+                val kind = runCatching { device.bluetoothClass }.getOrNull()
+                if (!AutoCandidates.isPersonal(kind?.majorDeviceClass, kind?.deviceClass)) return@filter true
+                if (skippedNoService.add(device.address)) log("BT-C: skipping a headset, speaker or watch (${device.address})")
+                false
+            }
+        for (device in cars) {
+            if (linkLookedUp.add(device.address) && BtProfiles.connectedNames(context, device.address).isNotEmpty()) {
+                linkOrder.linkSeen(device.address)
+            }
+        }
+        return AutoCandidates.pick(
+            cars,
+            linked = { linkOrder.isLinked(it.address) },
+            knownToWork = { linkOrder.order(it.address) != LinkOrder.UNKNOWN },
+        )
     }
 
     /**
@@ -550,6 +614,8 @@ class Iap2BluetoothClient(
             runCatching { socket.close() }
             address?.let { linkOrder.dialEnded(it) }
             linkOrder.reportLink(address, channel, openedAt, carDialled = false, log = log)
+            io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                .onSetback(context)
             channel.close()
             log("BT-C: session round ended (client still running, will reconnect automatically)")
         }
@@ -573,6 +639,7 @@ class Iap2BluetoothClient(
         // Increment the generation: even if a thread is stuck in connect() it will later kill itself on generation mismatch and not
         // revive on the next start
         generation.incrementAndGet()
+        watchBonds(false)
         currentSocket.getAndSet(null)?.let { runCatching { it.close() } }
         activeChannel?.let { runCatching { it.close() } }
         thread?.interrupt()

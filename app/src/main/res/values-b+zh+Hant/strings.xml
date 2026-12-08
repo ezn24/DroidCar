@@ -217,6 +217,24 @@
     <string name="screen_108" formatted="false">去授權</string>
     <string name="wifi_password_copied">已複製熱點密碼（%1$d 位），可貼上到密碼框</string>
     <string name="logs_copied">已複製 %1$d 字元日誌</string>
+    <string name="advice_restart_car">車機一直掛斷。請把車輛或車機螢幕關掉再打開，DroidCar 保持執行</string>
+    <string name="advice_pair_again">車機沒有回應。如果車機顯示不支援 CarPlay，請在車機和手機兩邊都刪除配對，並在 DroidCar 等待連線時重新配對</string>
+    <string name="btcap_title">藍牙記錄</string>
+    <string name="btcap_subtitle">找出車機拒絕連線的原因</string>
+    <string name="btcap_message_no_shizuku">請先啟動 Shizuku，或選擇你自己產生的系統錯誤報告。</string>
+    <string name="btcap_analyse">立即分析</string>
+    <string name="btcap_file">選擇報告</string>
+    <string name="btcap_running">正在分析</string>
+    <string name="btcap_done">分析完成，結果也已加入會話日誌。</string>
+    <string name="btcap_no_report">無法產生或讀取系統報告。請在開發人員選項產生錯誤報告，再到這裡選擇檔案。</string>
+    <string name="btcap_no_capture">報告裡沒有 HCI 記錄。請關閉並重新開啟藍牙，嘗試連線後再分析。</string>
+    <string name="btcap_nothing">找不到藍牙連線記錄，請先嘗試連線。</string>
+    <string name="carapp_reopening">%1$s 出了問題，正在重新開啟。如果一直發生，請在手機上搜尋</string>
+    <string name="btcap_switch">自動加入日誌</string>
+    <string name="btcap_empty">還沒有分析結果</string>
+    <string name="btcap_copied">已複製藍牙記錄</string>
+    <string name="btcap_exported">已儲存到 %1$s</string>
+    <string name="btcap_message">CarPlay 連不上時，以及嘗試連線後複製或匯出日誌時，會自動加入藍牙連線步驟，不含名稱、號碼或金鑰。如果在開發人員選項開啟了 HCI 記錄，「立即分析」會一併讀取，需要幾分鐘。</string>
     <string name="report_title">回報問題</string>
     <string name="report_subtitle">在 GitHub 提交問題，自動填好機型、版本和日誌</string>
     <string name="report_message">自動填好機型、版本和協議，日誌複製到剪貼簿。需要在瀏覽器登入 GitHub。</string>

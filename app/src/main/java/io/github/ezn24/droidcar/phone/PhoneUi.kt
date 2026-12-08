@@ -178,6 +178,9 @@ class PhoneUiModel {
     var onDisclaimer: () -> Unit = {}
     var onCheckUpdate: () -> Unit = {}
     var onReport: () -> Unit = {}
+    var onBtCaptureFile: () -> Unit = {}
+    var onSnack: (String) -> Unit = {}
+    var btCaptureExpanded by mutableStateOf(false)
     val appVersion = UiText()
 
     // ---- Snackbar ----

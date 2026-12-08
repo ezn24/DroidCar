@@ -361,6 +361,8 @@ class Iap2BluetoothServer(
             activeChannel = null
             BtSessionGate.inboundActive = false
             linkOrder.reportLink(address, channel, openedAt, carDialled = true, log = log)
+            io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                .onSetback(context)
             channel.close()
             log("SESSION ended, waiting for the receiver to reconnect (BT listener still running)")
         }

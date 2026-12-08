@@ -214,6 +214,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /** A system bug report made by hand, for phones that do not let DroidCar make one. */
+    private val btCapturePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                val started =
+                    io.github.ezn24.droidcar.bt.capture.BluetoothCapture.start(applicationContext) {
+                        io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                            .analyse(applicationContext, uri)
+                    }
+                if (started) snack(getString(R.string.btcap_running))
+            }
+        }
+
     /** Android Auto certificate import: the certificate PEM first, then its private key. */
     private var pendingAaCertPem: String? = null
     private val aaCertPicker =
@@ -1030,6 +1043,8 @@ class MainActivity : AppCompatActivity() {
             io.github.ezn24.droidcar.ui.ReportDialog
                 .show(this) { snack(it) }
         }
+        ui.onBtCaptureFile = { btCapturePicker.launch(arrayOf("*/*")) }
+        ui.onSnack = { snack(it) }
         btnResidualCleanup.setOnClickListener {
             pendingResidualDisplays?.let { promptResidualDisplays(it) }
         }

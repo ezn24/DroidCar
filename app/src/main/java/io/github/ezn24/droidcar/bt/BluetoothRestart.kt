@@ -55,6 +55,8 @@ internal object BluetoothRestart {
         log: (String) -> Unit,
     ): Boolean {
         val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return false
+        io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+            .beforeRestart(context)
 
         fun enabled() = runCatching { adapter.isEnabled }.getOrDefault(false)
 

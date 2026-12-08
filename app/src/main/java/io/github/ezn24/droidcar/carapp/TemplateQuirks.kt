@@ -43,6 +43,17 @@ internal object TemplateQuirks {
 
     fun mapSizedOnce(packageName: String): Boolean = packageName in MAP_SIZED_ONCE_APPS
 
+    /**
+     * The error screen of the patched Google Maps ("Google Maps car UI could not start: ..."), a normal template to the
+     * library, so it stayed on the map card. The patch names Maps' obfuscated classes; on another Maps version the map runs,
+     * but picking a search result ends the car session with "poe.<init> [int]" (RAV4 drive, 2026-12-09; "poe" is the
+     * search-result class of Maps 26.43 / 26.44). The failure belongs to the session, the next one starts clean.
+     */
+    fun isOwnErrorScreen(templateId: String?): Boolean = templateId == "morphe-maps-error"
+
+    /** Up this long the car UI works: the error came from something the driver tapped, not from the start. */
+    fun brokeLater(upMillis: Long): Boolean = upMillis >= 8_000L
+
     /** Waze and its patched builds (Morphe's is `com.waze.morphe`). */
     private fun isWaze(packageName: String) = packageName == WAZE || packageName.startsWith("$WAZE.")
 

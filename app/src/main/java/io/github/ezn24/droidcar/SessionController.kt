@@ -798,6 +798,15 @@ object SessionController {
                         appendLog("IAPLINK: generation cache updated -> $g (used for arming dispatch in the AirPlay phase)")
                     },
                     targetProvider = targetProvider,
+                    onAdvice = { advice ->
+                        val text =
+                            when (advice) {
+                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.RESTART_CAR -> R.string.advice_restart_car
+                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_AGAIN -> R.string.advice_pair_again
+                            }
+                        phaseHint = UiStrings.text(text)
+                        uiHintSink?.invoke(UiStrings.text(text))
+                    },
                 )
             ctrlAdvertiser =
                 CarPlayCtrlAdvertiser(context) { line -> appendLog(line) }.also { advertiser ->
@@ -945,6 +954,11 @@ object SessionController {
             .wake()
     }
 
+    /** The running connection was started by the car's Bluetooth, not by the user. */
+    @Volatile
+    var startedByCar = false
+        private set
+
     /**
      * Body of "start connection" (called after the Activity completes the permission checks): foreground keep-alive service + bidirectional Bluetooth.
      * Idempotent: with an existing session the BT components' start() short-circuits and never doubles up.
@@ -952,7 +966,9 @@ object SessionController {
     fun startConnection(
         context: Context,
         protocolOverride: io.github.ezn24.droidcar.launcher.settings.ConnectProtocol? = null,
+        byCar: Boolean = false,
     ) {
+        startedByCar = byCar
         // A CarLife head unit is drawing the launcher: the virtual displays and audio capture are taken
         if (io.github.ezn24.droidcar.carlife.CarLifeController.streaming ||
             io.github.ezn24.droidcar.iccoa.IccoaController.streaming ||
@@ -985,6 +1001,10 @@ object SessionController {
                 .start(context)
         }
         otherProtocolWaiting = !protocol.carPlay
+        if (protocol.carPlay) {
+            io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                .onStarted()
+        }
         // The desktop's app list takes seconds to scan with hundreds of apps: do it while Bluetooth / Wi-Fi / pairing run
         io.github.ezn24.droidcar.launcher.VirtualLauncher
             .warmAppsCache(context)
@@ -1162,6 +1182,8 @@ object SessionController {
         // The generation cache is cleared with the session: the read side has an `?: EVENT_LINK` fallback so semantics are unchanged; keeping it
         // would leave a theoretical window of reading the previous car's cache when switching cars (Audi -> Honda; reviewed 2026-10-23).
         senderLinkGenerationCache = null
+        io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+            .onEnded(context)
         if (keepOtherProtocols) {
             // Another protocol's head unit took over: nothing was disconnected from the user's point of view
             appendLog("SESSION: CarPlay side stopped, the other protocol's session goes on")
@@ -3721,6 +3743,13 @@ object SessionController {
                                     // return on the same millisecond, reproduced on all 5 measured runs. So the order is now:
                                     //   screen SETUP -> connect data port -> RECORD -> start encoder (frames out) -> audio SETUP
                                     // An audio SETUP failure only loses sound, the video session stays.
+                                    // Receivers that take only one RECORD get their sound before it and no cluster stream.
+                                    val streamsFirst = client.oneRecord
+                                    var audioStarted = false
+                                    if (streamsFirst) {
+                                        appendLog("AIRPLAY: this head unit takes RECORD once - audio SETUP first")
+                                        audioStarted = startAudioChannel(context, client, sessionKey, host)
+                                    }
                                     client.record()
                                     streamingEndpoint = endpoint
                                     streamingSince = android.os.SystemClock.elapsedRealtime()
@@ -3761,6 +3790,8 @@ object SessionController {
                                                 io.github.ezn24.droidcar.util.SessionHooks
                                                     .onConnected(context)
                                                 recordCarPlayCar(context)
+                                                io.github.ezn24.droidcar.bt.capture.BluetoothCapture
+                                                    .onConnected()
                                                 ScreenDimmer.setSessionActive(true)
                                                 // Virtual displays are built -> the "real screen-off on connect" switch decides whether to cut hardware power
                                                 if (DisplayPrefs.screenOffOnConnect(context)) {
@@ -3773,11 +3804,12 @@ object SessionController {
                                     }
                                     // Audio channel (optional): SETUP type=100 -> UDP RTP push.
                                     // Negotiated after the session is activated (RECORD done); a failure does not affect the main video link.
-                                    val audioStarted = startAudioChannel(context, client, sessionKey, host)
+                                    if (!streamsFirst) audioStarted = startAudioChannel(context, client, sessionKey, host)
                                     // Alternate (cluster) screen: only when /info lists a type-111 display and the SETUP
                                     // reply enabled "altScreen" (ChairPlay AltScreen). Its RECORD rides on the audio one below.
-                                    val altStarted = host != null && startAltScreen(client, sessionKey, setup, host)
-                                    if (audioStarted || altStarted) {
+                                    val altStarted =
+                                        !streamsFirst && host != null && startAltScreen(client, sessionKey, setup, host)
+                                    if (!streamsFirst && (audioStarted || altStarted)) {
                                         // The stream joins after RECORD: AirPlay semantics require another RECORD
                                         // to bring the new stream into the already-activated session. Without this step the head unit answers the SETUP with 200
                                         // and gives a dataPort but never actually plays (Audi measured 2026-10-17:
