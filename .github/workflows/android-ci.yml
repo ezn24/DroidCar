@@ -14,6 +14,11 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - 'tools/**'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a Release although this appVersionName already has one
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +61,8 @@ jobs:
 
       - name: Compute version
         id: version
+        env:
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
           BASE=$(sed -n 's/^val appVersionName = "\(.*\)"/\1/p' app/build.gradle.kts)
@@ -63,6 +70,9 @@ jobs:
           # The build number is the commit count rather than run_number: the same commit gets the same version locally and in CI,
           # and it increases monotonically with commits (run_number does not match local manual build numbers, so the CI package could be smaller than the one installed locally and fail to install)
           BUILD_NUMBER=$(git rev-list --count HEAD)
+          # A test build of a released version keeps the number of that release; Android installs an equal versionCode over it
+          RELEASED=$(git tag -l "v${BASE}.*" | sed "s/^v${BASE}\.//" | grep -xE '[0-9]+' | sort -n | tail -n1 || true)
+          if [ -n "$RELEASED" ] && [ "${PUBLISH:-}" != "true" ]; then BUILD_NUMBER=$RELEASED; fi
           echo "build=$BUILD_NUMBER" >> "$GITHUB_OUTPUT"
           VERSION="${BASE}.${BUILD_NUMBER}"
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
@@ -237,6 +247,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ needs.build.outputs.version }}
           APK: ${{ needs.build.outputs.apk }}
+          PUBLISH: ${{ inputs.publish }}
           APK_SHA256: ${{ needs.build.outputs.sha }}
           CERT_SHA256: ${{ needs.build.outputs.cert }}
         run: |
@@ -245,6 +256,14 @@ jobs:
           TAG="v${VERSION}"
           if gh release view "$TAG" --json isDraft,assets --jq ".isDraft == false and any(.assets[]; .name == \"$APK\")" | grep -qx true; then
             echo "Release $TAG published"
+            exit 0
+          fi
+          # Only a new appVersionName is released; a push that keeps it is a test build (the APK stays an Actions artifact).
+          # 1.47.262 and 1.47.263 went out as Latest without anyone asking for a release.
+          BASE="${VERSION%.*}"
+          RELEASED=$(gh release list --limit 100 --json tagName,isDraft --jq "[.[] | select(.isDraft | not) | .tagName | select(startswith(\"v${BASE}.\"))][0] // empty")
+          if [ -n "$RELEASED" ] && [ "${PUBLISH:-}" != "true" ]; then
+            echo "$BASE is already released as $RELEASED: $VERSION stays a test build" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # The previous published version (not this one): release notes = all commits between it and this commit

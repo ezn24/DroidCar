@@ -15,6 +15,9 @@ internal class TouchReleaseTracker {
         return if (report.xPixels == 0 && report.yPixels == 0) previous.copy(down = false) else report
     }
 
+    /** Fingers that are down, as last reported. */
+    fun held(): List<Contact> = active.values.toList()
+
     fun reset() {
         active.clear()
     }

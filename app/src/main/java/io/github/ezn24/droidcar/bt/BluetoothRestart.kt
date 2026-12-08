@@ -12,10 +12,13 @@ import java.util.concurrent.TimeUnit
 /**
  * Switches the phone's Bluetooth off and on, so a car that is already connected connects again: some look for CarPlay only
  * then (CFMOTO 1000MT-X, issue #1). An app can neither page the car nor reconnect HFP / A2DP; the shell can restart the
- * adapter. Earphones and watches drop for a few seconds too, so [LinkOrderPolicy] allows it twice per connection.
+ * adapter. Earphones and watches drop for a few seconds too, so [LinkOrderPolicy] limits it per connection.
  */
 internal object BluetoothRestart {
     private const val STATE_MILLIS = 12_000L
+
+    /** Off long enough for the car to notice. */
+    private const val OFF_MILLIS = 1_500L
 
     fun possible(context: Context): Boolean {
         if (ShizukuGate.state(context) != ShizukuGate.State.READY) return false
@@ -63,14 +66,19 @@ internal object BluetoothRestart {
             }
             return enabled() == on
         }
-        // One shell script: if this process dies half way, the shell still switches Bluetooth back on
+        // If this process dies half way, the shell still switches Bluetooth back on. Not with wait-for-state: on the S24 the script
+        // did not get past it and Bluetooth stayed off for 12 s (2026-12-08)
         Bg.run("bt-restart-shell") {
             Shell.exec(
-                "cmd bluetooth_manager disable; cmd bluetooth_manager wait-for-state:STATE_OFF; sleep 1; cmd bluetooth_manager enable",
+                "cmd bluetooth_manager disable; sleep 8; cmd bluetooth_manager enable",
                 2 * STATE_MILLIS,
             )
         }
         val wentOff = await(false)
+        if (wentOff) {
+            Thread.sleep(OFF_MILLIS)
+            Shell.exec("cmd bluetooth_manager enable", STATE_MILLIS)
+        }
         var on = await(true)
         if (!on) {
             log("BT-RESTART: Bluetooth is still off - switching it on again")

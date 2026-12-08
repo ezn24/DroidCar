@@ -142,4 +142,8 @@ interface ICarInput {
     // Bluetooth discoverability as shell (appended last): on for [seconds] unless renewed, off at once with on = false or when
     // [client] dies. Returns "ok ..." or the reason it was refused.
     String setDiscoverable(boolean on, int seconds, IBinder client);
+
+    // Ends every touch still held (appended last) and returns how many there were. A finger whose UP never came used to
+    // swallow all later taps, also in the next sessions, because this service outlives them.
+    int releaseTouches();
 }

@@ -33,7 +33,8 @@ enum class LinkOrder {
  * 1. wait [GRACE_MILLIS] for the car to dial, then dial once without speaking;
  * 2. restart the phone's Bluetooth for a fresh link (through Shizuku, at most [MAX_RESTARTS] times per connection);
  * 3. on that link dial at once, without speaking;
- * 4. the old way (drop profiles, dial, speak) for [OLD_WAY_MILLIS], then again from 1.
+ * 4. the old way (drop profiles, dial, speak) for [OLD_WAY_MILLIS], then again from 1. Never for a car that called us.
+ * A car that calls and hangs up gets a new link at once instead, as cfraz89/slipstream does on the CFMOTO ([MAX_RENEWALS]).
  * Only a working link is remembered.
  */
 internal class LinkOrderPolicy(
@@ -68,9 +69,18 @@ internal class LinkOrderPolicy(
         var oldSince = 0L
         var waitUntil = 0L
         var restarts = 0
+
+        /** When Bluetooth was restarted our dial of that link was done: the new link is called at once. */
+        var turnTaken = false
+        var pairedAt = Long.MIN_VALUE / 2
         var firstCarCall = 0L
         var lastCarCall = 0L
         var silentHangUps = 0
+
+        /** The car called and hung up: it only calls again on a new link. */
+        var renew = false
+        val renewals = ArrayDeque<Long>()
+        var renewalCount = 0
 
         /** A car that worked the old way but kept hanging up in this process. */
         var gentle = false
@@ -91,9 +101,19 @@ internal class LinkOrderPolicy(
     @Synchronized
     fun started() {
         for (address in peers.keys.toList()) {
-            val linkedAt = peers[address]?.linkedAt
-            peers[address] = Peer().also { it.linkedAt = linkedAt }
+            val old = peers[address] ?: continue
+            peers[address] =
+                Peer().also {
+                    it.linkedAt = old.linkedAt
+                    it.pairedAt = old.pairedAt
+                }
         }
+    }
+
+    /** The car was paired just now: it may be asking the driver which projection to use. */
+    @Synchronized
+    fun paired(address: String) {
+        peer(address).pairedAt = now()
     }
 
     /** Our services are visible from now on. A car looks for them when its Bluetooth connects, not later. */
@@ -150,6 +170,17 @@ internal class LinkOrderPolicy(
             p.waitUntil = t + CAR_TURN_MILLIS
         }
         if (publishedAt == Long.MAX_VALUE || t < p.waitUntil) return Step.Wait
+        if (p.renew) {
+            while (p.renewals.isNotEmpty() && t - p.renewals.first() >= RENEWAL_WINDOW_MILLIS) p.renewals.removeFirst()
+            if (p.renewalCount < MAX_RENEWALS && canRestart()) {
+                if (p.renewals.size >= RENEWALS_PER_WINDOW) return Step.Wait
+                p.renew = false
+                p.renewals.addLast(t)
+                p.renewalCount++
+                return Step.RestartBluetooth
+            }
+            p.renew = false
+        }
         val link = p.linkedAt
         if (link == null) {
             if (p.nextDialAt == 0L) p.nextDialAt = t + GRACE_MILLIS
@@ -165,19 +196,29 @@ internal class LinkOrderPolicy(
         val since = maxOf(link, publishedAt, p.lastCarCall, p.lastDialEnd - GRACE_MILLIS + AFTER_DIAL_MILLIS)
         if (t - since < GRACE_MILLIS) return Step.Wait
         // The car has had its turn on this link
-        if (fresh && !p.dialledLink && p.firstCarCall == 0L) return dialOnce(p)
-        if (p.restarts < MAX_RESTARTS && canRestart()) return Step.RestartBluetooth
-        if (proven || (p.firstCarCall > 0L && t - p.firstCarCall < CALLER_PATIENCE_MILLIS)) {
+        if (fresh && !p.dialledLink) return dialOnce(p)
+        if (t - p.pairedAt < PAIRED_MILLIS) {
+            // A restart now would cut the car's question off; it may take our call once the driver has answered
+            if (p.firstCarCall > 0L || t < p.nextDialAt) return Step.Wait
+            p.nextDialAt = t + PAIRED_REDIAL_MILLIS
+            return dialOnce(p)
+        }
+        if (p.restarts < MAX_RESTARTS && canRestart()) {
+            p.turnTaken = p.dialledLink
+            return Step.RestartBluetooth
+        }
+        // A car that called us wants to start by itself: dropping its profiles only cost the CFMOTO its links (issue #1)
+        if (proven || p.firstCarCall > 0L) {
             if (t < p.nextDialAt) return Step.Wait
             p.nextDialAt = t + REDIAL_MILLIS
             return dial(p, LISTEN_CAR_FIRST_MILLIS)
         }
-        return if (p.dialledLink || p.firstCarCall > 0L) oldWay(address, p, t) else dialOnce(p)
+        return if (p.dialledLink) oldWay(address, p, t) else dialOnce(p)
     }
 
     private fun dialOnce(p: Peer): Step {
         p.dialledLink = true
-        return dial(p, LISTEN_DIAL_MILLIS)
+        return dial(p, if (p.firstCarCall > 0L) LISTEN_CAR_FIRST_MILLIS else LISTEN_DIAL_MILLIS)
     }
 
     private fun dial(
@@ -216,11 +257,12 @@ internal class LinkOrderPolicy(
         val p = peer(address)
         if (!ok) {
             p.restarts = MAX_RESTARTS
+            p.renewalCount = MAX_RENEWALS
             return
         }
         p.restarts++
         // Its turn on a fresh link brought nothing and it never called: next time we call at once
-        if (p.dialledLink && p.firstCarCall == 0L) p.stage = Stage.DIAL_FRESH
+        if (p.turnTaken && p.firstCarCall == 0L) p.stage = Stage.DIAL_FRESH
         for (other in peers.values) {
             other.linkedAt = null
             other.dialledLink = false
@@ -233,6 +275,8 @@ internal class LinkOrderPolicy(
     fun carCalled(address: String) {
         val p = peer(address)
         p.lastCarCall = now()
+        p.renew = false
+        if (p.stage == Stage.OLD_WAY) p.stage = Stage.CAR_DIALS
         if (p.firstCarCall == 0L) p.firstCarCall = p.lastCarCall
         if (load(address.uppercase()) == LinkOrder.UNKNOWN) save(address.uppercase(), LinkOrder.CAR_FIRST_GUESS)
     }
@@ -274,6 +318,7 @@ internal class LinkOrderPolicy(
         weSpokeFirst: Boolean,
     ): Boolean {
         val p = peer(address)
+        if (p.firstCarCall > 0L && !weSpokeFirst) p.renew = true
         if (receivedBytes > 0 || elapsedMillis > SILENT_HANG_UP_MILLIS || !weSpokeFirst) return false
         if (load(address.uppercase()) == LinkOrder.PHONE_FIRST && !p.gentle) {
             // A car that worked the old way gets the benefit of the doubt: it also hangs up while its own stack restarts
@@ -298,8 +343,17 @@ internal class LinkOrderPolicy(
         const val FRESH_SLACK_MILLIS = 500L
         const val MAX_RESTARTS = 2
 
+        /** New links for a car that calls and hangs up: the pace of slipstream, which has no upper limit. */
+        const val RENEWALS_PER_WINDOW = 3
+        const val RENEWAL_WINDOW_MILLIS = 30_000L
+        const val MAX_RENEWALS = 8
+
         /** For the car to come back after the phone's Bluetooth was restarted. */
         const val RELINK_MILLIS = 30_000L
+
+        /** After pairing the car keeps its Bluetooth link this long, with a call every [PAIRED_REDIAL_MILLIS]. */
+        const val PAIRED_MILLIS = 60_000L
+        const val PAIRED_REDIAL_MILLIS = 10_000L
         const val QUIET_AFTER_LINK_MILLIS = 15_000L
         const val AFTER_DIAL_MILLIS = 3_000L
         const val OLD_WAY_MILLIS = 90_000L
@@ -308,9 +362,6 @@ internal class LinkOrderPolicy(
         /** Between our dials to a car that starts by itself, and to an unknown one whose Bluetooth is not connected. */
         const val REDIAL_MILLIS = 30_000L
         const val UNLINKED_DIAL_MILLIS = 15_000L
-
-        /** A car that called us is worth waiting for this long before the old way gets a try. */
-        const val CALLER_PATIENCE_MILLIS = 180_000L
 
         /** The CFMOTO hung up after 11-180 ms. */
         const val SILENT_HANG_UP_MILLIS = 3_000L

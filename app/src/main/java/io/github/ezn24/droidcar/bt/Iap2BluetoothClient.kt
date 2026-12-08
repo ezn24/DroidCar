@@ -233,6 +233,7 @@ class Iap2BluetoothClient(
             } ?: return
         var lastFailureLogAt = 0L
         var failingSince = 0L
+        var unpairedTarget: String? = null
         while (running && generation.get() == myGeneration) {
             // Quiet mode (enabled after the 2026-10-10 user test): fully silent during a session, no connection attempts/logs at all:
             //  - inboundActive: a receiver is connecting to us (two RFCOMM links step on each other; Audi measured a messy double session)
@@ -244,6 +245,16 @@ class Iap2BluetoothClient(
                 continue
             }
             val candidates = candidateDevices(adapter)
+            targetProvider()?.let { target ->
+                if (candidates.isEmpty()) {
+                    // With Bluetooth off the list is empty too
+                    if (adapter.isEnabled) unpairedTarget = target.address
+                } else if (TargetDevicePrefs.matches(target, unpairedTarget)) {
+                    unpairedTarget = null
+                    log("LINK: ${target.name} was paired just now - if the car asks, choose Apple CarPlay")
+                    linkOrder.paired(target.address)
+                }
+            }
             if (candidates.isEmpty()) {
                 log("BT-C: no paired Bluetooth devices; pair with the head unit in system settings first")
                 sleepQuietly(RETRY_DELAY_MILLIS * 3)
@@ -322,7 +333,9 @@ class Iap2BluetoothClient(
                     val now = android.os.SystemClock.uptimeMillis()
                     if (now - lastFailureLogAt > FAILURE_LOG_THROTTLE_MILLIS) {
                         lastFailureLogAt = now
-                        log("BT-C: connecting to $name failed (head unit not ready or not in wireless pairing window), retrying...")
+                        log(
+                            "BT-C: connecting to $name failed (head unit not ready or not in wireless pairing window: $lastDialError), retrying...",
+                        )
                     }
                 }
             }
@@ -385,6 +398,9 @@ class Iap2BluetoothClient(
         return if (withService.isNotEmpty()) withService else bonded
     }
 
+    /** Why the last dial failed: a refusal within milliseconds and a car that is away look the same otherwise. */
+    private var lastDialError: String? = null
+
     @SuppressLint("MissingPermission")
     private fun tryConnect(device: BluetoothDevice): BluetoothSocket? {
         val socket =
@@ -396,10 +412,13 @@ class Iap2BluetoothClient(
         // Register before connecting: connect() is blocking (SDP query + link setup can take tens of seconds),
         // and stop() can only interrupt it with close() if it has the socket reference, otherwise the thread lingers.
         currentSocket.set(socket)
+        val startedAt = android.os.SystemClock.uptimeMillis()
         return try {
             socket.connect()
+            lastDialError = null
             socket
         } catch (error: IOException) {
+            lastDialError = "${error.message} after ${android.os.SystemClock.uptimeMillis() - startedAt} ms"
             currentSocket.compareAndSet(socket, null)
             runCatching { socket.close() }
             null

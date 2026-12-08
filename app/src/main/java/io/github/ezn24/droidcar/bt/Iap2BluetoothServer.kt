@@ -185,6 +185,8 @@ class Iap2BluetoothServer(
     private fun publishSecondService(adapter: android.bluetooth.BluetoothAdapter) {
         secondSocket.getAndSet(null)?.let { runCatching { it.close() } }
         if (AdapterMode.active) return
+        // slipstream reaches the CFMOTO with the other two only: a car that calls by itself sees the same as there
+        if (targetProvider()?.let { linkOrder.order(it.address) } == LinkOrder.CAR_FIRST) return
         val listener =
             try {
                 adapter.listenUsingRfcommWithServiceRecord(WIRELESS_IAP_V2_NAME, WIRELESS_IAP_V2_UUID)

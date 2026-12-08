@@ -2251,6 +2251,9 @@ class MainActivity : AppCompatActivity() {
                 log("BT-PAIR: ✓ paired with \"$name\" ($address) - set as target automatically")
                 // Close the dialog before the notice: the snackbar lives in the Activity window and is covered while the dialog is open
                 justPaired = true
+                io.github.ezn24.droidcar.bt.LinkOrders
+                    .of(this)
+                    .paired(address)
                 dialog.dismiss()
                 setTarget(device, name)
                 if (AdapterMode.looksLikeAdapter(name)) {

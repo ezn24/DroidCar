@@ -97,6 +97,43 @@ class LinkOrderPolicyTest {
     }
 
     @Test
+    fun theLinkGoingDownDuringARestartDoesNotForgetOurCall() {
+        // RAV4, 2026-12-08: the disconnect arrived before the restart was reported, so the new link got 8 s of silence again
+        val p = policy()
+        p.linkUp(car)
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silent, p.step())
+        p.fails()
+        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
+        assertEquals(Step.RestartBluetooth, p.step())
+        p.unpublished()
+        p.linkDown(car)
+        time += 5_000
+        p.published()
+        p.restarted(car, ok = true)
+        time += 1_500
+        p.linkUp(car)
+        assertEquals(silent, p.step())
+    }
+
+    @Test
+    fun aCarThatWasJustPairedKeepsItsLink() {
+        val p = policy()
+        p.paired(car)
+        p.linkUp(car)
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silent, p.step())
+        p.fails()
+        time += 20_000
+        assertEquals("the driver may have chosen CarPlay meanwhile", silent, p.step())
+        p.fails()
+        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.PAIRED_MILLIS
+        assertEquals(Step.RestartBluetooth, p.step())
+    }
+
+    @Test
     fun withoutShizukuTheOldWayComesSoon() {
         shizuku = false
         val p = policy()
@@ -118,29 +155,78 @@ class LinkOrderPolicyTest {
         assertEquals(silent, p.step())
     }
 
-    @Test
-    fun aCarThatCallsAndHangsUpGetsAFreshLinkAndPatience() {
-        val p = policy()
-        p.linkUp(car)
+    private val silentCaller = Step.Dial(LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS, dropProfiles = false)
+
+    private fun LinkOrderPolicy.callsAndHangsUp() {
+        published()
+        time += 1_000
+        linkUp(car)
         time += 800
-        p.carCalled(car)
-        assertFalse(p.hungUp(car, 108, 0, weSpokeFirst = false))
-        assertEquals("it may call again", Step.Wait, p.step())
-        repeat(LinkOrderPolicy.MAX_RESTARTS) {
-            time += LinkOrderPolicy.GRACE_MILLIS
+        carCalled(car)
+        assertFalse(hungUp(car, 108, 0, weSpokeFirst = false))
+    }
+
+    @Test
+    fun aCarThatCallsAndHangsUpGetsANewLinkAtOnceAndKeepsItsProfiles() {
+        val p = policy()
+        // A fresh pairing does not delay it
+        p.paired(car)
+        repeat(LinkOrderPolicy.RENEWALS_PER_WINDOW) {
+            p.callsAndHangsUp()
             assertEquals(Step.RestartBluetooth, p.step())
             p.restarted(car, ok = true)
-            p.published()
-            p.linkUp(car)
-            assertEquals(Step.Wait, p.step())
         }
-        time += LinkOrderPolicy.GRACE_MILLIS
-        assertEquals("never the old way yet", Step.Dial(LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS, false), p.step())
+        p.callsAndHangsUp()
+        assertEquals("not without a pause", Step.Wait, p.step())
         assertEquals(LinkOrder.CAR_FIRST_GUESS, stored[car])
-        p.dialEnded(car)
-        time += LinkOrderPolicy.CALLER_PATIENCE_MILLIS
-        assertEquals("a wrong guess is given up", oldWay, p.step())
-        assertEquals(LinkOrder.UNKNOWN, stored[car])
+        repeat(LinkOrderPolicy.MAX_RENEWALS - LinkOrderPolicy.RENEWALS_PER_WINDOW) {
+            time += LinkOrderPolicy.RENEWAL_WINDOW_MILLIS
+            assertEquals(Step.RestartBluetooth, p.step())
+            p.restarted(car, ok = true)
+            p.callsAndHangsUp()
+        }
+        time += LinkOrderPolicy.PAIRED_MILLIS
+        assertEquals("the last link is only called", silentCaller, p.step())
+        p.fails()
+        time += 600_000
+        assertEquals("never the old way", silentCaller, p.step())
+    }
+
+    @Test
+    fun aCallerThatStaysQuietOnANewLinkIsCalled() {
+        val p = policy()
+        p.callsAndHangsUp()
+        assertEquals(Step.RestartBluetooth, p.step())
+        p.restarted(car, ok = true)
+        p.published()
+        p.linkUp(car)
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silentCaller, p.step())
+    }
+
+    @Test
+    fun aCallEndsTheOldWay() {
+        shizuku = false
+        val p = policy()
+        p.linkSeen(car)
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silent, p.step())
+        p.fails()
+        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
+        assertEquals(oldWay, p.step())
+        p.callsAndHangsUp()
+        assertEquals(Step.Wait, p.step())
+    }
+
+    @Test
+    fun withoutShizukuACallerIsOnlyCalled() {
+        shizuku = false
+        val p = policy()
+        p.callsAndHangsUp()
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silentCaller, p.step())
     }
 
     @Test

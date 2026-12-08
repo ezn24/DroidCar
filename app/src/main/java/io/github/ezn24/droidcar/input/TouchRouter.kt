@@ -275,6 +275,35 @@ object TouchRouter {
         inject(context, contact, px, py)
     }
 
+    /**
+     * No finger is on the screen (the protocol says so: a first finger goes down, or the last one was lifted). Whatever is still
+     * held lost its UP: lift it the normal way, or it would turn every later tap into a move.
+     */
+    fun noFingersDown(context: Context) {
+        val held = touchReleases.held()
+        if (held.isEmpty() && !pressed && primarySlot < 0) {
+            ignoredSlots.clear()
+            return
+        }
+        logSink?.invoke("TOUCH: lifting ${held.size} finger(s) the car never lifted (display $pressedDisplay)")
+        held.sortedBy { it.slot == primarySlot }.forEach { onContact(context, it.copy(down = false)) }
+        touchReleases.reset()
+        dashboardSwipe.reset()
+        overlayPressed = false
+        assistDockSwallow = false
+        pressed = false
+        pressedDisplay = -1
+        primarySlot = -1
+        secondarySlots.clear()
+        ignoredSlots.clear()
+        releaseHeld()
+    }
+
+    private fun releaseHeld() {
+        val count = runCatching { CarInputClient.service?.releaseTouches() }.getOrNull() ?: 0
+        if (count > 0) logSink?.invoke("TOUCH: released $count stuck touch(es)")
+    }
+
     /** A second (third, ...) finger: joins the first finger's stream on its display, or is ignored. */
     private fun onSecondary(
         contact: Contact,
@@ -583,6 +612,9 @@ object TouchRouter {
         coordScaleX = 1f
         coordScaleY = 1f
         visible = null
+        // The Shizuku service outlives the session: a finger that was down when it ended blocked all taps of the next ones
+        // (RAV4, 2026-12-08). May run on the main thread
+        Bg.run("touch-release") { releaseHeld() }
     }
 
     /**

@@ -159,6 +159,8 @@ class WirelessBootstrap(
          * after [Listener.onReady] and the reader keeps answering pings until [close].
          */
         val holdLink: Boolean = true,
+        /** DroidCar: the head unit sent a WifiStartRequest although the session is connected (it is starting over). */
+        val onStartRequestInSession: () -> Unit = {},
         /** Sent as device_serial in WifiVersionResponse, like the official phone; null to omit. */
         val deviceSerial: String? = null,
         /**
@@ -631,8 +633,10 @@ class WirelessBootstrap(
                 if (state == State.READY) log.w("wireless: head unit sent a connection rejection (reason $reason)")
                 else throw fail("head unit rejected the connection (reason $reason)", WppStatus.INSTRUCT_USER_TO_CHECK_THE_PHONE)
             }
-            WppMessageId.START_REQUEST, WppMessageId.VERSION_REQUEST ->
+            WppMessageId.START_REQUEST, WppMessageId.VERSION_REQUEST -> {
                 log.w("wireless: ignoring ${WppMessageId.name(frame.id)} during the session")
+                if (frame.id == WppMessageId.START_REQUEST && state == State.READY) options.onStartRequestInSession()
+            }
             else -> log.i("wireless: ignoring $frame")
         }
     }

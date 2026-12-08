@@ -132,6 +132,7 @@ object AndroidAutoController {
     // ---- entry points ----
 
     fun start(context: Context) {
+        askedAgainAt = 0L
         val ctx = context.applicationContext
         synchronized(this) {
             if (enabled) return
@@ -217,6 +218,7 @@ object AndroidAutoController {
                             instanceId = id,
                             deviceName = Build.MODEL,
                             phoneWifiFrequencies = { phoneWifiFrequencies(ctx) },
+                            onStartRequestInSession = { carAskedAgain() },
                         ),
                     preApproveWifi = { approveWifiRequests(ctx) },
                     onStep = { step, detail -> showStep(step, detail) },
@@ -362,9 +364,52 @@ object AndroidAutoController {
                 if (this@AndroidAutoController.session === session) this@AndroidAutoController.session = null
                 Bg.run("aa-closed") {
                     val wasStreaming = streaming
+                    val restarts = android.os.SystemClock.uptimeMillis() - askedAgainAt < CAR_RESTART_MS
                     endProjection(reason)
-                    if (wasStreaming) app?.let { SessionController.onOtherProtocolEnded(it, "Android Auto") }
+                    if (wasStreaming && restarts && enabled) {
+                        log("AA: the car asked for a new session before it ended this one - connecting again")
+                        nudge()
+                        endIfNotBack()
+                    } else if (wasStreaming) {
+                        app?.let { SessionController.onOtherProtocolEnded(it, "Android Auto") }
+                    }
                 }
+            }
+        }
+
+    /** When the car last sent a WifiStartRequest although a session was up. */
+    @Volatile private var askedAgainAt = 0L
+
+    /**
+     * The car starts over while we hold a session: the RAV4 did it 13 ms before it reset a running session, and 1 s after a
+     * connection on which it then never spoke (2026-12-08). The first case reconnects by itself in onClosed; in the second
+     * the session is given up early instead of after its 15 s.
+     */
+    private fun carAskedAgain() {
+        askedAgainAt = android.os.SystemClock.uptimeMillis()
+        val current = session ?: return
+        if (streaming) return
+        Bg.run("aa-silent-session") {
+            Thread.sleep(CAR_RESTART_MS)
+            if (session === current && !streaming && current.state == AapSession.State.VERSION) {
+                log("AA: the car asked again and stays silent on this connection - starting over")
+                current.stop()
+            }
+        }
+    }
+
+    /** The car announced a new session: if it does not come, the connection ends as usual. */
+    private fun endIfNotBack() =
+        Bg.run("aa-restart-watch") {
+            val asked = askedAgainAt
+            Thread.sleep(CAR_RESTART_WAIT_MS)
+            // start() clears it: a connection the user started meanwhile is not ours to end
+            if (enabled &&
+                asked == askedAgainAt &&
+                session == null &&
+                !streaming
+            ) {
+                app?.let { SessionController.onOtherProtocolEnded(it, "Android Auto") }
             }
         }
 
@@ -690,9 +735,13 @@ object AndroidAutoController {
             TouchRouter.onContact(ctx, TouchReports.Contact(p.pointerId.coerceIn(0, 1), p.x, p.y, down))
         }
         tapTiming(e.action, report.timestamp)
+        if (e.action == PointerAction.ACTION_DOWN) TouchRouter.noFingersDown(ctx)
         when (e.action) {
             PointerAction.ACTION_DOWN, PointerAction.ACTION_MOVED -> pointers.indices.forEach { contact(it, true) }
-            PointerAction.ACTION_UP -> pointers.indices.forEach { contact(it, false) }
+            PointerAction.ACTION_UP -> {
+                pointers.indices.forEach { contact(it, false) }
+                TouchRouter.noFingersDown(ctx)
+            }
             PointerAction.ACTION_POINTER_DOWN -> pointers.indices.forEach { contact(it, true) }
             PointerAction.ACTION_POINTER_UP -> contact(e.actionIndex, false)
             else -> Unit
@@ -723,15 +772,9 @@ object AndroidAutoController {
                 if (tapDownPhone == 0L) return
                 val phoneMs = now - tapDownPhone
                 val raw = carTimestamp - tapDownCar
-                // Head units stamp in nanoseconds or microseconds; pick the unit that fits a human tap.
-                val carMs =
-                    if (raw > 50_000_000L) {
-                        raw / 1_000_000
-                    } else if (raw > 50_000L) {
-                        raw / 1_000
-                    } else {
-                        raw
-                    }
+                // Head units stamp in nanoseconds, microseconds or milliseconds: the unit closest to what the phone measured
+                // (a 47 ms tap of the RAV4, 47410 us, was logged as 47 s)
+                val carMs = listOf(raw / 1_000_000, raw / 1_000, raw).minBy { kotlin.math.abs(it - phoneMs) }
                 tapDownPhone = 0L
                 if ((phoneMs >= TAP_HELD_MS || carMs >= TAP_HELD_MS) && tapLogs < TAP_LOG_LIMIT) {
                     tapLogs++
@@ -1159,6 +1202,8 @@ object AndroidAutoController {
     private const val GUIDANCE_IDLE_MS = 800L
     private const val TAP_LOG_LIMIT = 30
     private const val WIRELESS_POLL_MS = 5_000L
+    private const val CAR_RESTART_MS = 4_000L
+    private const val CAR_RESTART_WAIT_MS = 60_000L
 
     private val carWait = Object()
 

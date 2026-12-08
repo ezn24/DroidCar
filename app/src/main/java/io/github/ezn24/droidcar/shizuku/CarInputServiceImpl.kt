@@ -1214,7 +1214,8 @@ class CarInputServiceImpl(
         x: Int,
         y: Int,
     ): Boolean {
-        if (slotTouches.containsKey(slot)) return true
+        // Only a new finger comes here, so a finger with this slot is left over from a gesture whose UP was lost
+        if (slotTouches.containsKey(slot)) releaseTouches()
         val now = SystemClock.uptimeMillis()
         if (slotTouches.isEmpty()) {
             val down = build(now, now, MotionEvent.ACTION_DOWN, x.toFloat(), y.toFloat()) ?: return false
@@ -1268,7 +1269,8 @@ class CarInputServiceImpl(
         y: Int,
     ): Boolean {
         val touch = slotTouches[slot] ?: return true
-        if (touch.displayId != displayId) return true
+        // Lifted on another display than it was pressed on: end it where it is, never keep it
+        if (touch.displayId != displayId) return touchUp(slot, touch.displayId, 0, 0)
         if (x != 0 || y != 0) {
             touch.x = x.toFloat()
             touch.y = y.toFloat()
@@ -1287,6 +1289,25 @@ class CarInputServiceImpl(
         slotTouches.remove(slot)
         if (slotTouches.isEmpty()) multiStream = false
         return ok
+    }
+
+    @Synchronized
+    override fun releaseTouches(): Int {
+        val count = slotTouches.size
+        if (count == 0) return 0
+        val (slot, first) = slotTouches.entries.first().let { it.key to it.value }
+        val now = SystemClock.uptimeMillis()
+        val cancel =
+            if (multiStream) {
+                buildMulti(now, MotionEvent.ACTION_CANCEL, slot)
+            } else {
+                build(touchDownTime, now, MotionEvent.ACTION_CANCEL, first.x, first.y)
+            }
+        if (cancel != null) inject(cancel, first.displayId)
+        slotTouches.clear()
+        multiStream = false
+        fileLog("TOUCH: cancelled $count touch(es) that were never lifted (display ${first.displayId})")
+        return count
     }
 
     /**
