@@ -378,6 +378,7 @@ object MediaSessionsState {
                 old?.artist != value?.artist ||
                 old?.playing != value?.playing ||
                 old?.art !== value?.art
+        if (value?.playing == true && (old?.pkg != value.pkg || old?.playing != true)) VirtualLauncher.rememberMusicApp(value.pkg)
         if (contentChanged) {
             VirtualLauncher.logSink?.invoke(
                 "MEDIA: " + (

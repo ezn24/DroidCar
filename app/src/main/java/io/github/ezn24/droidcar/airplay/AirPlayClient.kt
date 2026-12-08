@@ -2291,6 +2291,11 @@ class AirPlayClient(
         val outputKey: ByteArray,
     )
 
+    /** The head unit answered a microphone SETUP with an error (not a lost connection). */
+    @Volatile
+    var micStreamRefused = false
+        private set
+
     /** Microphone format usable in the current /info (null = the head unit declares no speech input path). */
     fun carMicFormat(): CarMic.Format? = CarMic.pickFormat(negotiatedInfo)
 
@@ -2346,7 +2351,10 @@ class AirPlayClient(
             "CARMIC: microphone stream SETUP round trip ${SystemClock.uptimeMillis() - startedAt}ms [$statusLine] " +
                 "format=0x${format.bit.toString(16)} ${format.sampleRate}Hz local port=$localPort",
         )
-        if (!statusLine.contains("200")) return null
+        if (!statusLine.contains("200")) {
+            micStreamRefused = true
+            return null
+        }
         val reply = runCatching { BinaryPlist.parse(responseBody) as? Map<*, *> }.getOrNull()
         log("CARMIC: SETUP reply streams=${reply?.get("streams")}")
         val stream = (reply?.get("streams") as? List<*>)?.firstOrNull() as? Map<*, *>

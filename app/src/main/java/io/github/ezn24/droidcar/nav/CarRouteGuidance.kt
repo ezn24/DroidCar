@@ -23,6 +23,7 @@ object CarRouteGuidance {
     private class Subscription(
         val name: String,
         val components: List<Int>,
+        val lanes: Boolean,
         val send: (ByteArray) -> Boolean,
     ) {
         var lastRoute: Route? = null
@@ -205,13 +206,23 @@ object CarRouteGuidance {
         )
     }
 
-    /** 0x5200 on link [name]: returns the frames that answer it now (current route, or "no route"). */
+    /** Lane rows (0x5204) go only to a car that lists the message; without a receive list they are sent as before. */
+    internal fun acceptsLanes(receives: Set<Int>?): Boolean =
+        receives.isNullOrEmpty() || io.github.ezn24.droidcar.iap2.Iap2MessageIds.ROUTE_GUIDANCE_LANE_GUIDANCE in receives
+
+    /**
+     * 0x5200 on link [name]: returns the frames that answer it now (current route, or "no route"). [receives] = the
+     * messages this link's 0x1D01 says the car can receive, null when it gave no list: the VW Tiguan L of issue #2 lists
+     * 0x5201 / 0x5202 but not 0x5204, and dropped the session 2 s after its first lane row (2026-12-08; the refused
+     * microphone stream in the same moment is the other suspect).
+     */
     internal fun subscribe(
         name: String,
         requestBody: ByteArray,
+        receives: Set<Int>? = null,
         send: (ByteArray) -> Boolean,
     ): List<ByteArray> {
-        val subscription = Subscription(name, RouteGuidanceUpdate.parseComponents(requestBody), send)
+        val subscription = Subscription(name, RouteGuidanceUpdate.parseComponents(requestBody), acceptsLanes(receives), send)
         subscriptions[name] = subscription
         // Screen sources may never raise an accessibility event (Waze's map is a SurfaceView): start polling them
         NavAccessibilityService.onRouteGuidanceWanted()
@@ -264,7 +275,7 @@ object CarRouteGuidance {
         subscription: Subscription,
         force: Boolean,
     ): List<ByteArray> {
-        val info = current()
+        val info = current()?.let { if (subscription.lanes) it else it.copy(lanes = emptyList()) }
         val now = now()
         if (info == null) {
             val route =

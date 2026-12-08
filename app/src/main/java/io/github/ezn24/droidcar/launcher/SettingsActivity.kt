@@ -74,6 +74,7 @@ class SettingsActivity :
                 R.id.menuDefaultMap,
                 R.id.menuDisplay,
                 R.id.menuWallpaper,
+                R.id.menuDefaultMusic,
             )
         ids.forEach { id -> menus.add(findViewById<LinearLayout>(id)) }
         // iPad Settings look (2026-11-29): each row has its own system-colour icon tile with a white glyph
@@ -86,6 +87,7 @@ class SettingsActivity :
                 R.color.ios_green,
                 R.color.ios_blue,
                 R.color.ios_teal,
+                R.color.ios_red,
             )
         menus.forEachIndexed { index, menu ->
             menu.setOnClickListener { showMenu(index) }
@@ -126,6 +128,7 @@ class SettingsActivity :
                 is DefaultMapPanelFragment -> SettingsMenus.DEFAULT_MAP
                 is DisplayPanelFragment -> SettingsMenus.DISPLAY
                 is io.github.ezn24.droidcar.launcher.settings.WallpaperPanelFragment -> SettingsMenus.WALLPAPER
+                is io.github.ezn24.droidcar.launcher.settings.DefaultMusicPanelFragment -> SettingsMenus.DEFAULT_MUSIC
                 else -> 0
             }
         showMenu(index)

@@ -754,8 +754,9 @@ class Iap2SenderSession(
                 CarNowPlaying.unsubscribe(NOW_PLAYING_LINK, "head unit sent 0x5002")
             } else if (frame.messageId == Iap2MessageIds.START_ROUTE_GUIDANCE_UPDATES) {
                 CarRouteGuidance
-                    .subscribe(NOW_PLAYING_LINK, frame.body) { update -> sendCsmFrameOrFalse(update) }
-                    .forEach { sendCsmFrameOrFalse(it) }
+                    .subscribe(NOW_PLAYING_LINK, frame.body, accessoryReceiveIds.toSet().takeIf { receiveListDeclared }) { update ->
+                        sendCsmFrameOrFalse(update)
+                    }.forEach { sendCsmFrameOrFalse(it) }
             } else if (frame.messageId == Iap2MessageIds.STOP_ROUTE_GUIDANCE_UPDATES) {
                 CarRouteGuidance.unsubscribe(NOW_PLAYING_LINK, "head unit sent 0x5203")
             }

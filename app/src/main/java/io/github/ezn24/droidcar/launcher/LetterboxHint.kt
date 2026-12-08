@@ -53,6 +53,15 @@ internal data class LetterboxActivity(
     val full: PixelBounds,
 )
 
+/** Black bars of more than 5% of the display, whatever the system calls the reason. */
+internal fun hasBars(activity: LetterboxActivity): Boolean =
+    activity.full.width > 0 &&
+        activity.full.height > 0 &&
+        (
+            (activity.full.width - activity.inner.width) * 20 > activity.full.width ||
+                (activity.full.height - activity.inner.height) * 20 > activity.full.height
+        )
+
 private val displayRegex = Regex("""^Display #(\d+) \(activities""")
 private val topActivityRegex =
     Regex("""topResumedActivity=ActivityRecord\{(\w+) u\d+ (\S+)/(\S+) t\d+\}""")

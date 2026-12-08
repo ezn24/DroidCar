@@ -604,6 +604,10 @@
     <string name="hotspot_auto_hint">連上車機後自動取得</string>
     <string name="sp_back">返回</string>
     <string name="sp_sec_general">一般</string>
+    <string name="default_music">預設音樂 App</string>
+    <string name="default_music_desc">音樂卡片打開的播放器</string>
+    <string name="default_music_last">上次使用的</string>
+    <string name="default_music_note">沒有音樂在播放時，點音樂卡片會打開它</string>
     <string name="sp_sec_dashboard">儀表板</string>
     <string name="sp_sec_video">畫面與編碼</string>
     <string name="sp_sec_connection">連線與電源</string>

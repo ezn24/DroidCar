@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,6 +60,7 @@ import io.github.ezn24.droidcar.input.TouchRouter
 import io.github.ezn24.droidcar.launcher.AssistiveDot
 import io.github.ezn24.droidcar.launcher.ChatMode
 import io.github.ezn24.droidcar.launcher.DefaultMapPrefs
+import io.github.ezn24.droidcar.launcher.DefaultMusicPrefs
 import io.github.ezn24.droidcar.launcher.DesktopApps
 import io.github.ezn24.droidcar.launcher.DockPrefs
 import io.github.ezn24.droidcar.launcher.SupersamplePrefs
@@ -111,6 +113,7 @@ fun SettingsSubpage(
         SettingsMenus.DOCK -> SubpageScaffold(id, onBack, dockPage(model))
         SettingsMenus.WALLPAPER -> SubpageScaffold(id, onBack, wallpaperPage(model))
         SettingsMenus.DISPLAY -> SubpageScaffold(id, onBack, displayPage(model))
+        SettingsMenus.DEFAULT_MUSIC -> SubpageScaffold(id, onBack, musicPage())
         KNOWN_CARS_ROUTE -> KnownCarsPage(onBack)
         else -> SubpageScaffold(id, onBack, mapPage(model))
     }
@@ -720,6 +723,66 @@ private fun MapChoices() {
     Column {
         suggested.forEachIndexed { i, entry ->
             AppRow(entry, i, count, onClick = { select(entry.component.packageName) }) { RadioMark(entry.component.packageName == current) }
+        }
+        SettingsItem(
+            title = stringResource(R.string.choose_other_map),
+            onClick = { picking = true },
+            icon = R.drawable.ic_menu_grid,
+            shape = ConnectedShapes.Card.inColumn(count - 1, count),
+        )
+    }
+    if (picking) {
+        AppPickerDialog(
+            title = stringResource(R.string.choose_other_map),
+            apps = apps.distinctBy { it.component.packageName },
+            isSelected = { it.component.packageName == current },
+            onPick = { select(it.component.packageName) },
+            onDismiss = { picking = false },
+            searchPlaceholder = stringResource(R.string.search_desktop_apps),
+            emptyText = stringResource(R.string.no_matching_apps),
+            matches = { q, e -> matchesAppSearch(q, e.label, e.component.packageName) },
+        )
+    }
+}
+
+// ---- Default music app ----
+
+private fun musicPage(): LazyListScope.() -> Unit =
+    {
+        item { PageNote(stringResource(R.string.default_music_note)) }
+        item { MusicChoices() }
+    }
+
+@Composable
+private fun MusicChoices() {
+    val context = LocalContext.current.applicationContext
+    val apps = rememberApps() ?: return Loading()
+    var players by remember { mutableStateOf<List<VirtualLauncher.AppEntry>?>(null) }
+    LaunchedEffect(apps) { players = withContext(Dispatchers.IO) { DefaultMusicPrefs.players(context, apps) } }
+    val known = players ?: return Loading()
+    var chosen by remember { mutableStateOf(DefaultMusicPrefs.chosen(context)) }
+    var picking by remember { mutableStateOf(false) }
+    // A chosen app that was uninstalled works (and reads) as "last used"
+    val current = chosen?.takeIf { pkg -> apps.any { it.component.packageName == pkg } }
+    val shown = (known + apps.filter { it.component.packageName == current }).distinctBy { it.component.packageName }
+
+    fun select(pkg: String?) {
+        DefaultMusicPrefs.choose(context, pkg)
+        chosen = pkg
+    }
+    val count = shown.size + 2
+    Column {
+        SettingsItem(
+            title = stringResource(R.string.default_music_last),
+            onClick = { select(null) },
+            icon = R.drawable.ic_music,
+            shape = ConnectedShapes.Card.inColumn(0, count),
+            trailing = { RadioMark(current == null) },
+        )
+        shown.forEachIndexed { i, entry ->
+            AppRow(entry, i + 1, count, onClick = { select(entry.component.packageName) }) {
+                RadioMark(entry.component.packageName == current)
+            }
         }
         SettingsItem(
             title = stringResource(R.string.choose_other_map),

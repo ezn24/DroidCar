@@ -66,6 +66,23 @@ class AudioSender(
     companion object {
         const val CHANNELS = 2
 
+        private const val FAINT_PEAK = 400
+        private const val FAINT_MILLIS = 3_000L
+
+        /** Little-endian s16 that never gets louder than about -38 dB (silence included). */
+        internal fun isFaint(
+            pcm: ByteArray,
+            length: Int,
+        ): Boolean {
+            var i = 0
+            while (i + 1 < length) {
+                val value = (pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)
+                if (value > FAINT_PEAK || value < -FAINT_PEAK) return false
+                i += 2
+            }
+            return true
+        }
+
         /**
          * Sample frames per packet = AirPlay standard SPF 352 (catplay `MAX_FRAMES_PER_PACKET_PCM`,
          * verified on a real car). 48000/352 ~= 136 packets/s (7.33ms/packet).
@@ -261,6 +278,7 @@ class AudioSender(
     private var systemAudioService: io.github.ezn24.droidcar.shizuku.ICarInput? = null
     private var mutedOriginalVolume = -1
     private var silenceSince = 0L
+    private var faintSince = 0L
     private var volumeRecoveryAttempted = false
 
     /**
@@ -307,6 +325,38 @@ class AudioSender(
         }
     }
 
+    /**
+     * The system capture holds the sound after the phone's media volume: with that volume near the bottom the car got music
+     * with peaks of about 130 of 32767, i.e. nothing audible (Pixel 9 Pro XL, issue #2, 2026-12-08). Once per stream, when
+     * sound has stayed that quiet for [FAINT_MILLIS] and the volume is below half, it is raised; [stop] puts it back.
+     */
+    private fun raiseFaintPhoneVolume() {
+        val ctx = context ?: return
+        val manager = ctx.getSystemService(android.media.AudioManager::class.java) ?: return
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        val max = manager.getStreamMaxVolume(stream)
+        val current = manager.getStreamVolume(stream)
+        if (!manager.isMusicActive) return
+        volumeRecoveryAttempted = true
+        if (current * 2 >= max) {
+            log("AUDIO: captured sound is very quiet although the phone media volume is $current/$max - left as is")
+            return
+        }
+        // 0 is never restored (see mutePhoneMedia): 1 is as good as silent
+        mutedOriginalVolume = current.coerceAtLeast(1)
+        ctx
+            .getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_SAVED_VOLUME, mutedOriginalVolume)
+            .apply()
+        runCatching { manager.setStreamVolume(stream, max * 3 / 4, 0) }
+            .onFailure { log("AUDIO: raising the phone media volume failed - ${it.message}") }
+        log(
+            "AUDIO: the car would hear almost nothing at phone media volume $current/$max - " +
+                "raised to ${manager.getStreamVolume(stream)}, put back at the end",
+        )
+    }
+
     private fun restorePhoneMedia() {
         val ctx = context ?: return
         try {
@@ -343,6 +393,7 @@ class AudioSender(
         if (running.get()) return true
         stopped.set(false)
         silenceSince = 0L
+        faintSince = 0L
         volumeRecoveryAttempted = false
         return try {
             val client = DatagramSocket().also { CarNetwork.bind(it, "audio RTP") }
@@ -482,6 +533,9 @@ class AudioSender(
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
         running.set(false)
+        val systemCapture = systemAudioInput != null
+        // While the capture still takes the sound off the speaker, and volumes are kept per output: put back the raised one
+        if (systemCapture) restorePhoneMedia()
         runCatching { systemAudioService?.stopAudioCapture() }
         systemAudioService = null
         runCatching { systemAudioInput?.close() }
@@ -503,7 +557,7 @@ class AudioSender(
         }
         pacerThread = null
         sendQueue.clear()
-        restorePhoneMedia()
+        if (!systemCapture) restorePhoneMedia()
         log("AUDIO: stopped (sent $packetsSent packets / ${bytesSent / 1024}KB)")
     }
 
@@ -631,6 +685,16 @@ class AudioSender(
                     if (pcm[sampleIndex] != 0.toByte()) {
                         silent = false
                         break
+                    }
+                }
+                if (systemInput != null && !volumeRecoveryAttempted) {
+                    if (!isFaint(pcm, read)) {
+                        faintSince = 0L
+                    } else if (faintSince == 0L) {
+                        faintSince = captureNow
+                    } else if (captureNow - faintSince >= FAINT_MILLIS) {
+                        faintSince = captureNow
+                        raiseFaintPhoneVolume()
                     }
                 }
                 // Dock volume panel, after the silence check so a muted car stream is not taken for a dead capture

@@ -409,6 +409,10 @@ object VirtualLauncher {
         if (ok) {
             activeMapComponent = component
             recordSessionApp(component, target)
+            // After fixMapBars had its turn the next opening logs the new state; unchanged lines are not repeated
+            AppWindowLog.schedule(component.packageName, target) {
+                mapDisplayId == target && activeMapComponent == component && (dashboardMode || mapFullscreen)
+            }
             // Default map = last used map (user request 2026-11-15): if another map was opened on the desktop,
             // the split uses it on the next connection, with no need to change it in settings
             appContextRef?.let { DefaultMapPrefs.set(it, component.packageName) }
@@ -857,6 +861,15 @@ object VirtualLauncher {
                 .Intent("android.media.browse.MediaBrowserService")
                 .setPackage(packageName)
         return runCatching { pm.queryIntentServices(browser, 0).isNotEmpty() }.getOrDefault(false)
+    }
+
+    /** The music app that played last, see [DefaultMusicPrefs]. */
+    fun rememberMusicApp(packageName: String?) {
+        val context = appContextRef ?: return
+        if (packageName == null) return
+        Bg.run("last-music-app") {
+            if (isMusicApp(context, packageName)) DefaultMusicPrefs.rememberPlayed(context, packageName)
+        }
     }
 
     /** Installed map apps the user can size per car: the built-in list, the chosen default map and the session's map. */
@@ -2748,7 +2761,8 @@ object VirtualLauncher {
             if (display == target && !Shell.exec("am task focus $id", timeoutMs = 4000).ok) return false
             prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
             parkedMap?.takeIf { it.displayId != target }?.let { releaseParkedMap(it) }
-            logSink?.invoke("MAP: resumed $pkg task #$id on display $target")
+            logSink?.invoke("MAP: resumed $pkg task #$id on display $target${if (display != target) " (from display $display)" else ""}")
+            if (display != target && target == mapDisplayId) fixMapBars(component, target)
             return true
         }
 
@@ -2759,9 +2773,54 @@ object VirtualLauncher {
             taskIdsOnDisplayPkg(pkg, target).firstOrNull()?.let { id ->
                 prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
             }
+            if (target == mapDisplayId) fixMapBars(component, target)
         }
         return ok
     }
+
+    /**
+     * A map that was opened on the phone keeps its portrait window on the car's map display, with black bars beside it
+     * (Amap, Pixel 9 Pro XL, issue #2, 2026-12-08). Orientation overrides and the size are fixed when Android creates the
+     * activity, so its screen is created anew in the same task; the app's process is not stopped. An app with a foreground
+     * service is left alone: it may be navigating, and its screen holds the route. Runs once per launch or move.
+     */
+    private fun fixMapBars(
+        component: ComponentName,
+        display: Int,
+    ) {
+        val pkg = component.packageName
+        Bg.run("map-bars") {
+            Thread.sleep(MAP_BARS_CHECK_MS)
+
+            fun read(): LetterboxActivity? {
+                if (display != mapDisplayId || activeMapComponent?.packageName != pkg) return null
+                val dump = Shell.exec("dumpsys activity activities", timeoutMs = 4000).output
+                return parseTopLetterboxActivity(display, dump, mapDisplayW, mapDisplayH)?.takeIf { it.packageName == pkg }
+            }
+
+            fun describe(a: LetterboxActivity) =
+                "${a.inner.width}x${a.inner.height} of ${a.full.width}x${a.full.height}, reason=${a.letterboxReason}"
+            val before = read()?.takeIf { hasBars(it) } ?: return@run
+            val services = Shell.exec("dumpsys activity services ${pkg.asShellArgument()}", timeoutMs = 4000)
+            if (!services.ok || services.output.contains("isForeground=true")) {
+                logSink?.invoke("MAP: $pkg has black bars (${describe(before)}), left as is: it may be navigating")
+                return@run
+            }
+            if (display != mapDisplayId) return@run
+            // NEW_TASK | CLEAR_TASK: new activity, same process
+            val started =
+                Shell.exec(
+                    "am start $LAUNCHER_INTENT -n ${component.flattenToShortString().asShellArgument()} " +
+                        "--display $display --windowingMode 1 -f 0x10008000",
+                    timeoutMs = 8000,
+                )
+            logSink?.invoke("MAP: $pkg had black bars (${describe(before)}), screen created anew ok=${started.ok}")
+            Thread.sleep(MAP_BARS_CHECK_MS)
+            read()?.let { logSink?.invoke("MAP: $pkg now ${describe(it)}") }
+        }
+    }
+
+    private const val MAP_BARS_CHECK_MS = 4_000L
 
     /**
      * Opens [service]'s car UI in DroidCar's [io.github.ezn24.droidcar.carapp.CarAppMapActivity] on the map display.
@@ -3223,6 +3282,10 @@ object VirtualLauncher {
         )
         if (ok) {
             recordSessionApp(component, targetDisplay)
+            AppWindowLog.schedule(component.packageName, targetDisplay) {
+                // Not desktopInFront: on its own display the desktop can stay resumed while an app is shown on the other
+                !dashboardMode && !mapFullscreen && activeAppDisplayId() == targetDisplay
+            }
             // Opening an ordinary app in dashboard / fullscreen map: leave the dashboard and hide the map layer,
             // otherwise the SPLIT band keeps drawing over the app (measured: the map tile covered the opened app)
             dashboardPageAnimating = false

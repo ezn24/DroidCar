@@ -10,6 +10,7 @@ import android.widget.TextView
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.launcher.AppIcons
 import io.github.ezn24.droidcar.launcher.DefaultMapPrefs
+import io.github.ezn24.droidcar.launcher.DefaultMusicPrefs
 import io.github.ezn24.droidcar.launcher.DesktopApps
 import io.github.ezn24.droidcar.launcher.SupersamplePrefs
 import io.github.ezn24.droidcar.launcher.VirtualLauncher
@@ -586,93 +587,12 @@ class DefaultMapPanelFragment : SettingsPanelFragment() {
                 }
                 isFocusable = true
                 setOnClickListener {
-                    showMapPicker(R.string.choose_other_map, apps, current) { entry ->
+                    showAppPicker(R.string.choose_other_map, apps, current) { entry ->
                         select(entry.component.packageName, view)
                     }
                 }
             },
         )
-    }
-
-    private fun showMapPicker(
-        title: Int,
-        candidates: List<VirtualLauncher.AppEntry>,
-        selected: String?,
-        onSelect: (VirtualLauncher.AppEntry) -> Unit,
-    ) {
-        val ctx = requireContext()
-        val body = layoutInflater.inflate(R.layout.dialog_map_picker, null)
-        val list = body.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.mapPickerList)
-        val search = body.findViewById<android.widget.EditText>(R.id.mapPickerSearch)
-        val empty = body.findViewById<View>(R.id.mapPickerEmpty)
-        val all = candidates.distinctBy { it.component.packageName }
-        var filtered = all
-        val dialog =
-            androidx.appcompat.app.AlertDialog
-                .Builder(ctx, R.style.DroidCarAppPicker)
-                .setTitle(title)
-                .setView(body)
-                .create()
-
-        class Row(
-            val root: View,
-        ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(root)
-        val adapter =
-            object : androidx.recyclerview.widget.RecyclerView.Adapter<Row>() {
-                override fun getItemCount(): Int = filtered.size
-
-                override fun onCreateViewHolder(
-                    parent: ViewGroup,
-                    viewType: Int,
-                ): Row = Row(layoutInflater.inflate(R.layout.item_map_option, parent, false))
-
-                override fun onBindViewHolder(
-                    holder: Row,
-                    position: Int,
-                ) {
-                    val entry = filtered[position]
-                    holder.root.findViewById<TextView>(R.id.mapOptionName).text = entry.label
-                    holder.root.findViewById<ImageView>(R.id.mapOptionIcon).setImageBitmap(
-                        AppIcons.rounded(entry.icon, (34 * resources.displayMetrics.density).toInt()),
-                    )
-                    holder.root.findViewById<ImageView>(R.id.mapOptionRadio).setImageResource(
-                        if (entry.component.packageName == selected) R.drawable.ios_check_on else R.drawable.ios_check_off,
-                    )
-                    holder.root.setOnClickListener {
-                        dialog.dismiss()
-                        onSelect(entry)
-                    }
-                }
-            }
-        list.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(ctx)
-        list.adapter = adapter
-        empty.visibility = if (all.isEmpty()) View.VISIBLE else View.GONE
-        search.addTextChangedListener(
-            object : android.text.TextWatcher {
-                override fun beforeTextChanged(
-                    s: CharSequence?,
-                    start: Int,
-                    count: Int,
-                    after: Int,
-                ) = Unit
-
-                override fun onTextChanged(
-                    s: CharSequence?,
-                    start: Int,
-                    before: Int,
-                    count: Int,
-                ) {
-                    filtered = all.filter { matchesAppSearch(s?.toString().orEmpty(), it.label, it.component.packageName) }
-                    empty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-                    adapter.notifyDataSetChanged()
-                    list.scrollToPosition(0)
-                }
-
-                override fun afterTextChanged(s: android.text.Editable?) = Unit
-            },
-        )
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-        dialog.show()
     }
 
     private fun select(
@@ -687,6 +607,168 @@ class DefaultMapPanelFragment : SettingsPanelFragment() {
                 DefaultMapPrefs.resolve(context)?.let { VirtualLauncher.launchApp(it) }
             } else if (VirtualLauncher.dashboardMode) {
                 DefaultMapPrefs.resolve(context)?.let { VirtualLauncher.switchMap(it) }
+            }
+        }
+    }
+}
+
+/** Searchable list of installed apps (default map, default music app). */
+private fun SettingsPanelFragment.showAppPicker(
+    title: Int,
+    candidates: List<VirtualLauncher.AppEntry>,
+    selected: String?,
+    onSelect: (VirtualLauncher.AppEntry) -> Unit,
+) {
+    val ctx = requireContext()
+    val body = layoutInflater.inflate(R.layout.dialog_map_picker, null)
+    val list = body.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.mapPickerList)
+    val search = body.findViewById<android.widget.EditText>(R.id.mapPickerSearch)
+    val empty = body.findViewById<View>(R.id.mapPickerEmpty)
+    val all = candidates.distinctBy { it.component.packageName }
+    var filtered = all
+    val dialog =
+        androidx.appcompat.app.AlertDialog
+            .Builder(ctx, R.style.DroidCarAppPicker)
+            .setTitle(title)
+            .setView(body)
+            .create()
+
+    class Row(
+        val root: View,
+    ) : androidx.recyclerview.widget.RecyclerView.ViewHolder(root)
+    val adapter =
+        object : androidx.recyclerview.widget.RecyclerView.Adapter<Row>() {
+            override fun getItemCount(): Int = filtered.size
+
+            override fun onCreateViewHolder(
+                parent: ViewGroup,
+                viewType: Int,
+            ): Row = Row(layoutInflater.inflate(R.layout.item_map_option, parent, false))
+
+            override fun onBindViewHolder(
+                holder: Row,
+                position: Int,
+            ) {
+                val entry = filtered[position]
+                holder.root.findViewById<TextView>(R.id.mapOptionName).text = entry.label
+                holder.root.findViewById<ImageView>(R.id.mapOptionIcon).setImageBitmap(
+                    AppIcons.rounded(entry.icon, (34 * resources.displayMetrics.density).toInt()),
+                )
+                holder.root.findViewById<ImageView>(R.id.mapOptionRadio).setImageResource(
+                    if (entry.component.packageName == selected) R.drawable.ios_check_on else R.drawable.ios_check_off,
+                )
+                holder.root.setOnClickListener {
+                    dialog.dismiss()
+                    onSelect(entry)
+                }
+            }
+        }
+    list.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(ctx)
+    list.adapter = adapter
+    empty.visibility = if (all.isEmpty()) View.VISIBLE else View.GONE
+    search.addTextChangedListener(
+        object : android.text.TextWatcher {
+            override fun beforeTextChanged(
+                s: CharSequence?,
+                start: Int,
+                count: Int,
+                after: Int,
+            ) = Unit
+
+            override fun onTextChanged(
+                s: CharSequence?,
+                start: Int,
+                before: Int,
+                count: Int,
+            ) {
+                filtered = all.filter { matchesAppSearch(s?.toString().orEmpty(), it.label, it.component.packageName) }
+                empty.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+                adapter.notifyDataSetChanged()
+                list.scrollToPosition(0)
+            }
+
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        },
+    )
+    dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+    dialog.show()
+}
+
+/** Which app the dashboard's music card opens, see [DefaultMusicPrefs]. */
+class DefaultMusicPanelFragment : SettingsPanelFragment() {
+    private var players: List<VirtualLauncher.AppEntry> = emptyList()
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = inflater.inflate(R.layout.fragment_panel_music, container, false)
+
+    override fun onViewCreated(view: View) {
+        loadApps {
+            if (!isAdded) return@loadApps
+            val context = requireContext().applicationContext
+            val all = apps.toList()
+            Bg.run("music-players") {
+                val found = DefaultMusicPrefs.players(context, all)
+                view.post {
+                    if (!isAdded) return@post
+                    players = found
+                    renderOptions(view)
+                }
+            }
+        }
+    }
+
+    private fun renderOptions(view: View) {
+        val container = view.findViewById<LinearLayout>(R.id.musicOptions)
+        container.removeAllViews()
+        container.setBackgroundResource(R.drawable.ios_cell)
+        container.clipToOutline = true
+        val current = DefaultMusicPrefs.chosen(requireContext())?.takeIf { pkg -> apps.any { it.component.packageName == pkg } }
+
+        fun choose(pkg: String?) {
+            DefaultMusicPrefs.choose(requireContext(), pkg)
+            renderOptions(view)
+        }
+
+        fun row(bind: (View) -> Unit) {
+            Ios.separatorIfNeeded(container, 60f)
+            container.addView(layoutInflater.inflate(R.layout.item_map_option, container, false).also(bind))
+        }
+        row {
+            it.findViewById<TextView>(R.id.mapOptionName).setText(R.string.default_music_last)
+            it.findViewById<ImageView>(R.id.mapOptionIcon).setImageResource(R.drawable.ic_music)
+            it.findViewById<ImageView>(R.id.mapOptionRadio).setImageResource(
+                if (current == null) R.drawable.ios_check_on else R.drawable.ios_check_off,
+            )
+            it.setOnClickListener { choose(null) }
+        }
+        val others = apps.filter { it.component.packageName == current && players.none { p -> p.component.packageName == current } }
+        (players + others).distinctBy { it.component.packageName }.forEach { entry ->
+            row {
+                it.findViewById<TextView>(R.id.mapOptionName).text = entry.label
+                it
+                    .findViewById<ImageView>(R.id.mapOptionIcon)
+                    .setImageBitmap(AppIcons.rounded(entry.icon, (34 * resources.displayMetrics.density).toInt()))
+                it.findViewById<ImageView>(R.id.mapOptionRadio).setImageResource(
+                    if (entry.component.packageName == current) R.drawable.ios_check_on else R.drawable.ios_check_off,
+                )
+                it.setOnClickListener { choose(entry.component.packageName) }
+            }
+        }
+        row {
+            it.findViewById<TextView>(R.id.mapOptionName).setText(R.string.choose_other_map)
+            it.findViewById<ImageView>(R.id.mapOptionIcon).setImageResource(R.drawable.ic_menu_grid)
+            it.findViewById<ImageView>(R.id.mapOptionRadio).apply {
+                setImageResource(R.drawable.ic_chevron_right)
+                imageTintList =
+                    android.content.res.ColorStateList
+                        .valueOf(SettingsRows.color(requireContext(), R.attr.panelTextSecondary))
+            }
+            it.isFocusable = true
+            it.setOnClickListener {
+                showAppPicker(R.string.choose_other_map, apps, current) { entry -> choose(entry.component.packageName) }
             }
         }
     }

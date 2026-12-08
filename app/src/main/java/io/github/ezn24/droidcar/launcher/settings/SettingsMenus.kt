@@ -16,6 +16,7 @@ object SettingsMenus {
     const val DEFAULT_MAP = 4
     const val DISPLAY = 5
     const val WALLPAPER = 6
+    const val DEFAULT_MUSIC = 7
 
     data class Item(
         val id: Int,
@@ -75,6 +76,14 @@ object SettingsMenus {
                 R.drawable.ic_menu_map,
             ),
             Item(
+                DEFAULT_MUSIC,
+                UiStrings
+                    .text(R.string.default_music),
+                UiStrings
+                    .text(R.string.default_music_desc),
+                R.drawable.ic_music,
+            ),
+            Item(
                 DISPLAY,
                 UiStrings
                     .text(R.string.ui_071),
@@ -94,6 +103,7 @@ object SettingsMenus {
             DOCK -> DockPanelFragment()
             DISPLAY -> DisplayPanelFragment()
             WALLPAPER -> WallpaperPanelFragment()
+            DEFAULT_MUSIC -> DefaultMusicPanelFragment()
             else -> DefaultMapPanelFragment()
         }
 }

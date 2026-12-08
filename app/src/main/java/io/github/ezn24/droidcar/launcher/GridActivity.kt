@@ -561,20 +561,11 @@ class GridActivity : AppCompatActivity() {
         }
         // If what is playing is not a music app (Telegram voice, recorder playback), do not open it; fall back to the user's default music
         // app
-        val active =
-            MediaSessionsState.nowPlaying?.pkg?.takeIf { VirtualLauncher.isMusicApp(this, it) }
-        val preferred =
-            getSharedPreferences("settings", Context.MODE_PRIVATE)
-                .getString("defaultMediaPackage", null)
-        val candidates =
-            listOfNotNull(active, preferred) +
-                listOf(
-                    "com.spotify.music",
-                    "com.google.android.apps.youtube.music",
-                    "com.apple.android.music",
-                )
+        val playing = MediaSessionsState.nowPlaying
+        val active = playing?.pkg?.takeIf { VirtualLauncher.isMusicApp(this, it) }
+        val candidates = DefaultMusicPrefs.candidates(this, active, playing?.playing == true)
         val component =
-            candidates.distinct().firstNotNullOfOrNull {
+            candidates.firstNotNullOfOrNull {
                 packageManager.getLaunchIntentForPackage(it)?.component
             }
         if (component != null) {
@@ -590,10 +581,7 @@ class GridActivity : AppCompatActivity() {
                         .setTitle(R.string.choose_media_app)
                         .setItems(choices.map { it.label }.toTypedArray()) { _, index ->
                             val entry = choices[index]
-                            getSharedPreferences("settings", Context.MODE_PRIVATE)
-                                .edit()
-                                .putString("defaultMediaPackage", entry.component.packageName)
-                                .apply()
+                            DefaultMusicPrefs.choose(this, entry.component.packageName)
                             Bg.run("open-media") { VirtualLauncher.launchMediaApp(entry.component) }
                         }.show()
                 }

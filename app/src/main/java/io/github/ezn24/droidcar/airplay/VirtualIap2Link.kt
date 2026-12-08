@@ -765,7 +765,7 @@ class VirtualIap2Link(
 
             Iap2MessageIds.START_ROUTE_GUIDANCE_UPDATES -> {
                 val initial =
-                    CarRouteGuidance.subscribe(NOW_PLAYING_LINK, frame.body) { update -> sendNowPlayingUpdate(update) }
+                    CarRouteGuidance.subscribe(NOW_PLAYING_LINK, frame.body, tunnelReceives) { update -> sendNowPlayingUpdate(update) }
                 // MIB3's bring-up was captured with no 0x5201 reply here: keep it that way until there is a route
                 if (!mib3) initial.forEach { sendRawCsmLocked(it) }
             }

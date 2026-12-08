@@ -604,6 +604,10 @@
     <string name="hotspot_auto_hint">Provided by the car once connected</string>
     <string name="sp_back">Back</string>
     <string name="sp_sec_general">General</string>
+    <string name="default_music">Default music app</string>
+    <string name="default_music_desc">Player the music card opens</string>
+    <string name="default_music_last">Last used</string>
+    <string name="default_music_note">Opened by a tap on the music card while no music is playing</string>
     <string name="sp_sec_dashboard">Dashboard</string>
     <string name="sp_sec_video">Picture and encoding</string>
     <string name="sp_sec_connection">Connection and power</string>

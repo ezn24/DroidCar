@@ -23,6 +23,10 @@ import java.util.concurrent.TimeUnit
  * and tear it down [QUIET_STOP_MS] after recording stops. Tests show the injection is registered only once recording
  * starts, and the switch happens within 1s.
  *
+ * A map app that records does not count: Amap probably opens the microphone for its wake word with navigation, which needs
+ * no car microphone. A car that answers the microphone SETUP with an error is not asked again by this app version: the VW
+ * Tiguan L of issue #2 answered 400 and closed the whole session in the same moment (2026-12-08).
+ *
  * **Head-unit voice button** (`requestSiri`): open the car mic first, then summon the assistant (`cmd voiceinteraction show`).
  *
  * While injecting, the phone's own microphone is dead for all apps, so the injection exists only while someone records.
@@ -139,7 +143,12 @@ object CarMicController {
             log("CARMIC: car /info does not declare speechRecognition PCM mono input - car microphone unavailable")
             return
         }
-        log("CARMIC: car microphone available (${format.sampleRate}Hz mono), switches automatically when an app records")
+        if (refusedBefore()) {
+            log("CARMIC: this car refused its microphone stream before - calls and the assistant use the phone microphone")
+            // The watch keeps running: the call card needs it
+        } else {
+            log("CARMIC: car microphone available (${format.sampleRate}Hz mono), switches automatically when an app records")
+        }
         val bound = Binding(client, sharedSecret, ownPackage, mediaStreamType)
         binding = bound
         watcher =
@@ -182,6 +191,26 @@ object CarMicController {
             .onAssistRequested()
     }
 
+    private fun refusalPrefs() = SessionController.appContext?.getSharedPreferences("car_mic", android.content.Context.MODE_PRIVATE)
+
+    private fun refusalKey(): String? =
+        SessionController.appContext?.let {
+            io.github.ezn24.droidcar.cars.KnownCars
+                .selectedCar(it)
+                ?.key
+        }
+
+    private fun refusedBefore(): Boolean {
+        val key = refusalKey() ?: return false
+        return refusalPrefs()?.getInt(key, 0) == io.github.ezn24.droidcar.BuildConfig.VERSION_CODE
+    }
+
+    private fun rememberRefusal() {
+        val key = refusalKey() ?: return
+        refusalPrefs()?.edit()?.putInt(key, io.github.ezn24.droidcar.BuildConfig.VERSION_CODE)?.apply()
+        log("CARMIC: the car refused the microphone stream - not asking this car again")
+    }
+
     private fun foreignRecorders(bound: Binding): List<String> {
         val raw = runCatching { CarInputClient.service?.activeMicApps() }.getOrNull().orEmpty()
         return raw
@@ -218,16 +247,27 @@ object CarMicController {
                 }
                 val now = SystemClock.uptimeMillis()
                 val current = active
-                if (recorders.isNotEmpty()) {
+                val wanting =
+                    recorders.filterNot {
+                        io.github.ezn24.droidcar.launcher.VirtualLauncher
+                            .isMapPackage(it)
+                    }
+                if (recorders.joinToString() != logged) {
+                    logged = recorders.joinToString()
+                    if (recorders.isNotEmpty()) {
+                        log("CARMIC: recording: $logged${if (wanting.isEmpty()) " (map app, stays on the phone microphone)" else ""}")
+                    }
+                }
+                if (wanting.isNotEmpty()) {
                     quietSince = 0L
                     if (current == null && now >= retryAfter) {
-                        if (!start(bound, "recording: ${recorders.joinToString()}", graceMs = 0L)) {
+                        if (!start(bound, "recording: ${wanting.joinToString()}", graceMs = 0L)) {
                             // On failure do not retry every 400ms (floods the log and re-registers the policy): back off, then retry
                             retryAfter = now + RETRY_BACKOFF_MS
-                            log("CARMIC: start failed, retrying in ${RETRY_BACKOFF_MS / 1000}s")
+                            if (!bound.client.micStreamRefused && !refusedBefore()) {
+                                log("CARMIC: start failed, retrying in ${RETRY_BACKOFF_MS / 1000}s")
+                            }
                         }
-                    } else if (recorders.joinToString() != logged) {
-                        logged = recorders.joinToString()
                     }
                 } else if (current != null) {
                     if (quietSince == 0L) quietSince = now
@@ -251,6 +291,7 @@ object CarMicController {
     ): Boolean {
         synchronized(lock) { if (active != null) return true }
         val client = bound.client
+        if (client.micStreamRefused || refusedBefore()) return false
         val format = client.carMicFormat() ?: return false
         val service =
             CarInputClient.service ?: run {
@@ -275,6 +316,7 @@ object CarMicController {
             }
         val info = client.runMicStream(bound.sharedSecret, format, socket.localPort)
         if (info == null) {
+            if (client.micStreamRefused) rememberRefusal()
             runCatching { pipe.close() }
             runCatching { service.stopMicInjection() }
             socket.close()
