@@ -55,5 +55,8 @@ class StatusRepliesTest {
         assertTrue(VirtualIap2Link.burstMaySend(0xFFF0, list, "MMI AUDI DELPHI"))
         assertTrue(VirtualIap2Link.burstMaySend(0xFFFA, list, "Volkswagen VW3260_"))
         assertTrue(VirtualIap2Link.burstMaySend(0xFFF0, null, "BMW"))
+        // iDrive 6 projected with the captured burst (issue #3): it keeps it
+        assertTrue(VirtualIap2Link.burstMaySend(0xFFFA, list + 0xFFFA, "BMW 12345 F20-NBTEvo-0716 BMW"))
+        assertTrue(VirtualIap2Link.burstAsCaptured(list, "BMW 12345 F20-NBTEvo-0716 BMW"))
     }
 }

@@ -1126,8 +1126,11 @@ class VirtualIap2Link(
         const val GPRMC_DATA_STATUS = 0xFFF0
         const val START_LOCATION_INFORMATION = 0xFFFA
 
-        /** The captured burst belongs to these; they take all three messages although some do not list them. */
-        private val BURST_AS_CAPTURED = listOf("audi", "vw", "volkswagen", "delphi", "skoda", "seat", "porsche")
+        /**
+         * The captured burst belongs to these; they take all three messages although some do not list them. BMW iDrive 6
+         * (NBT Evo) projected with it, 0xFFFA and strings without NUL included (F20, issue #3, 2026-12-09): kept as it worked.
+         */
+        private val BURST_AS_CAPTURED = listOf("audi", "vw", "volkswagen", "delphi", "skoda", "seat", "porsche", "nbtevo", "nbt-evo")
 
         /** Audi / VW group, or a receiver that gave no list (benches): the burst goes out as captured. */
         internal fun burstAsCaptured(
