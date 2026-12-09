@@ -68,7 +68,7 @@ internal object AppWindowLog {
     }
 
     /** Share of the car's app area that is (nearly) black, from the composed picture. */
-    private fun blackPercent(): Int? {
+    fun blackPercent(): Int? {
         val area = VirtualLauncher.appAreaRect() ?: return null
         val result = java.util.concurrent.ArrayBlockingQueue<Int>(1)
 

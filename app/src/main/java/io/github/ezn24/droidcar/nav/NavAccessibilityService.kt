@@ -41,7 +41,7 @@ class NavAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (!CarRouteGuidance.isWanted || !::worker.isInitialized) return
         val pkg = event?.packageName?.toString() ?: return
-        if (pkg !in PACKAGES) return
+        if (pkg !in PACKAGES || !worthReading()) return
         worker.post { requestRead() }
     }
 
@@ -111,10 +111,33 @@ class NavAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Reading pays off only while the car shows a map this service reads. Every read lists the windows of all displays
+     * (one binder call per window), and it ran every 2 s for the whole session whatever map was shown, also with a car
+     * UI, which reports its own guidance (user question 2026-12-09).
+     */
+    private fun worthReading(): Boolean {
+        val mapDisplay = VirtualLauncher.mapDisplayId
+        if (mapDisplay >= 0 &&
+            io.github.ezn24.droidcar.carapp.CarAppMapActivity
+                .isShowingOn(mapDisplay)
+        ) {
+            return false
+        }
+        val map = VirtualLauncher.activeMapPackage ?: return true
+        return map in PACKAGES || map == GOOGLE_MAPS
+    }
+
     private val keepReading =
         Runnable {
             if (!CarRouteGuidance.isWanted) return@Runnable
-            requestRead()
+            if (worthReading()) {
+                requestRead()
+            } else {
+                publishedSource?.let { CarRouteGuidance.publish(it, null) }
+                publishedSource = null
+                lastInfo = null
+            }
             // Poll for as long as a head unit wants guidance, whether or not this read found anything: Waze's map is a
             // SurfaceView and its card may raise no accessibility events at all (2026-11-21: zero Waze readings in a
             // 10 min drive although NAV-DUMP parsed the screen fine).
@@ -124,7 +147,13 @@ class NavAccessibilityService : AccessibilityService() {
     private val keepReadingRef: Runnable get() = keepReading
 
     /** Poll slower while the next maneuver is far away: nothing on the card changes much there. */
-    private fun pollDelay(): Long = if ((lastInfo?.second?.toManeuver?.meters ?: 0L) > FAR_FROM_MANEUVER_M) FAR_POLL_MS else KEEP_READING_MS
+    private fun pollDelay(): Long =
+        when {
+            // Not navigating, or a map that is not read: a look now and then notices a route starting (Waze sends no events)
+            publishedSource == null -> IDLE_POLL_MS
+            (lastInfo?.second?.toManeuver?.meters ?: 0L) > FAR_FROM_MANEUVER_M -> FAR_POLL_MS
+            else -> KEEP_READING_MS
+        }
 
     private fun startPolling() {
         if (!::worker.isInitialized) return
@@ -841,6 +870,7 @@ class NavAccessibilityService : AccessibilityService() {
         private const val READ_INTERVAL_MS = 700L
         private const val KEEP_READING_MS = 2_000L
         private const val FAR_POLL_MS = 4_000L
+        private const val IDLE_POLL_MS = 8_000L
         private const val FAR_FROM_MANEUVER_M = 1_000L
 
         /** Compositor reads cost a small off-screen draw: a few per second is plenty for arrows and lanes. */

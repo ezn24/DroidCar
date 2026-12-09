@@ -182,6 +182,9 @@ class Iap2SenderSession(
          */
         const val WIFI_CONFIG_WAIT_NANOS = 1_500_000_000L
 
+        /** After the resent 0x5702; then the round goes on without it (known hotspot, 0x4300). */
+        const val WIFI_LAST_WAIT_MILLIS = 12_000L
+
         /**
          * Wait window for new-protocol head units (no 0x5703, AP information only in 0x4301).
          * These head units must give the hotspot information to the phone before it can join the network; a window that is too
@@ -351,8 +354,13 @@ class Iap2SenderSession(
                 if (wifiConfiguration == null) {
                     send(Iap2MessageIds.REQUEST_ACCESSORY_WIFI_CONFIGURATION)
                     log("iap2 0x5702 resent once (the first got only a link ACK)")
+                    // Answers come within a second; a VW just switched on stayed silent until it dropped the link 55 s later
+                    // and answered the next round in 0.4 s (issue #2, 2026-12-08)
                     wifiConfiguration =
-                        expectOrNull(Iap2MessageIds.ACCESSORY_WIFI_CONFIGURATION, deadline)
+                        expectOrNull(
+                            Iap2MessageIds.ACCESSORY_WIFI_CONFIGURATION,
+                            wifiRescueDeadline(deadline, WIFI_LAST_WAIT_MILLIS),
+                        )
                 }
                 if (wifiConfiguration == null) {
                     log(

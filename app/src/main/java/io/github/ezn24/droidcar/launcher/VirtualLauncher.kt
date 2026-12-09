@@ -404,9 +404,12 @@ object VirtualLauncher {
     fun switchMap(component: ComponentName): Boolean {
         val target = mapDisplayId
         if (target < 0) return false
+        val previous = activeMapComponent?.packageName
         val ok = openMapTask(component, target)
         if (target != mapDisplayId) return false
         if (ok) {
+            leftMaps.remove(component.packageName)
+            if (previous != null && previous != component.packageName) closeLeftMapLater(previous)
             activeMapComponent = component
             recordSessionApp(component, target)
             // After fixMapBars had its turn the next opening logs the new state; unchanged lines are not repeated
@@ -2749,7 +2752,11 @@ object VirtualLauncher {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val saved = prefs.getString(KEY_RETAINED_MAP, null)
         val snapshot = readTaskSnapshot() ?: return false
-        val existing = findMapTask(snapshot, pkg, target, listOf(mapDisplayId, appDisplayId, appHiDisplayId), saved)
+        val parked = parkedMap?.takeIf { it.pkg == pkg && it.displayId != target }
+        val existing =
+            findMapTask(snapshot, pkg, target, listOf(mapDisplayId, appDisplayId, appHiDisplayId), saved)
+                // The parked task by its own number: the lookup missed it on a reconnect (issue #2, 2026-12-08)
+                ?: parked?.let { it.taskId to it.displayId }
         if (existing != null) {
             val (id, display) = existing
             if (display != target &&
@@ -2763,17 +2770,26 @@ object VirtualLauncher {
             parkedMap?.takeIf { it.displayId != target }?.let { releaseParkedMap(it) }
             logSink?.invoke("MAP: resumed $pkg task #$id on display $target${if (display != target) " (from display $display)" else ""}")
             if (display != target && target == mapDisplayId) fixMapBars(component, target)
+            if (target == mapDisplayId) reopenStuckSplash(component, target)
             return true
         }
 
+        // The old instance goes before the new one starts: started after it, Amap's splash screen handed over to the
+        // parked task, which was removed right after, and stayed black (issue #2, 2026-12-08)
+        parkedMap?.takeIf { it.displayId != target }?.let {
+            if (it.pkg == pkg) logSink?.invoke("MAP: parked task #${it.taskId} of $pkg could not be taken back, starting anew")
+            releaseParkedMap(it)
+        }
         val result = startMapApp(component, target, forceNewTask = true, extraArgs = "--windowingMode 1")
         val ok = result.ok && result.output.contains("Starting:", ignoreCase = true)
         if (ok) {
-            parkedMap?.takeIf { it.displayId != target }?.let { releaseParkedMap(it) }
             taskIdsOnDisplayPkg(pkg, target).firstOrNull()?.let { id ->
                 prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
             }
-            if (target == mapDisplayId) fixMapBars(component, target)
+            if (target == mapDisplayId) {
+                fixMapBars(component, target)
+                reopenStuckSplash(component, target)
+            }
         }
         return ok
     }
@@ -2821,6 +2837,67 @@ object VirtualLauncher {
     }
 
     private const val MAP_BARS_CHECK_MS = 4_000L
+    private const val SPLASH_CHECK_MS = 20_000L
+    private const val SPLASH_BLACK_PERCENT = 90
+
+    /**
+     * A map still on its splash screen 20 s after it was opened, with a black picture, is started once more with a new
+     * task: Amap stayed like that after a reconnect (issue #2, 2026-12-08), only a manual reopen helped.
+     */
+    private fun reopenStuckSplash(
+        component: ComponentName,
+        display: Int,
+    ) {
+        val pkg = component.packageName
+        Bg.run("map-splash") {
+            Thread.sleep(SPLASH_CHECK_MS)
+            if (display != mapDisplayId || activeMapComponent?.packageName != pkg || !(dashboardMode || mapFullscreen)) return@run
+            val top =
+                AppWindowLog
+                    .screensOf(pkg, Shell.exec("dumpsys activity activities", timeoutMs = 4000).output)
+                    .firstOrNull { it.display == display } ?: return@run
+            if (!top.activity.contains("Splash", ignoreCase = true)) return@run
+            val black = AppWindowLog.blackPercent() ?: return@run
+            if (black < SPLASH_BLACK_PERCENT) return@run
+            val started =
+                Shell.exec(
+                    "am start $LAUNCHER_INTENT -n ${component.flattenToShortString().asShellArgument()} " +
+                        "--display $display --windowingMode 1 -f 0x10008000",
+                    timeoutMs = 8000,
+                )
+            logSink?.invoke("MAP: $pkg still on ${top.activity} after ${SPLASH_CHECK_MS / 1000}s, $black% black, reopened ok=${started.ok}")
+        }
+    }
+
+    /** A map left by a switch closes after this long unused (user request 2026-12-09). */
+    private const val LEFT_MAP_CLOSE_MS = 10 * 60_000L
+
+    /** Package -> when it stopped being the active map. */
+    private val leftMaps = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Closes [pkg]'s car tasks [LEFT_MAP_CLOSE_MS] after another map took its place, unless it came back meanwhile. Only
+     * the task is removed, as from recents: no force-stop.
+     */
+    private fun closeLeftMapLater(pkg: String) {
+        val own = appContextRef?.packageName
+        if (pkg == own) return
+        val left = android.os.SystemClock.elapsedRealtime()
+        leftMaps[pkg] = left
+        val display = mapDisplayId
+        Bg.run("left-map") {
+            Thread.sleep(LEFT_MAP_CLOSE_MS)
+            if (leftMaps[pkg] != left || activeMapComponent?.packageName == pkg || display != mapDisplayId) return@run
+            leftMaps.remove(pkg)
+            val ids = listOf(mapDisplayId, appDisplayId, appHiDisplayId).filter { it >= 0 }.flatMap { taskIdsOnDisplayPkg(pkg, it) }
+            val closed = ids.count { removeTask(it) }
+            if (ids.isNotEmpty()) {
+                logSink?.invoke(
+                    "MAP: closed $pkg, unused for ${LEFT_MAP_CLOSE_MS / 60_000} min after a map switch ($closed/${ids.size} tasks)",
+                )
+            }
+        }
+    }
 
     /**
      * Opens [service]'s car UI in DroidCar's [io.github.ezn24.droidcar.carapp.CarAppMapActivity] on the map display.
