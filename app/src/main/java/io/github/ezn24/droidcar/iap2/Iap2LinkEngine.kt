@@ -226,6 +226,14 @@ class Iap2LinkEngine(
     /** Diagnostics: called when renegotiation triggers. */
     var onPeerRenegotiation: ((String) -> Unit)? = null
 
+    /**
+     * Times the peer threw away an established link and opened a new one on it. The session above starts from nothing
+     * then: the car expects identification and authentication again (`Iap2SenderSession.startAgain`).
+     */
+    var peerRestarts = 0
+        private set
+    private var restartEchoSequence: Int? = null
+
     private var lastPeerMarkerMillis: Long? = null
     private var renegotiateUntilMillis = 0L
 
@@ -572,6 +580,13 @@ class Iap2LinkEngine(
                     renegotiateUntilMillis = 0L
                     onPeerRenegotiation?.invoke("rx peer renegotiation SYN seq=$sequence -> echo SYN|ACK")
                 }
+                val restart = state == State.NORMAL && !echoFirst
+                if (restart) {
+                    // Meant for the link the peer has forgotten
+                    unacknowledged.clear()
+                    sendBacklog.clear()
+                    retransmitDeadline = null
+                }
                 val firstAdoption = adoptedSynchronization == null
                 peerSynchronization = sync
                 if (firstAdoption) adoptedSynchronization = sync
@@ -596,6 +611,7 @@ class Iap2LinkEngine(
                 // with a new sequence on every retry (161->191->40...), so all 14 rounds stuck in negotiation
                 // and never reached a single 0x1D00 (log: 133 SYN / 0 ACK).
                 sendSynchronizationEcho(sync, sequence)
+                if (restart) restartEchoSequence = lastEchoOwnSequence
                 if (firstAdoption) onPeerSynchronizationAdopted?.invoke(sync)
                 // For a responder (never sent SYN) the echo counts as negotiation complete: after seeing SYN|ACK the peer considers the
                 // link usable (a real iPhone on MIB3 sends 0x1D00 right after SYN|ACK without waiting for an ACK);
@@ -781,10 +797,12 @@ class Iap2LinkEngine(
      * small window (MIB3 burst of 8 backs up at maxOutgoing=4; a real iPhone/AADisplay both declare
      * 0x7F). maxLength keeps the peer value (= our receive cap, do not enlarge).
      */
-    private fun ownSyncOf(peer: SynchronizationPayload): SynchronizationPayload =
-        peer.copy(maxOutgoing = PHONE_DECLARED_MAX_OUTGOING).also {
-            declaredMaxOutgoing = PHONE_DECLARED_MAX_OUTGOING
-        }
+    private fun ownSyncOf(peer: SynchronizationPayload): SynchronizationPayload {
+        // A peer that opened the first link itself had its parameters echoed unchanged: the same when it starts over
+        val window = if (answeredPeer) peer.maxOutgoing.coerceAtLeast(1) else PHONE_DECLARED_MAX_OUTGOING
+        declaredMaxOutgoing = window
+        return peer.copy(maxOutgoing = window)
+    }
 
     private fun sendSynchronizationEcho(
         sync: SynchronizationPayload,
@@ -810,6 +828,10 @@ class Iap2LinkEngine(
         if (adapterResponder) lastSentAcknowledged = acknowledgement
         completeNegotiationIfPending(nowMillis)
         lastSentAcknowledged = acknowledgement
+        if (restartEchoSequence == acknowledgement) {
+            restartEchoSequence = null
+            peerRestarts++
+        }
         val window = (peerSynchronization?.maxOutgoing ?: maxOutgoing) + ACK_SLACK
         unacknowledged.removeAll { sequenceDistance(it.sequence, acknowledgement) !in 1..window }
         retransmitDeadline = unacknowledged.minOfOrNull { it.deadlineMillis }

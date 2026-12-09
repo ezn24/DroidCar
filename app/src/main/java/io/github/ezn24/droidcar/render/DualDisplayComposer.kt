@@ -60,11 +60,18 @@ val DASH_GAP_PX: Float get() = 24f * DashMetrics.scale
  */
 internal const val SETTLE_HEARTBEAT_MS = 1_000L
 
+/**
+ * A gap this short is a slow picture, not a still one. A map drawn at 12-20 fps used to be composed and encoded 30 times a second,
+ * a third to a half of them copies, on a phone at thermal status 4 and 44 C (RAV4 drive, 2026-12-09).
+ */
+internal const val STILL_AFTER_MS = 150L
+
 /** Floor heartbeat during long stillness (1 frame per second). */
 internal const val IDLE_HEARTBEAT_MS = 1_000L
 
 /**
- * Compose interval: with a new frame the target frame rate; within [SETTLE_HEARTBEAT_MS] of stillness 33ms; afterwards [IDLE_HEARTBEAT_MS].
+ * Compose interval: with a new frame the target frame rate; nothing for [STILL_AFTER_MS]; within [SETTLE_HEARTBEAT_MS] of stillness
+ * 33ms; afterwards [IDLE_HEARTBEAT_MS].
  *
  * Basis (2026-11-20 WinPlay diagnostics against a real iPhone): when the picture is still an iPhone **sends no frames at all**
  * (0~0.4fps in a 10-second window, ~0Mbps), while our old version used a constant 30fps heartbeat + 3s periodic
@@ -78,6 +85,7 @@ internal fun composeIntervalMs(
 ): Long =
     when {
         hasNew -> 1000L / targetFps.coerceIn(1, 120)
+        sinceChangeMs < STILL_AFTER_MS -> STILL_AFTER_MS
         sinceChangeMs < SETTLE_HEARTBEAT_MS -> 33L
         else -> IDLE_HEARTBEAT_MS
     }

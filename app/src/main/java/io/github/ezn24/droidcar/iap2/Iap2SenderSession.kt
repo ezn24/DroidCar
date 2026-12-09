@@ -90,7 +90,7 @@ class Iap2SenderSession(
         val advertisedFeatures: Long? = null,
     )
 
-    private val parser = Iap2Csm.Parser()
+    private var parser = Iap2Csm.Parser()
 
     /** Frames just parsed and not yet classified (in arrival order). */
     private val receivedFrames = ArrayDeque<Iap2Csm.Frame>()
@@ -190,6 +190,12 @@ class Iap2SenderSession(
          */
         const val START_SESSION_WAIT_NEW_PROTOCOL_NANOS = 8_000_000_000L
 
+        /** Restarts of one link answered with a new identification: a car that never settles must not loop for ever. */
+        const val MAX_RESTARTS = 3
+
+        /** One new identification and authentication after a restart (0.7 s on the CT5). */
+        const val RESTART_WAIT_NANOS = 15_000_000_000L
+
         /** Cap for logging the raw 0x4301 body (Audi measured 261B, logged in full; abnormally large ones keep only the head). */
         const val START_SESSION_RAW_LOG_BYTES = 1_024
 
@@ -252,51 +258,7 @@ class Iap2SenderSession(
         }
         log("iap2 link ready peerMaxControl=${channel.peerMaxControlPayload()}")
 
-        // ---- Identification ----
-        send(Iap2MessageIds.START_IDENTIFICATION)
-        val identification = expect(Iap2MessageIds.IDENTIFICATION_INFORMATION, deadline)
-        logIdentification(identification)
-        send(Iap2MessageIds.IDENTIFICATION_ACCEPTED)
-        log("iap2 tx=0x1d02 identification-accepted")
-
-        // EA protocol parsing (start timing is after MFi completes, see below; measured on DiPlay 2026-10-11:
-        // sending 0xEA00 before authentication stalls the test bench state machine so it no longer answers 0xAA01; the Audi is
-        // insensitive to it)
-        val eaProtocols = parseEaProtocols(identification)
-
-        // ---- MFi (verification skipped: 0xAA05 self-reports success) ----
-        val identityText = identityText(identification)
-        gmReceiver = identityText.contains("general motors")
-        val legacyCar = LEGACY_RECEIVER_MARKERS.any { identityText.contains(it) }
-        if (legacyCar) {
-            log(
-                "iap2 identified as a real-car family ($identityText); MFi prefers 20B (length recorded from a real iPhone; 32B is " +
-                    "handled unreliably by real cars)",
-            )
-        }
-        send(Iap2MessageIds.MFI_REQUEST_CERTIFICATE)
-        val certificate = expect(Iap2MessageIds.MFI_CERTIFICATE, deadline)
-        log("iap2 rx=0xaa01 certificate bytes=${certificate.body.size} (verification skipped)")
-        // Challenge length chosen by receiver identity (corrected by Audi byte-level measurement 2026-10-11):
-        //  - Real-car families (Audi/Delphi MIB etc.): **try 20B first**. Real iPhone recordings (carplay-wifi-extractor
-        //    client) and the catplay sender both use 20B; the Audi answers 20B at once. Going 32B first makes the head unit
-        // ACK the challenge frame and then go **silent for the whole stretch** (no ACK, no answer, the session turns zombie);
-        // measured over several rounds
-        //    that day, every 32B->20B session hung and every 20B->(memory hit) session passed instantly.
-        //  - Test bench DiPlay (Carlinkit AuthV3 EC identity): **accepts exactly 32B only**, any other length drops the link.
-        // No answer at all does not abort either: we do not verify signatures (0xAA05 is self-reported) and whether 0x5702 is
-        // answered decides the pass.
-        runMfiChallenge(
-            deadline,
-            prefer20First = legacyCar,
-            receiverKey = identityText,
-            certificateLength = MfiLengthMemory.lengthForCertificate(certificate.body),
-        )
-        send(Iap2MessageIds.MFI_AUTHENTICATION_SUCCEEDED)
-        log("iap2 tx=0xaa05 authentication-succeeded (self-reported)")
-
-        // ---- Device status greeting (must immediately follow 0xAA05: the head unit uses it to judge the accessory ready) ----
-        sendDeviceStateGreetings()
+        val eaProtocols = identifyUntilSettled(deadline)
 
         // ---- Start EA sessions (after MFi authentication completes) ----
         // The Audi 0x1D01 declares three EA protocols: de.audi.mmicconnectdatatransfer / com.audi.cpp.eadata0/1;
@@ -429,16 +391,7 @@ class Iap2SenderSession(
         //    and on timeout we return a CarPlayEndpoint without an endpoint, to be synthesized by the controller via mDNS.
         // 0x4300 is also fire-and-forget: in the 2026-10-11 12:52 round the head unit was measured to stop ACKing it
         // (during the period when an event channel SYN flood confused it), and the link watchdog nearly killed itself again.
-        sendFireAndForget(
-            Iap2MessageIds.CARPLAY_AVAILABILITY,
-            CarPlayAvailability.body(bluetoothMac, dualGroup = gmReceiver),
-        )
-        if (gmReceiver) {
-            log(
-                "iap2 generic head unit: 0x4300 uses the iPhone dual-group format (group 0 device identifier + group 1 " +
-                    "Bluetooth MAC)",
-            )
-        }
+        sendAvailability()
         // If the head unit declaration does not include 0x4301, skip the wait directly (Audi measured wasting 10s every round):
         // a real iPhone does not wait for such head units either; the AirPlay endpoint is synthesized from mDNS/gateway.
         val declaresStartSession = accessoryDeclaresSend(Iap2MessageIds.CARPLAY_START_SESSION)
@@ -453,11 +406,7 @@ class Iap2SenderSession(
         } else {
             // A head unit may send only 0x4301 and not answer 0x5702 at all: after sending, wait one round first;
             // if 0x4301 arrived first in that time (the normal order of the new protocol), use it directly.
-            startSession =
-                expectOrNull(
-                    Iap2MessageIds.CARPLAY_START_SESSION,
-                    minOf(deadline, System.nanoTime() + startSessionWindow),
-                )
+            startSession = awaitStartSession(minOf(deadline - System.nanoTime(), startSessionWindow))
         }
         val endpoint =
             if (startSession != null) {
@@ -550,10 +499,12 @@ class Iap2SenderSession(
         // Audi measured: the head unit **accepts but never ACKs** this message (other packets are ACKed within milliseconds), so it
         // must be fire-and-forget,
         // otherwise the retransmit watchdog kills the whole Bluetooth link at +20s (the EA session / touch carrier is lost with it).
-        sendFireAndForget(
-            Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER,
-            Iap2Csm.string(0, bluetoothMac),
-        )
+        if (!leftOut(Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER)) {
+            sendFireAndForget(
+                Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER,
+                Iap2Csm.string(0, bluetoothMac),
+            )
+        }
         log("iap2 0x4e0d/0x4e0e/0x4300: Phase 1 complete; got hotspot credentials and a (possible) AirPlay endpoint")
 
         // Next (Phase 2): join the hotspot -> mDNS resolves _airplay._tcp -> AirPlay main session.
@@ -574,6 +525,136 @@ class Iap2SenderSession(
         }
         return endpoint
     }
+
+    /** 0x1D00 .. 0xAA05 and the device status greeting; returns the EA protocols the car declares. */
+    private fun identifyAndAuthenticate(deadline: Long): List<Pair<Int, String>> {
+        // ---- Identification ----
+        send(Iap2MessageIds.START_IDENTIFICATION)
+        val identification = expect(Iap2MessageIds.IDENTIFICATION_INFORMATION, deadline)
+        restartsAnswered = channel.peerRestarts // it came on the newest link
+        logIdentification(identification)
+        send(Iap2MessageIds.IDENTIFICATION_ACCEPTED)
+        log("iap2 tx=0x1d02 identification-accepted")
+
+        // EA protocol parsing (start timing is after MFi completes, see below; measured on DiPlay 2026-10-11:
+        // sending 0xEA00 before authentication stalls the test bench state machine so it no longer answers 0xAA01; the Audi is
+        // insensitive to it)
+        val eaProtocols = parseEaProtocols(identification)
+
+        // ---- MFi (verification skipped: 0xAA05 self-reports success) ----
+        val identityText = identityText(identification)
+        gmReceiver = identityText.contains("general motors")
+        val legacyCar = LEGACY_RECEIVER_MARKERS.any { identityText.contains(it) }
+        if (legacyCar) {
+            log(
+                "iap2 identified as a real-car family ($identityText); MFi prefers 20B (length recorded from a real iPhone; 32B is " +
+                    "handled unreliably by real cars)",
+            )
+        }
+        send(Iap2MessageIds.MFI_REQUEST_CERTIFICATE)
+        val certificate = expect(Iap2MessageIds.MFI_CERTIFICATE, deadline)
+        log("iap2 rx=0xaa01 certificate bytes=${certificate.body.size} (verification skipped)")
+        // Challenge length chosen by receiver identity (corrected by Audi byte-level measurement 2026-10-11):
+        //  - Real-car families (Audi/Delphi MIB etc.): **try 20B first**. Real iPhone recordings (carplay-wifi-extractor
+        //    client) and the catplay sender both use 20B; the Audi answers 20B at once. Going 32B first makes the head unit
+        // ACK the challenge frame and then go **silent for the whole stretch** (no ACK, no answer, the session turns zombie);
+        // measured over several rounds
+        //    that day, every 32B->20B session hung and every 20B->(memory hit) session passed instantly.
+        //  - Test bench DiPlay (Carlinkit AuthV3 EC identity): **accepts exactly 32B only**, any other length drops the link.
+        // No answer at all does not abort either: we do not verify signatures (0xAA05 is self-reported) and whether 0x5702 is
+        // answered decides the pass.
+        runMfiChallenge(
+            deadline,
+            prefer20First = legacyCar,
+            receiverKey = identityText,
+            certificateLength = MfiLengthMemory.lengthForCertificate(certificate.body),
+        )
+        send(Iap2MessageIds.MFI_AUTHENTICATION_SUCCEEDED)
+        log("iap2 tx=0xaa05 authentication-succeeded (self-reported)")
+
+        // ---- Device status greeting (must immediately follow 0xAA05: the head unit uses it to judge the accessory ready) ----
+        sendDeviceStateGreetings()
+        return eaProtocols
+    }
+
+    /** Link restarts ([Iap2LinkChannel.peerRestarts]) already answered with a new identification. */
+    private var restartsAnswered = 0
+
+    /** Only cars that hand out their hotspot in 0x4301: the others were never seen to start over, and 0x5702 is not repeated. */
+    private fun restartWaiting(): Boolean = wifiGen == ReceiverProfile.WifiGen.NEW && channel.peerRestarts != restartsAnswered
+
+    /** [identifyAndAuthenticate], from the beginning whenever the car restarts the link in the middle of it. */
+    private fun identifyUntilSettled(deadline: Long): List<Pair<Int, String>> {
+        while (true) {
+            try {
+                return identifyAndAuthenticate(deadline)
+            } catch (error: IOException) {
+                if (!channel.isAlive || !restartWaiting() || !acceptRestart()) throw error
+            }
+        }
+    }
+
+    /** Forgets everything received on the link the car gave up; false = one restart too many. */
+    private fun acceptRestart(): Boolean {
+        restartsAnswered = channel.peerRestarts
+        if (restartsAnswered > MAX_RESTARTS) {
+            log("iap2 the car restarted the link $restartsAnswered times; not identifying again")
+            return false
+        }
+        log("iap2 the car restarted the link (#$restartsAnswered): identifying and authenticating again")
+        parser = Iap2Csm.Parser()
+        receivedFrames.clear()
+        pendingFrames.clear()
+        greetingsSent = false
+        return true
+    }
+
+    /**
+     * The car opened a new link on the same Bluetooth connection, so it knows nothing of the first identification any
+     * more: do all of it again, up to 0x4300. Cadillac CT5 (issue #4, shaonialife/cardeck#27) does this about 0.2 s after
+     * the first 0x4300 and sent nothing at all while we only renewed the link: no 0x4301, no invitation, and SETUP on its
+     * AirPlay port answered with 500. False when it did not answer or this is one restart too many.
+     */
+    private fun startAgain(): Boolean {
+        if (!acceptRestart()) return false
+        val deadline = System.nanoTime() + RESTART_WAIT_NANOS
+        return try {
+            identifyUntilSettled(deadline)
+            awaitOptionalHid(deadline)
+            if (!restartWaiting()) sendAvailability()
+            true
+        } catch (error: IOException) {
+            log("iap2 no success after the restart: ${error.message}")
+            false
+        }
+    }
+
+    /** Waits [windowNanos] for 0x4301, starting over whenever the car restarts the link meanwhile. */
+    private fun awaitStartSession(windowNanos: Long): Iap2Csm.Frame? {
+        while (true) {
+            expectOrNull(Iap2MessageIds.CARPLAY_START_SESSION, System.nanoTime() + windowNanos)?.let { return it }
+            if (!channel.isAlive || !restartWaiting() || !startAgain()) return null
+        }
+    }
+
+    private fun sendAvailability() {
+        sendFireAndForget(
+            Iap2MessageIds.CARPLAY_AVAILABILITY,
+            CarPlayAvailability.body(bluetoothMac, dualGroup = gmReceiver),
+        )
+        if (gmReceiver) {
+            log(
+                "iap2 generic head unit: 0x4300 uses the iPhone dual-group format (group 0 device identifier + group 1 " +
+                    "Bluetooth MAC)",
+            )
+        }
+    }
+
+    /**
+     * GM cars (Cinemo) get only notices they list. Both senders that run on them leave out 0x4E0D and 0x4E0E there
+     * (chengshl/cardeck on a Buick, CarPToCarL); other cars take unlisted ones, the Audi 3315 even needs them.
+     */
+    private fun leftOut(messageId: Int): Boolean = gmReceiver && accessoryDeclaresReceive(messageId) == false
 
     /**
      * Adapter-mode control session, ported from the field-tested reference sender
@@ -716,6 +797,7 @@ class Iap2SenderSession(
         var powerRequest: ByteArray? = null
         var powerSent: StatusReplies.Battery? = null
         while (true) {
+            if (restartWaiting()) startAgain()
             val frame = recvFrame(30_000L)
             if (frame == null) {
                 if (!channel.isAlive) break
@@ -936,6 +1018,8 @@ class Iap2SenderSession(
             var gotResponse = false
             var gotFailure = false
             while (true) {
+                // Not the length's fault: it must not be remembered as silent
+                if (restartWaiting()) throw IOException("the car restarted the link during the challenge")
                 val remaining = (window - System.nanoTime()) / 1_000_000L
                 if (remaining <= 0) break
                 val frame = recvFrame(remaining)
@@ -1004,7 +1088,8 @@ class Iap2SenderSession(
     private fun sendDeviceStateGreetings(force: Boolean = false) {
         if (greetingsSent && !force) return
         greetingsSent = true
-        send(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE, Iap2Csm.u8(0, 1))
+        val announced = !leftOut(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE)
+        if (announced) send(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE, Iap2Csm.u8(0, 1))
         send(Iap2MessageIds.DEVICE_LANGUAGE_UPDATE, Iap2Csm.string(0, "zh-CN"))
         send(Iap2MessageIds.DEVICE_INFORMATION_UPDATE, Iap2Csm.string(0, deviceName))
         val epochSeconds = System.currentTimeMillis() / 1000L
@@ -1023,7 +1108,7 @@ class Iap2SenderSession(
             Iap2Csm.string(0, deviceUuid()),
         )
         log(
-            "iap2 tx=0x4e0d/0x4e0a/0x4e09/0x4e0b/0x4e0c device status greeting" +
+            "iap2 tx=${if (announced) "0x4e0d/" else ""}0x4e0a/0x4e09/0x4e0b/0x4e0c device status greeting" +
                 " (name=$deviceName mac=$bluetoothMac)",
         )
     }
@@ -1141,6 +1226,8 @@ class Iap2SenderSession(
             return it
         }
         while (true) {
+            // The answer to what we asked on the old link will not come
+            if (restartWaiting()) return null
             val remaining = (deadlineNanos - System.nanoTime()) / 1_000_000L
             if (remaining <= 0) return null
             val frame = recvNewFrame(remaining)
@@ -1167,6 +1254,15 @@ class Iap2SenderSession(
         }
     }
 
+    private fun answerStartHid(frame: Iap2Csm.Frame) {
+        log("iap2 rx=0x6800 start-hid bytes=${frame.body.size}")
+        send(
+            Iap2MessageIds.DEVICE_HID_REPORT,
+            Iap2Csm.u16(0, 0),
+            Iap2Csm.param(1, byteArrayOf(0)),
+        )
+    }
+
     private fun awaitOptionalHid(deadline: Long) {
         // If the declaration list has no StartHID, do not wait (DiPlay/Audi measured never sending it; the old flow wasted 2s every round).
         if (accessoryDeclaresSend(Iap2MessageIds.START_HID) == false) {
@@ -1175,6 +1271,7 @@ class Iap2SenderSession(
         }
         val hidWindowNanos = minOf(System.nanoTime() + HID_WAIT_NANOS, deadline)
         while (true) {
+            if (restartWaiting()) return
             val remaining = (hidWindowNanos - System.nanoTime()) / 1_000_000L
             if (remaining <= 0) {
                 log("iap2 0x6800 not received (this receiver does not send StartHID, continuing)")
@@ -1187,12 +1284,7 @@ class Iap2SenderSession(
             }
             when (frame.messageId) {
                 Iap2MessageIds.START_HID -> {
-                    log("iap2 rx=0x6800 start-hid bytes=${frame.body.size}")
-                    send(
-                        Iap2MessageIds.DEVICE_HID_REPORT,
-                        Iap2Csm.u16(0, 0),
-                        Iap2Csm.param(1, byteArrayOf(0)),
-                    )
+                    answerStartHid(frame)
                     return
                 }
 

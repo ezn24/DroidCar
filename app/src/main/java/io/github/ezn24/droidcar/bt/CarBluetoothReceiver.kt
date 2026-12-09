@@ -85,7 +85,8 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         val name = runCatching { device.name }.getOrNull()
 
         if (!isCarDevice(app, address, name)) {
-            DebugFileLog.append(app, "AUTO: ignoring non-car Bluetooth ${name ?: "?"} ($address)")
+            // Low energy links are watches, tags and passers-by: they filled a drive's log (2026-12-09)
+            if (!lowEnergy) DebugFileLog.append(app, "AUTO: ignoring non-car Bluetooth ${name ?: "?"} ($address)")
             return
         }
 

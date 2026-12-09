@@ -151,4 +151,8 @@ interface ICarInput {
     // Bluetooth log itself is readable on some phones ("" = that one). Anything else is refused; null = not there.
     ParcelFileDescriptor openBluetoothReport(String path);
     void deleteBluetoothReport(String path);
+
+    // Which microphone each recording app gets (appended last): "package source=1 device=25" joined by ", ". Device 25 = the
+    // injected car microphone (REMOTE_SUBMIX), 15 = the phone's own.
+    String recorderRoutes();
 }

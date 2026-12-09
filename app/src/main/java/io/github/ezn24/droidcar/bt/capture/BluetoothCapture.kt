@@ -269,6 +269,9 @@ object BluetoothCapture {
                     "to ${clock.format(Date(capture.lastMillis))}, ${capture.lines.size} steps with the car",
             )
         }
+        if (asked || (capture.dataPackets == 0 && seen.add("no data"))) {
+            log("short HCI record: ${capture.dataPackets} of ${capture.packets} packets are data")
+        }
         val from = since
         val steps = capture.lines.map { "HCI ${clock.format(Date(it.epochMillis))} ${it.text}" }
         val fresh = if (asked) steps else steps.filter { it !in seen && (from == null || it.substring(4) >= from) }

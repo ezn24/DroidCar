@@ -218,7 +218,7 @@
     <string name="wifi_password_copied">Hotspot password copied (%1$d characters). Paste it into the password field.</string>
     <string name="logs_copied">Copied %1$d characters of logs</string>
     <string name="advice_restart_car">The car keeps ending the connection. Switch the car or its screen off and on, and leave DroidCar running</string>
-    <string name="advice_pair_again">No answer from the car. If it says CarPlay is not supported, delete this phone in the car, delete the car on the phone, then pair again while DroidCar is waiting</string>
+    <string name="advice_pair_again">The car did not start CarPlay. Delete the pairing on both sides, leave DroidCar waiting and pair again; if the car can search for phones, pair from the car. If the car asks, choose Apple CarPlay</string>
     <string name="btcap_title">Bluetooth capture</string>
     <string name="btcap_subtitle">Shows why a car refuses the connection</string>
     <string name="btcap_message_no_shizuku">Start Shizuku first, or pick a system bug report you made yourself.</string>

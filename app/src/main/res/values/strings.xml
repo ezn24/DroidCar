@@ -218,7 +218,7 @@
     <string name="wifi_password_copied">已复制热点密码（%1$d 位），可粘贴到密码框</string>
     <string name="logs_copied">已复制 %1$d 字符日志</string>
     <string name="advice_restart_car">车机一直挂断。请把车辆或车机屏幕关掉再打开，DroidCar 保持运行</string>
-    <string name="advice_pair_again">车机没有回应。如果车机显示不支持 CarPlay，请在车机和手机两边都删除配对，并在 DroidCar 等待连接时重新配对</string>
+    <string name="advice_pair_again">车机没有启动 CarPlay。请在车机和手机两边都删除配对，让 DroidCar 保持等待连接，再重新配对；车机能搜索手机的话，从车机那边配对。车机询问时选 Apple CarPlay</string>
     <string name="btcap_title">蓝牙记录</string>
     <string name="btcap_subtitle">找出车机拒绝连接的原因</string>
     <string name="btcap_message_no_shizuku">请先启动 Shizuku，或选择你自己生成的系统错误报告。</string>

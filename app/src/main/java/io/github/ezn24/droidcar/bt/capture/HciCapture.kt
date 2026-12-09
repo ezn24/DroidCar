@@ -49,6 +49,11 @@ class HciCapture(
     /** Addresses the phone has asked the controller to connect. */
     private val paging = HashSet<String>()
     private var lastEir: String? = null
+    private var lastScanMode: String? = null
+
+    /** Data packets among [packets]: without them the record cannot show channels or what the car asked for. */
+    var dataPackets = 0
+        private set
     private var time = 0L
     private var dropped = 0
 
@@ -99,7 +104,10 @@ class HciCapture(
     ) {
         when (p[0].toInt()) {
             1 -> command(p)
-            2 -> acl(p, sent)
+            2 -> {
+                dataPackets++
+                acl(p, sent)
+            }
             4 -> event(p)
         }
     }
@@ -108,7 +116,12 @@ class HciCapture(
         when (le16(p, 1)) {
             0x0405 -> paging += address(p, 4)
             0x0C24 -> say(null, "phone: class of device 0x%02x%02x%02x".format(p[6], p[5], p[4]))
-            0x0C1A -> say(null, "phone: " + scanMode(p[4].toInt()))
+            0x0C1A -> {
+                // Sent again and again with the same value
+                val mode = scanMode(p[4].toInt())
+                if (mode != lastScanMode) say(null, "phone: $mode")
+                lastScanMode = mode
+            }
             0x0C52 -> {
                 val eir = eirServices(p, 5)
                 if (eir != lastEir) say(null, "phone: search reply lists $eir")

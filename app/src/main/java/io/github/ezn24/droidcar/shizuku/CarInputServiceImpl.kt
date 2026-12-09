@@ -834,6 +834,18 @@ class CarInputServiceImpl(
             .invoke(atm, displayId) as List<*>
     }
 
+    override fun recorderRoutes(): String =
+        try {
+            // getClientPackageName is @hide; real names need MODIFY_AUDIO_ROUTING, which shell holds
+            val nameOf = android.media.AudioRecordingConfiguration::class.java.getMethod("getClientPackageName")
+            shellContext()
+                .getSystemService(android.media.AudioManager::class.java)
+                .activeRecordingConfigurations
+                .joinToString { "${nameOf.invoke(it)} source=${it.clientAudioSource} device=${it.audioDevice?.type ?: "?"}" }
+        } catch (t: Throwable) {
+            "unknown (${t.javaClass.simpleName})"
+        }
+
     override fun activeMicApps(): String {
         if (!recorderWatchStarted) startRecorderWatch()
         return activeRecorders.keys.joinToString(",")
@@ -2223,5 +2235,5 @@ class CarInputServiceImpl(
     }
 }
 
-/** Injected recording sources: MIC / VOICE_RECOGNITION / VOICE_COMMUNICATION / DEFAULT / UNPROCESSED. */
-private val MIC_INJECT_PRESETS = intArrayOf(1, 6, 7, 0, 9)
+/** Injected recording sources: MIC / VOICE_RECOGNITION / VOICE_COMMUNICATION / DEFAULT / UNPROCESSED / CAMCORDER. */
+private val MIC_INJECT_PRESETS = intArrayOf(1, 6, 7, 0, 9, 5)

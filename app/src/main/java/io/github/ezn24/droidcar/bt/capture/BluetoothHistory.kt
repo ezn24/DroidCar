@@ -10,6 +10,15 @@ internal object BluetoothHistory {
     private val ADDRESS = Regex("""(?i)(?<![0-9a-fx])(?:(?:xx|[0-9a-f]{2}):){4}([0-9a-f]{2}:[0-9a-f]{2})(?![0-9a-f:])""")
     private val TIME = Regex("""(\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?)""")
     private val WORDS = Regex("""(?i)connect|initiat|bond|pair|sdp|rfcomm|refus|reject|encrypt|authent""")
+
+    /**
+     * Steps of the calls and music profiles, and channels that are not RFCOMM (type 3: contacts and messages). On the S24 they
+     * were most of the log, and the numbered ones (`rec[3]`) came again with a new number at every reading (2026-12-09).
+     */
+    private val NOISE =
+        Regex(
+            """\brec\[\d+]|A2DPSM|HFSM|HFIF|PP-connect|AdapterProp|\[From Service]|type::3|Pairing state changed|Encryption success""",
+        )
     private val NAMES = Regex("""(?i)\b(?:name|alias|number|title|artist)\s*[:=]""")
     private val QUOTED = Regex("\"[^\"]*\"")
     private val UUID = Regex("""(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b""")
@@ -45,7 +54,7 @@ internal object BluetoothHistory {
                     ?.get(1)
                     ?.uppercase() ?: continue
             if (wanted != null && address != wanted) continue
-            if (!WORDS.containsMatchIn(raw) || NAMES.containsMatchIn(raw)) continue
+            if (!WORDS.containsMatchIn(raw) || NAMES.containsMatchIn(raw) || NOISE.containsMatchIn(raw)) continue
             val time = TIME.find(raw)?.let { "${it.groupValues[1]} ${it.groupValues[2]}" } ?: continue
             if (since != null && time < since) continue
             val label = if (wanted != null) "car" else devices.getOrPut(address) { "device ${devices.size + 1}" }
@@ -71,6 +80,8 @@ internal object BluetoothHistory {
             .replace(UUID) { "<${service(it.value)}>" }
             .replace(LONG_NUMBER, "#")
             .replace(REASON) { m -> "${m.value} (${HciCapture.reason(m.groupValues[1].toInt())})" }
+            // Android writes this line before it asks the car, so it also stands in front of a refusal
+            .replace("RFCOMM Connection opened", "RFCOMM asked for by the phone")
             .replace(SPACES, " ")
             .trim()
             .take(MAX_LENGTH)

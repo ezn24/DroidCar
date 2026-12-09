@@ -75,6 +75,11 @@ class Iap2LinkChannel(
     /** The link reached NORMAL at least once. */
     val wasReady: Boolean get() = synchronized(lock) { readySignalled }
 
+    /** [Iap2LinkEngine.peerRestarts]; a waiting [recvControl] returns null when it grows. */
+    @Volatile
+    var peerRestarts = 0
+        private set
+
     /** The car opened the negotiation and we answered. */
     val carSpokeFirst: Boolean get() = synchronized(lock) { engine.answeredPeer }
 
@@ -277,6 +282,11 @@ class Iap2LinkChannel(
 
     /** Call with the lock held: pulls engine events and moves output. */
     private fun processEventsLocked() {
+        if (engine.peerRestarts != peerRestarts) {
+            controls.clear() // what is left belongs to the link the car gave up
+            peerRestarts = engine.peerRestarts
+            controls.offer(POISON)
+        }
         while (true) {
             when (val event = engine.pollEvent() ?: return) {
                 is Iap2LinkEngine.Event.Control -> {

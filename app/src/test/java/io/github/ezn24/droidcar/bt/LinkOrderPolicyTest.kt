@@ -155,6 +155,34 @@ class LinkOrderPolicyTest {
     }
 
     @Test
+    fun aCarThatStaysAwayIsDialledLessOften() {
+        val p = policy()
+        p.published()
+        time += LinkOrderPolicy.UNLINKED_GRACE_MILLIS
+        val gaps = ArrayList<Long>()
+        var last = -1L
+        while (time < 60 * 60_000L) {
+            if (p.step() is Step.Dial) {
+                p.dialEnded(car)
+                if (last >= 0) gaps += time - last
+                last = time
+            }
+            time += 1_000L
+        }
+        assertEquals(LinkOrderPolicy.UNLINKED_DIAL_MILLIS, gaps.first())
+        assertEquals(LinkOrderPolicy.AWAY_LONG_DIAL_MILLIS, gaps.last())
+        assertTrue(gaps.size < 35)
+        // Its Bluetooth coming back starts the count again
+        p.linkUp(car)
+        p.linkDown(car)
+        time += LinkOrderPolicy.UNLINKED_GRACE_MILLIS
+        assertTrue(p.step() is Step.Dial)
+        p.dialEnded(car)
+        time += LinkOrderPolicy.UNLINKED_DIAL_MILLIS
+        assertTrue(p.step() is Step.Dial)
+    }
+
+    @Test
     fun theDriverIsToldOnceToPairAgain() {
         shizuku = false
         val p = policy()

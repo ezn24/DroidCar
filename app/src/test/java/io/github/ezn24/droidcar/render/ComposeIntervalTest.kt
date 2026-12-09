@@ -17,6 +17,12 @@ class ComposeIntervalTest {
     }
 
     @Test
+    fun aSlowMapIsNotFilledUpWithCopies() {
+        assertEquals(STILL_AFTER_MS, composeIntervalMs(hasNew = false, sinceChangeMs = 80, targetFps = 60))
+        assertEquals(33L, composeIntervalMs(hasNew = false, sinceChangeMs = STILL_AFTER_MS, targetFps = 60))
+    }
+
+    @Test
     fun longIdleDropsToOneFramePerSecond() {
         assertEquals(1_000L, composeIntervalMs(hasNew = false, sinceChangeMs = 1_000, targetFps = 60))
         assertEquals(1_000L, composeIntervalMs(hasNew = false, sinceChangeMs = 60_000, targetFps = 30))

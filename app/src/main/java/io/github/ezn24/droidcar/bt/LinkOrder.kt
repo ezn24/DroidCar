@@ -77,6 +77,9 @@ internal class LinkOrderPolicy(
         var dialling = false
         var lastDialEnd = 0L
         var nextDialAt = 0L
+
+        /** Since when the car has not been linked while we dial it; 0 = linked or not dialled yet. */
+        var awaySince = 0L
         var oldSince = 0L
         var waitUntil = 0L
         var restarts = 0
@@ -174,6 +177,7 @@ internal class LinkOrderPolicy(
         p.dialledLink = p.dialling
         // A link our own call opened says nothing about the car
         if (!p.dialling) p.nextDialAt = 0L
+        p.awaySince = 0L
     }
 
     @Synchronized
@@ -227,7 +231,8 @@ internal class LinkOrderPolicy(
             if (t < p.nextDialAt) return Step.Wait
             // Bluetooth was restarted and the car did not come back by itself
             if (p.stage == Stage.DIAL_FRESH && !proven) return oldWay(address, p, t)
-            p.nextDialAt = t + if (proven) REDIAL_MILLIS else UNLINKED_DIAL_MILLIS
+            if (p.awaySince == 0L) p.awaySince = t
+            p.nextDialAt = t + if (proven) REDIAL_MILLIS else awayDialMillis(t - p.awaySince)
             return dial(p, if (proven || caller) LISTEN_CAR_FIRST_MILLIS else LISTEN_DIAL_MILLIS)
         }
         val fresh = link >= publishedAt - FRESH_SLACK_MILLIS
@@ -256,6 +261,17 @@ internal class LinkOrderPolicy(
         }
         return if (p.dialledLink) oldWay(address, p, t) else dialOnce(p)
     }
+
+    /**
+     * A car that stays away (driven off, switched off) was paged every 45 s for 1.5 hours, each page 6 s of radio time
+     * (2026-12-09): slower the longer it is away. Its own Bluetooth coming back still ends the wait at once.
+     */
+    private fun awayDialMillis(away: Long): Long =
+        when {
+            away < AWAY_SLOWER_AFTER_MILLIS -> UNLINKED_DIAL_MILLIS
+            away < AWAY_SLOWEST_AFTER_MILLIS -> AWAY_DIAL_MILLIS
+            else -> AWAY_LONG_DIAL_MILLIS
+        }
 
     private fun dialOnce(p: Peer): Step {
         p.dialledLink = true
@@ -403,6 +419,10 @@ internal class LinkOrderPolicy(
         const val CALLER_REDIAL_MILLIS = 60_000L
         const val UNLINKED_GRACE_MILLIS = 20_000L
         const val UNLINKED_DIAL_MILLIS = 45_000L
+        const val AWAY_SLOWER_AFTER_MILLIS = 10 * 60_000L
+        const val AWAY_SLOWEST_AFTER_MILLIS = 30 * 60_000L
+        const val AWAY_DIAL_MILLIS = 2 * 60_000L
+        const val AWAY_LONG_DIAL_MILLIS = 5 * 60_000L
 
         /** The CFMOTO hung up after 11-180 ms. */
         const val SILENT_HANG_UP_MILLIS = 3_000L

@@ -827,9 +827,29 @@ object AndroidAutoController {
                 timestampUs: Long,
             ) {
                 // Android Auto sends 16-bit little-endian PCM, which is what the injected AudioTrack plays
-                runCatching { micOut?.write(data, offset, length) }
+                val out = micOut ?: return
+                micLevel.add(data, offset, length)
+                runCatching { out.write(data, offset, length) }
             }
         }
+
+    /** What the car's microphone sent since it was opened. */
+    @Volatile private var micLevel =
+        io.github.ezn24.droidcar.audio
+            .PcmLevel()
+
+    /**
+     * An open microphone alone proves nothing: Android gives the recorder the phone's microphone back whenever the injected
+     * track has nothing to play, so a car that sends no sound looks like one that was never used (user report 2026-12-09).
+     */
+    private fun reportMic(`when`: String) {
+        val routes =
+            runCatching {
+                io.github.ezn24.droidcar.shizuku.CarInputClient.service
+                    ?.recorderRoutes()
+            }.getOrNull()
+        log("AA: car microphone $`when`: ${micLevel.describe()}; recorders: ${routes?.ifBlank { "none" } ?: "unknown"}")
+    }
 
     /**
      * Same rule as CarPlay's CarMicController: while any other app records (the voice assistant, a call), the car's
@@ -841,9 +861,14 @@ object AndroidAutoController {
         micWatch =
             Thread({
                 var quietSince = 0L
+                var openedAt = 0L
                 try {
                     while (streaming) {
                         Thread.sleep(MIC_WATCH_MS)
+                        if (openedAt != 0L && android.os.SystemClock.elapsedRealtime() - openedAt >= MIC_REPORT_MS) {
+                            openedAt = 0L
+                            if (micOut != null) reportMic("after ${MIC_REPORT_MS / 1000} s")
+                        }
                         val recorders =
                             runCatching {
                                 io.github.ezn24.droidcar.shizuku.CarInputClient.service
@@ -856,7 +881,10 @@ object AndroidAutoController {
                                 .filter { it != ownPackage && it != "com.android.shell" && it != "android" }
                         if (recorders.isNotEmpty()) {
                             quietSince = 0L
-                            if (micOut == null) openCarMic(recorders)
+                            if (micOut == null) {
+                                openCarMic(recorders)
+                                if (micOut != null) openedAt = android.os.SystemClock.elapsedRealtime()
+                            }
                         } else if (micOut != null) {
                             if (quietSince == 0L) quietSince = System.currentTimeMillis()
                             if (System.currentTimeMillis() - quietSince >= MIC_QUIET_MS) closeCarMic("no app recording any more")
@@ -880,6 +908,9 @@ object AndroidAutoController {
                 io.github.ezn24.droidcar.shizuku.CarInputClient.service
                     ?.startMicInjection(rate)
             }.getOrNull() ?: return log("AA: microphone injection failed to start, apps keep the phone microphone")
+        micLevel =
+            io.github.ezn24.droidcar.audio
+                .PcmLevel()
         micOut = android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe)
         ch.openMic()
         log("AA: car microphone for ${recorders.joinToString()} ($rate Hz)")
@@ -894,7 +925,7 @@ object AndroidAutoController {
             io.github.ezn24.droidcar.shizuku.CarInputClient.service
                 ?.stopMicInjection()
         }
-        log("AA: car microphone closed - $reason")
+        log("AA: car microphone closed - $reason (${micLevel.describe()})")
     }
 
     private fun endProjection(reason: String?) {
@@ -1197,6 +1228,7 @@ object AndroidAutoController {
     private const val HEADROOM = 10
     private const val MIC_WATCH_MS = 400L
     private const val MIC_QUIET_MS = 2_000L
+    private const val MIC_REPORT_MS = 3_000L
     private const val AUDIO_IDLE_MS = 1_000L
     private const val TAP_HELD_MS = 250L
     private const val GUIDANCE_IDLE_MS = 800L

@@ -53,7 +53,7 @@ class BluetoothHistoryTest {
     fun manyChannelsDoNotPushOutWhoOpenedTheLink() {
         val noise =
             (0 until 500).joinToString("\n") {
-                "12-09 15:%02d:%02d.000--A2DPSM-Connecting to XX:XX:XX:XX:83:B0".format(
+                "12-09 15:%02d:%02d.000--BTD-connect to XX:XX:XX:XX:83:B0".format(
                     it / 60,
                     it % 60,
                 ) +
@@ -70,6 +70,22 @@ class BluetoothHistoryTest {
         assertTrue(lines[0].contains(": device 1 classic"))
         assertTrue(lines.any { it.contains(": device 2 classic Local initiated") })
         assertEquals(emptyList<String>(), BluetoothHistory.lines(dump, "AA:AA:AA:AA:AA:AA"))
+    }
+
+    @Test
+    fun callsAndMusicAreLeftOut() {
+        val mixed =
+            """
+            rec[4]: time=12-09 14:59:20.051 processed=Connecting STACK_EVENT: obj=EVENT_TYPE_BRSF[300], device=XX:XX:XX:XX:83:B0
+            12-09 14:59:19.899--A2DPSM-Disconnected ConnectionEvent device : XX:XX:XX:XX:83:B0, state : 1
+            12-09 14:59:20.284--[BluetoothSocket]{accept}(27::CONNECTED)(type::3)(01::XX:XX:XX:XX:83:B0)
+            12-09 14:59:20.290--[BluetoothSocket]{accept}(27::CONNECTED)(type::1)(01::XX:XX:XX:XX:83:B0)
+            2026-12-09 14:59:21.746 RFCOMM Connection opened        : xx:xx:xx:xx:83:b0 handle:6 scn:6 dlci:12 mtu:990
+            """.trimIndent()
+        val lines = BluetoothHistory.lines(mixed, car)
+        assertEquals(2, lines.size)
+        assertTrue(lines[0], "type::1" in lines[0])
+        assertTrue(lines[1], "RFCOMM asked for by the phone : car" in lines[1])
     }
 
     @Test
