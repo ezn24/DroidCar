@@ -92,6 +92,35 @@ internal class ShellDiscoverable(
         }
     }
 
+    /** See ICarInput.forgetBond. */
+    @SuppressLint("MissingPermission") // shell holds the Bluetooth permissions
+    @Synchronized
+    fun forgetBond(address: String): String {
+        val identity = Binder.clearCallingIdentity()
+        return try {
+            val device = adapter().getRemoteDevice(address)
+            val cls = device.javaClass
+            val cancelled = runCatching { cls.getMethod("cancelBondProcess").invoke(device) }.getOrElse { it.cause ?: it }
+            val until = SystemClock.elapsedRealtime() + SETTLE_MILLIS
+            while (device.bondState == android.bluetooth.BluetoothDevice.BOND_BONDING && SystemClock.elapsedRealtime() < until) {
+                Thread.sleep(50)
+            }
+            val removed =
+                if (device.bondState == android.bluetooth.BluetoothDevice.BOND_NONE) {
+                    "nothing to remove"
+                } else {
+                    runCatching { cls.getMethod("removeBond").invoke(device) }.getOrElse { it.cause ?: it }
+                }
+            "cancel=$cancelled remove=$removed now=${device.bondState}"
+        } catch (t: Throwable) {
+            val cause = t.cause ?: t
+            log("BOND: could not forget: $cause")
+            "${cause.javaClass.simpleName}: ${cause.message}"
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     private fun awaitVisible(adapter: BluetoothAdapter): Int {
         val until = SystemClock.elapsedRealtime() + SETTLE_MILLIS
         var now = mode(adapter)

@@ -46,11 +46,14 @@ class StatusRepliesTest {
     }
 
     @Test
-    fun burstLeavesOutUndeclaredMessagesExceptForTheGroupItWasCapturedOn() {
+    fun capturedBurstMessagesGoOnlyToTheGroupTheyWereCapturedOn() {
         val list = setOf(0x4E0C, 0x4E09)
         assertFalse(VirtualIap2Link.burstMaySend(0xA100, list, "BMW 12345 HARMAN"))
-        assertTrue(VirtualIap2Link.burstMaySend(0xA100, list + 0xA100, "BMW"))
+        // Declaring them is not enough: the CT5 lists 0xA100 and 0xFFFA and restarted the link after them (issue #4)
+        assertFalse(VirtualIap2Link.burstMaySend(0xA100, list + 0xA100, "BMW"))
+        assertFalse(VirtualIap2Link.burstMaySend(0xFFFA, list + 0xFFFA, "CADILLAC_4911 A2LL General Motors"))
         assertTrue(VirtualIap2Link.burstMaySend(0xFFF0, list, "MMI AUDI DELPHI"))
+        assertTrue(VirtualIap2Link.burstMaySend(0xFFFA, list, "Volkswagen VW3260_"))
         assertTrue(VirtualIap2Link.burstMaySend(0xFFF0, null, "BMW"))
     }
 }

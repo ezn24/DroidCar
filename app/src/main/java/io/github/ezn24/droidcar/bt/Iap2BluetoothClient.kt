@@ -162,6 +162,7 @@ class Iap2BluetoothClient internal constructor(
 
     /** Addresses whose "already connected" state was looked up this round (no event tells about a link older than the process). */
     private val linkLookedUp = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val bmwNoted = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** Runs [LinkOrderPolicy.Step.RestartBluetooth] for a car; every other step is returned unchanged. */
     private fun nextStep(
@@ -173,8 +174,18 @@ class Iap2BluetoothClient internal constructor(
         if (linkLookedUp.add(address) && BtProfiles.connectedNames(context, address).isNotEmpty()) linkOrder.linkSeen(address)
         val step = linkOrder.next(address) { BluetoothRestart.possible(context) }
         linkOrder.takeAdvice(address)?.let {
-            log("LINK: nothing more to try from here with $name - $it")
+            log("LINK: advice for $name - $it")
             onAdvice(it)
+        }
+        if (step is LinkOrderPolicy.Step.Dial && LinkOrderPolicy.waitsForItsCall(name, linkOrder.order(address))) {
+            if (bmwNoted.add(
+                    address,
+                )
+            ) {
+                log("LINK: $name is a BMW head unit that has not worked yet: it calls the phone itself, DroidCar does not dial it")
+            }
+            linkOrder.dialEnded(address)
+            return LinkOrderPolicy.Step.Wait
         }
         if (step != LinkOrderPolicy.Step.RestartBluetooth) return step
         if (!running || generation.get() != myGeneration) return LinkOrderPolicy.Step.Wait
@@ -195,7 +206,11 @@ class Iap2BluetoothClient internal constructor(
                 @Suppress("DEPRECATION")
                 val device = intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE) ?: return
                 when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)) {
-                    BluetoothDevice.BOND_BONDING -> linkOrder.pairing(device.address, true)
+                    BluetoothDevice.BOND_BONDING ->
+                        if (linkOrder.bondingStarted(device.address)) {
+                            io.github.ezn24.droidcar.util.Bg
+                                .run("bt-forget-bond") { forgetPairingWeStarted(device.address) }
+                        }
                     BluetoothDevice.BOND_NONE -> linkOrder.pairing(device.address, false)
                     BluetoothDevice.BOND_BONDED -> {
                         linkOrder.paired(device.address)
@@ -208,6 +223,19 @@ class Iap2BluetoothClient internal constructor(
             }
         }
     private var bondReceiverUp = false
+
+    private fun forgetPairingWeStarted(address: String) {
+        log(
+            "LINK: our call to $address started a pairing from the phone (the car had deleted this phone) - taking it back;" +
+                " the car has to pair from its own menu",
+        )
+        val result =
+            runCatching {
+                io.github.ezn24.droidcar.shizuku.CarInputClient.service
+                    ?.forgetBond(address)
+            }.getOrElse { "${it.javaClass.simpleName}: ${it.message}" }
+        log("LINK: pairing with $address taken back: ${result ?: "Shizuku not ready"}")
+    }
 
     @Synchronized
     private fun watchBonds(on: Boolean) {

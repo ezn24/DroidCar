@@ -183,6 +183,60 @@ class LinkOrderPolicyTest {
     }
 
     @Test
+    fun aPairingOurCallStartedEndsTheCalls() {
+        // Issue #3: the iDrive 6 had deleted the phone, our call made Android pair from the phone
+        val p = policy()
+        assertEquals(Step.Wait, p.step())
+        time += LinkOrderPolicy.UNLINKED_GRACE_MILLIS
+        assertTrue(p.step() is Step.Dial)
+        assertTrue(p.bondingStarted(car))
+        assertEquals(LinkOrderPolicy.Advice.PAIR_FROM_CAR, p.takeAdvice(car))
+        p.dialEnded(car)
+        p.pairing(car, false)
+        time += 3_600_000
+        assertEquals("the car pairs and calls by itself", Step.Wait, p.step())
+        p.linkUp(car)
+        time += 60_000
+        assertEquals(Step.Wait, p.step())
+    }
+
+    @Test
+    fun bmwHeadUnitsAreNotDialledUntilTheyWorked() {
+        assertTrue(LinkOrderPolicy.waitsForItsCall("BMW 83166", LinkOrder.UNKNOWN))
+        assertTrue(LinkOrderPolicy.waitsForItsCall("bmw95238", LinkOrder.CAR_FIRST))
+        assertFalse("our call worked there", LinkOrderPolicy.waitsForItsCall("BMW 83166", LinkOrder.PHONE_FIRST))
+        assertFalse(LinkOrderPolicy.waitsForItsCall("CADILLAC_4911", LinkOrder.UNKNOWN))
+        assertFalse(LinkOrderPolicy.waitsForItsCall("My BMW key", LinkOrder.UNKNOWN))
+        assertFalse(LinkOrderPolicy.waitsForItsCall(null, LinkOrder.UNKNOWN))
+    }
+
+    @Test
+    fun aPairingStartedElsewhereIsLeftAlone() {
+        val p = policy()
+        assertFalse(p.bondingStarted(car))
+        assertNull(p.takeAdvice(car))
+    }
+
+    @Test
+    fun aLinkTheCarOpensAsksTheDriverToWaitUnlessItWorkedBefore() {
+        val p = policy()
+        p.linkUp(car)
+        assertEquals(LinkOrderPolicy.Advice.CAR_LINKED, p.takeAdvice(car))
+        p.linkDown(car)
+        p.linkUp(car)
+        assertNull("once per connection", p.takeAdvice(car))
+        stored[car] = LinkOrder.CAR_FIRST
+        val q = policy()
+        q.linkUp("11:22:33:44:55:66".let { car })
+        assertNull(
+            LinkOrderPolicy(now = { time }, load = { LinkOrder.CAR_FIRST }, save = { _, _ -> }).let {
+                it.linkUp(car)
+                it.takeAdvice(car)
+            },
+        )
+    }
+
+    @Test
     fun theDriverIsToldOnceToPairAgain() {
         shizuku = false
         val p = policy()
@@ -225,6 +279,8 @@ class LinkOrderPolicyTest {
         published()
         time += 1_000
         linkUp(car)
+        // The "wait, don't cancel" hint of a link the car opened
+        takeAdvice(car)
         time += 800
         carCalled(car)
         assertFalse(hungUp(car, 108, 0, weSpokeFirst = false))

@@ -64,6 +64,15 @@ internal class LinkOrderPolicy(
 
         /** The car never called: it may have stored this phone as one without CarPlay. */
         PAIR_AGAIN,
+
+        /**
+         * Our call started a pairing from the phone (the car had deleted it): iDrive 6 then keeps the phone as one without
+         * CarPlay. That pairing was taken back; the car has to pair from its own menu.
+         */
+        PAIR_FROM_CAR,
+
+        /** A car that never worked opened its Bluetooth link: it may take a while to call, the driver should not cancel. */
+        CAR_LINKED,
     }
 
     private enum class Stage { CAR_DIALS, DIAL_FRESH, OLD_WAY }
@@ -99,6 +108,9 @@ internal class LinkOrderPolicy(
 
         /** A car that worked the old way but kept hanging up in this process. */
         var gentle = false
+
+        /** Our call started a pairing from the phone: no more calls in this connection, the car pairs and calls. */
+        var pairFromCar = false
     }
 
     private val peers = HashMap<String, Peer>()
@@ -133,6 +145,21 @@ internal class LinkOrderPolicy(
         inProgress: Boolean,
     ) {
         peer(address).pairing = inProgress
+    }
+
+    /**
+     * Pairing began with this car. Returns true when our own call started it: the car no longer knew the phone, Android
+     * paired on the call, and an iDrive 6 keeps a phone paired from the phone as one without CarPlay (issue #3, HyperCar
+     * #242 / #266, cp-bridge). The caller takes that pairing back; we stop calling and ask for pairing from the car.
+     */
+    @Synchronized
+    fun bondingStarted(address: String): Boolean {
+        val p = peer(address)
+        p.pairing = true
+        if (!p.dialling) return false
+        p.pairFromCar = true
+        advise(p, Advice.PAIR_FROM_CAR)
+        return true
     }
 
     /** The car's Bluetooth is connected to the phone right now. */
@@ -174,6 +201,8 @@ internal class LinkOrderPolicy(
     fun linkUp(address: String) {
         val p = peer(address)
         p.linkedAt = now()
+        // issue #3: the only link the car opened itself was cancelled by hand 10 s later
+        if (!p.dialling && load(address.uppercase()) !in WORKED) advise(p, Advice.CAR_LINKED)
         p.dialledLink = p.dialling
         // A link our own call opened says nothing about the car
         if (!p.dialling) p.nextDialAt = 0L
@@ -215,7 +244,7 @@ internal class LinkOrderPolicy(
             p.stage = Stage.CAR_DIALS
             p.waitUntil = t + CAR_TURN_MILLIS
         }
-        if (publishedAt == Long.MAX_VALUE || t < p.waitUntil || p.pairing) return Step.Wait
+        if (publishedAt == Long.MAX_VALUE || t < p.waitUntil || p.pairing || p.pairFromCar) return Step.Wait
         val justPaired = t - p.pairedAt < PAIRED_MILLIS
         val caller = p.firstCarCall > 0L
         if (p.renew) {
@@ -392,6 +421,23 @@ internal class LinkOrderPolicy(
 
     companion object {
         private val OLD = Step.Dial(listenMillis = 0L, dropProfiles = true)
+
+        private val BMW_HEAD_UNIT = Regex("""^BMW[ _-]?\d{3,}""", RegexOption.IGNORE_CASE)
+
+        /**
+         * A BMW head unit (Bluetooth name "BMW 83166") that never worked with our call is not dialled at all: it opens the
+         * link and calls the phone's iAP2 service itself. HyperCar never dials BMWs (`allowOutboundIap2=false`), a G32 iDrive 6
+         * connected only that way ("dialling the car from the phone always failed", fw867/hypercar#242), and in issue #3 our
+         * dial made Android pair the phone while the car was not waiting for one. A BMW where our call worked keeps it.
+         */
+        fun waitsForItsCall(
+            name: String?,
+            order: LinkOrder,
+        ): Boolean =
+            name != null && BMW_HEAD_UNIT.containsMatchIn(name.trim()) && order != LinkOrder.PHONE_FIRST && order != LinkOrder.PHONE_DIALS
+
+        /** Orders stored once CarPlay worked on a car (a hang-up alone stores only the guess). */
+        private val WORKED = setOf(LinkOrder.PHONE_FIRST, LinkOrder.CAR_FIRST, LinkOrder.PHONE_DIALS)
 
         /** Time a car gets to dial in before the phone does (slipstream and HyperCar both use 8 s; the CFMOTO took 2.7 s). */
         const val GRACE_MILLIS = 8_000L

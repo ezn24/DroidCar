@@ -834,6 +834,8 @@ class CarInputServiceImpl(
             .invoke(atm, displayId) as List<*>
     }
 
+    override fun forgetBond(address: String): String = discoverable.forgetBond(address)
+
     override fun recorderRoutes(): String =
         try {
             // getClientPackageName is @hide; real names need MODIFY_AUDIO_ROUTING, which shell holds

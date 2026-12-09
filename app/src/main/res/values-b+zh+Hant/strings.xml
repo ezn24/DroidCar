@@ -219,6 +219,8 @@
     <string name="logs_copied">已複製 %1$d 字元日誌</string>
     <string name="advice_restart_car">車機一直掛斷。請把車輛或車機螢幕關掉再打開，DroidCar 保持執行</string>
     <string name="advice_pair_again">車機沒有啟動 CarPlay。請在車機和手機兩邊都刪除配對，讓 DroidCar 保持等待連線，再重新配對；車機能搜尋手機的話，從車機那邊配對。車機詢問時選 Apple CarPlay</string>
+    <string name="advice_pair_from_car">車機已刪除這台手機，DroidCar 撤回了它撥號時意外觸發的配對（車機不在配對等待時配對，車機只當普通手機）。請先在車機的「行動裝置」裡選「新增裝置」，讓車機進入配對等待；車機清單裡有這台手機就從車機選，沒有就在手機藍牙設定裡選車機。車機詢問時選 Apple CarPlay。DroidCar 保持等待</string>
+    <string name="advice_car_linked">車機已連上手機藍牙，CarPlay 可能要一分鐘左右才啟動，請保持等待，不要取消</string>
     <string name="btcap_title">藍牙記錄</string>
     <string name="btcap_subtitle">找出車機拒絕連線的原因</string>
     <string name="btcap_message_no_shizuku">請先啟動 Shizuku，或選擇你自己產生的系統錯誤報告。</string>

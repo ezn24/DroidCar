@@ -429,7 +429,44 @@ class VirtualIap2LinkTest {
         assertEquals(listOf(20, 32), h.challengeLengths())
         assertTrue(h.carSends(0xAA03, Iap2Csm.param(0, ByteArray(64))).containsAll(listOf(0xAA05, 0x4E0C)))
 
-        // Authentication is over: later markers must not tear the working link down
+        // Authentication is over: one stray marker leaves the working link alone
+        h.controlSent.clear()
+        h.link.onCarBytes(Iap2LinkEngine.MARKER)
+        assertTrue(h.controlSent.isEmpty())
+    }
+
+    @Test
+    fun linkRestartedByTheCarAfterTheBurstIsIdentifiedAgain() {
+        // Cadillac CT5 (issue #4): markers every second right after the burst, session ended 20 s later
+        val h = Harness()
+        h.link.armMib3()
+        h.car.start(0)
+        h.exchangeUntilNormal()
+        val identity = Iap2Csm.string(0, "BurstCar") + Iap2Csm.string(1, "BurstModel")
+        h.carSends(0x1D01, identity)
+        h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642)))
+        assertTrue(h.carSends(0xAA03, Iap2Csm.param(0, ByteArray(64))).containsAll(listOf(0xAA05, 0x4E0C)))
+        val length = h.challengeLengths().last()
+
+        repeat(VirtualIap2Link.MAX_SESSION_RESTARTS) {
+            h.controlSent.clear()
+            h.car = Iap2LinkEngine(initialSequence = 40 + it)
+            h.link.onCarBytes(Iap2LinkEngine.MARKER)
+            assertTrue("one marker may be a late probe", h.controlSent.isEmpty())
+            h.link.onCarBytes(Iap2LinkEngine.MARKER)
+            assertTrue("the second one opens a new negotiation", h.controlSent.isNotEmpty())
+            val before = h.controlFrames().size
+            h.car.start(h.now)
+            h.linkToCar()
+            h.exchangeUntilNormal()
+            assertEquals(listOf(0x1D00), h.controlFrames().drop(before).map { it.second })
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+            h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642)))
+            assertEquals("the length that worked goes first", length, h.challengeLengths().last())
+            assertTrue(h.carSends(0xAA03, Iap2Csm.param(0, ByteArray(64))).containsAll(listOf(0xAA05, 0x4E0C)))
+        }
+
+        // The budget is used up: further markers are left alone
         h.controlSent.clear()
         repeat(3) { h.link.onCarBytes(Iap2LinkEngine.MARKER) }
         assertTrue(h.controlSent.isEmpty())

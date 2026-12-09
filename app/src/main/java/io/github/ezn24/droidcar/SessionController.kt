@@ -803,6 +803,8 @@ object SessionController {
                             when (advice) {
                                 io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.RESTART_CAR -> R.string.advice_restart_car
                                 io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_AGAIN -> R.string.advice_pair_again
+                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_FROM_CAR -> R.string.advice_pair_from_car
+                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.CAR_LINKED -> R.string.advice_car_linked
                             }
                         phaseHint = UiStrings.text(text)
                         uiHintSink?.invoke(UiStrings.text(text))
@@ -2004,6 +2006,10 @@ object SessionController {
     private fun cleanupShellFallbackNetwork() {
         val ssid = shellFallbackCleanupSsid ?: return
         shellFallbackCleanupSsid = null
+        // The phone leaves the hotspot with it: the next round must join again, not take it for bound. CT5 (issue #4,
+        // 2026-12-09): the car invited again 15 s after a session, "already bound" skipped the join and every
+        // connection to port 7000 went out on the home network for minutes
+        if (boundCarSsid == ssid) boundCarSsid = null
         Bg.run("wifi-fallback-cleanup") {
             // forget-network accepts only a netId (the old code passed the SSID, the command failed and the hotspot stayed in the system)
             val ids = savedNetworkIds(ssid)

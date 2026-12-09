@@ -155,4 +155,9 @@ interface ICarInput {
     // Which microphone each recording app gets (appended last): "package source=1 device=25" joined by ", ". Device 25 = the
     // injected car microphone (REMOTE_SUBMIX), 15 = the phone's own.
     String recorderRoutes();
+
+    // Takes back a pairing with [address] that is running or done and removes it from the phone (appended last): our call
+    // to a car that had deleted the phone started a pairing from the phone, which an iDrive 6 keeps as a phone without
+    // CarPlay. cancelBondProcess needs BLUETOOTH_PRIVILEGED. Returns what was done or why not.
+    String forgetBond(String address);
 }

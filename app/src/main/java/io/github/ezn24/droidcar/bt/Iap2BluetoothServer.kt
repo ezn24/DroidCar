@@ -139,8 +139,10 @@ class Iap2BluetoothServer(
                 isDaemon = true
                 start()
             }
-            publishCarPlayMarker(adapter)
+            // Android lists app services in the search reply in the order they are registered: an iPhone's has iAP2,
+            // Wireless iAP v2, then CarPlay (S24 reading of a real iPhone, 2026-12-10)
             publishSecondService(adapter)
+            publishCarPlayMarker(adapter)
             true
         } catch (error: IOException) {
             log("BT: listen failed - ${error.message}")

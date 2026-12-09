@@ -167,6 +167,11 @@ class VirtualIap2Link(
     /** Markers received since the open challenge was sent, on a link that was already up. */
     private var markersDuringChallenge = 0
 
+    /** Markers since the control session completed, and how often the link was built again for them. */
+    private var markersAfterSession = 0
+    private var sessionRestarts = 0
+    private var lastSessionMarkerAtMs = 0L
+
     init {
         engine.onEaData = { bytes -> handleEaData(bytes) }
         engine.onFileTransferData = { bytes -> CarNowPlaying.post { artworkTransfer.onDatagram(bytes) } }
@@ -292,6 +297,46 @@ class VirtualIap2Link(
         return true
     }
 
+    /**
+     * Markers after the control session completed = the head unit restarted the link and waits for us to identify
+     * again, as it does on Bluetooth. Cadillac CT5 (issue #4, 2026-12-09): 0.1 s after our burst it sent a marker every
+     * second; nothing answered them and it ended the session 20 s later, three times in a row. Build the link again and
+     * run identification, MFi and the burst once more, [MAX_SESSION_RESTARTS] times per session.
+     */
+    private fun restartAfterSessionLocked(): Boolean {
+        if (!mfiFinished || mib3AuthStage != 4 || closed || engine.state != Iap2LinkEngine.State.NORMAL) return false
+        val now = nowMillis()
+        if (now - lastSessionMarkerAtMs > SESSION_MARKER_GAP_MILLIS) markersAfterSession = 0
+        lastSessionMarkerAtMs = now
+        markersAfterSession++
+        if (markersAfterSession < EVENT_LINK_MARKER_THRESHOLD) return false
+        if (sessionRestarts >= MAX_SESSION_RESTARTS) {
+            if (markersAfterSession == EVENT_LINK_MARKER_THRESHOLD) {
+                log("IAPLINK: head unit restarted the link again after $sessionRestarts new identifications - leaving it")
+            }
+            return false
+        }
+        sessionRestarts++
+        log("IAPLINK: head unit restarted the link after the control session (#$sessionRestarts) - negotiating and identifying again")
+        markersAfterSession = 0
+        mfiFinished = false
+        mfiOrder = emptyList()
+        mfiPosition = -1
+        mfiCurrentLength = 0
+        mib3AuthStage = 0
+        mib3Identified = false
+        mib3ControlSessionNotified = false
+        eventLinkArmed = true
+        eventCsmStarted = false
+        pendingEchoFlush = false
+        controlSynGaveUp = false
+        controlSynRounds = 1
+        controlSynRoundStartedAtMs = now
+        engine.restartNegotiation(System.nanoTime() / 1_000_000L)
+        drainLocked()
+        return true
+    }
+
     /** Entry point for head-unit link bytes (the data of event-channel iAPSendMessage). */
     fun onCarBytes(bytes: ByteArray) {
         synchronized(lock) {
@@ -304,6 +349,7 @@ class VirtualIap2Link(
             if (isMarker && tunnelWriter() == null) {
                 if (mib3Armed) {
                     if (restartAfterChallengeLocked()) return
+                    if (restartAfterSessionLocked()) return
                     if (!engaged) {
                         // The car opens the link: one marker back, then it sends its SYN (slipstream on the CFMOTO)
                         engaged = true
@@ -901,29 +947,32 @@ class VirtualIap2Link(
      */
     private fun sendMib3BurstLocked() {
         val skipAux = !burstMaySend(AUX_STATUS_NOTIFICATION, tunnelReceives, tunnelIdentity)
+        val skipLocation = !burstMaySend(START_LOCATION_INFORMATION, tunnelReceives, tunnelIdentity)
         val skipGprmc = !burstMaySend(GPRMC_DATA_STATUS, tunnelReceives, tunnelIdentity)
+        // Outside the group the burst was captured on, strings end in NUL as on the Bluetooth link; the captured
+        // bytes stay as they were for Audi / VW
+        val captured = burstAsCaptured(tunnelReceives, tunnelIdentity)
+
+        fun text(value: String): ByteArray = if (captured) Iap2Csm.param(0, value.toByteArray(Charsets.UTF_8)) else Iap2Csm.string(0, value)
         val sessionId =
             mib3WirelessSessionId ?: UUID.randomUUID().toString().uppercase().also {
                 mib3WirelessSessionId = it
             }
-        sendCsmLocked(
-            WIRELESS_SESSION_ID,
-            Iap2Csm.param(0, sessionId.toByteArray(Charsets.UTF_8)),
-        )
+        sendCsmLocked(WIRELESS_SESSION_ID, text(sessionId))
         if (!skipAux) sendCsmLocked(AUX_STATUS_NOTIFICATION, Iap2Csm.param(0x0006, ByteArray(0)))
-        sendCsmLocked(
-            DEVICE_LANGUAGE,
-            Iap2Csm.param(0, "zh".toByteArray(Charsets.UTF_8)),
-        )
+        sendCsmLocked(DEVICE_LANGUAGE, text("zh"))
         sendCsmLocked(DEVICE_TIME, mib3DeviceTimeParams())
-        sendCsmLocked(
-            DEVICE_INFORMATION_UPDATE,
-            Iap2Csm.param(0, "iPhone".toByteArray(Charsets.UTF_8)),
-        )
-        sendRawCsmLocked(MIB3_START_LOCATION_INFORMATION)
+        sendCsmLocked(DEVICE_INFORMATION_UPDATE, text("iPhone"))
+        if (!skipLocation) sendRawCsmLocked(MIB3_START_LOCATION_INFORMATION)
         if (!skipGprmc) sendRawCsmLocked(MIB3_GPRMC_DATA_STATUS)
-        if (skipAux || skipGprmc) log("IAPLINK: left out messages this head unit does not declare (0xA100=$skipAux 0xFFF0=$skipGprmc)")
+        if (skipAux || skipLocation || skipGprmc) {
+            log(
+                "IAPLINK: left out the Audi-captured messages (0xA100=$skipAux 0xFFFA=$skipLocation 0xFFF0=$skipGprmc)," +
+                    " strings NUL-terminated=${!captured}",
+            )
+        }
         log("IAPLINK: MIB3 burst sent (session id $sessionId) - waiting for the head unit subscriptions")
+        markersAfterSession = 0
         if (!mib3ControlSessionNotified) {
             mib3ControlSessionNotified = true
             onControlSessionComplete?.invoke()
@@ -1028,6 +1077,12 @@ class VirtualIap2Link(
          */
         const val EVENT_LINK_MARKER_THRESHOLD = 2
 
+        /** New identifications per session after the head unit restarted a working link. */
+        const val MAX_SESSION_RESTARTS = 2
+
+        /** Markers further apart than this do not count as one restart (the car marks every second while it waits). */
+        const val SESSION_MARKER_GAP_MILLIS = 3_000L
+
         /**
          * Control-channel negotiation: how long without progress before opening the next round, and how many rounds at most.
          * The head unit marker is 1 Hz and a round is 4 s => each round sees 4 resend chances; 5 rounds ~ 20 s,
@@ -1069,22 +1124,31 @@ class VirtualIap2Link(
         const val DEVICE_INFORMATION_UPDATE = 0x4E09
         const val AUX_STATUS_NOTIFICATION = 0xA100
         const val GPRMC_DATA_STATUS = 0xFFF0
+        const val START_LOCATION_INFORMATION = 0xFFFA
 
-        /** The captured burst belongs to these; they take both messages although some do not list them. */
+        /** The captured burst belongs to these; they take all three messages although some do not list them. */
         private val BURST_AS_CAPTURED = listOf("audi", "vw", "volkswagen", "delphi", "skoda", "seat", "porsche")
 
+        /** Audi / VW group, or a receiver that gave no list (benches): the burst goes out as captured. */
+        internal fun burstAsCaptured(
+            receives: Set<Int>?,
+            identity: String,
+        ): Boolean = receives.isNullOrEmpty() || BURST_AS_CAPTURED.any { identity.contains(it, ignoreCase = true) }
+
         /**
-         * BMW NBT Evo and GM (Cinemo) closed the event channel 42-116 ms after 0xA100 / 0xFFF0, which they do not list as
-         * receivable. Without a list, or for the group the burst was captured on, it stays complete.
+         * 0xA100, 0xFFFA and 0xFFF0 are byte constants captured from an iPhone talking to an Audi, and they ask the car for
+         * data we never use. BMW NBT Evo and GM (Cinemo) closed the event channel 42-116 ms after them; Buick (Cinemo)
+         * reset its whole AirPlay session 8 s after a burst holding 0xFFFA although it lists that message, and the
+         * sender that works there stopped sending all three (CarPToCarL, 2026-11-11). The Cadillac CT5 (issue #4) restarted
+         * the tunnel link 0.1 s after such a burst. So only the group they were captured on gets them, whatever a
+         * car declares.
          */
+        @Suppress("UNUSED_PARAMETER")
         internal fun burstMaySend(
             messageId: Int,
             receives: Set<Int>?,
             identity: String,
-        ): Boolean =
-            receives.isNullOrEmpty() ||
-                messageId in receives ||
-                BURST_AS_CAPTURED.any { identity.contains(it, ignoreCase = true) }
+        ): Boolean = burstAsCaptured(receives, identity)
 
         const val START_COMMUNICATIONS_UPDATES = 0x4157
         const val CALL_STATE_UPDATE = 0x4155
