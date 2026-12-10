@@ -96,7 +96,8 @@ fun TargetPickerSheet(
             if (ui.bonded.isEmpty()) {
                 item(key = "bonded_empty") {
                     Text(
-                        stringResource(R.string.ui_077),
+                        io.github.ezn24.droidcar.phone.ui
+                            .descriptionText(stringResource(R.string.ui_077)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -127,7 +128,8 @@ fun TargetPickerSheet(
                             Spacer(Modifier.width(10.dp))
                         }
                         Text(
-                            ui.status.orEmpty(),
+                            io.github.ezn24.droidcar.phone.ui
+                                .descriptionText(ui.status.orEmpty()),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (ui.warn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -182,7 +184,8 @@ private fun DeviceRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        row.detail,
+                        io.github.ezn24.droidcar.phone.ui
+                            .descriptionText(row.detail),
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,

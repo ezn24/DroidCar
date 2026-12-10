@@ -4,6 +4,7 @@
     <string name="car_settings" formatted="false">Car settings</string>
     <string name="ui_001" formatted="false">Home</string>
     <string name="dock_volume">Volume</string>
+    <string name="dock_media">Media</string>
     <string name="dock_volume_media">Media</string>
     <string name="dock_volume_guidance">Nav</string>
     <string name="dock_volume_guidance_off">Navigation voice is mixed into media right now; the media volume controls it</string>
@@ -68,7 +69,7 @@
     <string name="ui_095" formatted="false">The stream runs at the head unit\'s maximum, capped here; changes apply live</string>
     <string name="ui_096" formatted="false">Touch event throttling</string>
     <string name="ui_097" formatted="false">Increase if touch input lags while video is smooth. Applies immediately.</string>
-    <string name="ui_098" formatted="false">Dimming and blur behind the Dock. Applies immediately.</string>
+    <string name="ui_098" formatted="false">Dimming behind the Dock. Applies immediately. The blur is the frosted glass on the Wallpaper page.</string>
     <string name="ui_099" formatted="false">Dimming opacity</string>
     <string name="ui_100" formatted="false">Background blur</string>
     <string name="ui_101" formatted="false">Dock size</string>
@@ -109,7 +110,7 @@
     <string name="ui_139" formatted="false">Choose apps to show on the car home screen</string>
     <string name="ui_140" formatted="false">Adjust rendering quality for portrait apps</string>
     <string name="ui_141" formatted="false">Show portrait apps in landscape on the car display</string>
-    <string name="ui_142" formatted="false">Wallpaper dimming and blur</string>
+    <string name="ui_142" formatted="false">Dock size and dimming</string>
     <string name="ui_143" formatted="false">Map app for the dashboard</string>
     <string name="ui_144" formatted="false">Language, video resolution and frame rate</string>
     <string name="open_media_app" formatted="false">Open music app</string>
@@ -337,7 +338,7 @@
     <string name="swap_dashboard_panes">Swap map and music positions</string>
     <string name="show_car_notifications">Show car notification banners</string>
     <string name="car_notifications_note">Requires notification access. Tap a banner to open the app; content is hidden while locked.</string>
-    <string name="show_assist_overlay">Show voice assistant on car (experimental)</string>
+    <string name="show_assist_overlay">Voice assistant on car (experimental)</string>
     <string name="assist_overlay_note">Shows Gemini on the car screen when you say \"Hey Google\". Tap empty space or the Dock to close. Requires Shizuku.</string>
     <string name="new_notification">New notification</string>
     <string name="recent_apps">Background apps</string>
@@ -682,11 +683,23 @@
     <string name="aa_phase_server">Connecting to the car\'s Android Auto service…</string>
     <string name="aa_phase_session">Starting the Android Auto session…</string>
     <string name="aa_phase_retry">The car did not answer, retrying in %1$d s…</string>
-    <string name="car_ui_scale_note">Display size of each map app on this car. Automatic by default (car screens follow the screen width, other apps the map display density). The map showing on the car changes at once; Amap car edition restarts and loses its route when resized.</string>
+    <string name="car_ui_scale_note">Size of each map app on this car, automatic by default. The map showing changes at once; Amap car edition restarts and loses its route.</string>
     <string name="car_ui_scale_done">Done</string>
     <string name="car_ui_scale_none">No map app installed</string>
     <string name="car_ui_scale_auto">Auto</string>
     <string name="car_ui_scale_reset">Back to auto</string>
+    <string name="car_sec_connection">Connection</string>
+    <string name="car_sec_screen">Car screen</string>
+    <string name="car_sec_desktop">Home screen and look</string>
+    <string name="car_sec_apps">Apps on the car</string>
+    <string name="car_sec_phone">Phone</string>
+    <string name="page_picture_desc">Resolution, frame rate, picture quality, touch and covered edges</string>
+    <string name="page_dashboard_desc">Layout, map and music positions, cluster navigation info</string>
+    <string name="page_app_layout">App size and layout</string>
+    <string name="page_app_layout_desc">App size per car, tablet layout</string>
+    <string name="app_size">App size</string>
+    <string name="app_size_title_car">App size (%1$s)</string>
+    <string name="app_size_note">Size of ordinary apps on this car, automatic by default. On a very wide, low screen apps use their tablet layout; larger sizes bring back the phone layout with bigger text and buttons.</string>
     <string name="map_size_title">Map size</string>
     <string name="map_size_title_car">Map size (%1$s)</string>
     <string name="map_size_no_car">After a car has connected, each map app\'s size can be set for that car.</string>
@@ -717,4 +730,26 @@
     <string name="update_failed_download">Download failed. Check the network and try again</string>
     <string name="update_failed_signature">Cannot update: the installed copy has a different signature and must be uninstalled first</string>
     <string name="update_failed_install">Install not completed</string>
+    <string name="alert_duration">Navigation alert time</string>
+    <string name="alert_duration_app">As the app decides</string>
+    <string name="alert_duration_never">Until closed</string>
+    <string name="alert_duration_seconds">%1$d s</string>
+    <string name="alert_duration_note">How long alert cards on the car UI (such as Waze\'s hazard ahead) stay before closing by themselves.</string>
+    <string name="dock_status_title">Clock and status icons</string>
+    <string name="dock_show_clock">Show clock</string>
+    <string name="dock_clock_size">Clock size</string>
+    <string name="dock_show_signal">Show signal</string>
+    <string name="dock_show_battery">Show battery</string>
+    <string name="dock_icon_size">Status icon size</string>
+    <string name="dock_status_top">Top</string>
+    <string name="dock_status_bottom">Bottom</string>
+    <string name="dock_status_left">Left</string>
+    <string name="dock_status_right">Right</string>
+    <string name="dock_show_wifi">Show Wi-Fi</string>
+    <string name="dock_floating">Floating dock</string>
+    <string name="dock_floating_note">A rounded panel set off the screen edges, as in CarPlay</string>
+    <string name="dock_side_title">Side dock</string>
+    <string name="dock_bar_title">Bottom dock</string>
+    <string name="dock_clock_place">Clock position</string>
+    <string name="dock_icons_place">Status icons position</string>
 </resources>

@@ -24,7 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * so changing one place silently misaligned them (touch area / card layout / draw rectangle disagreed; converged in
  * the code-smell review, P1).
  */
-val CARD_MARGIN_PX: Int get() = (16f * DashMetrics.scale).toInt().coerceAtLeast(4)
+// CarPlay keeps its dashboard tight against the dock, the screen edge and between cards (user request 2026-12-10; was 16)
+val CARD_MARGIN_PX: Int get() = (10f * DashMetrics.scale).toInt().coerceAtLeast(4)
 
 /**
  * Dashboard layout scale (2026-11-17: all stream-pixel constants used to be hard-coded for 1920x720, so at other resolutions
@@ -52,7 +53,46 @@ object DashMetrics {
  * [CARD_MARGIN_PX]: tile content-side edge = handle center - DASH_GAP_PX/2, music-card content-side
  * edge = handle center + DASH_GAP_PX/2 (derived uniformly by VirtualLauncher.dashSplitGeom).
  */
-val DASH_GAP_PX: Float get() = 24f * DashMetrics.scale
+val DASH_GAP_PX: Float get() = 10f * DashMetrics.scale // was 24, see CARD_MARGIN_PX
+
+/**
+ * Floating dock (an option since 2026-12-10): a pill like the phone's floating navigation bar, set [CARD_MARGIN_PX] off
+ * the screen edges and flush with the app area (so it lies as far from the dashboard cards as they lie from each other;
+ * half a margin there as well made that gap larger, user report 2026-12-10), with fully rounded ends. Only over the
+ * desktop and the dashboard: beside a full-screen app, car settings or background apps it turns back into the full
+ * strip, animated over [MORPH_MS] by the compositor with the same [progress] curve DockActivity follows.
+ */
+object DockPanel {
+    const val MORPH_MS = 260L
+
+    /** Smoothstep of the morph time, 0..1. */
+    fun progress(t: Float): Float {
+        val x = t.coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    /** The panel in the strip's own coordinates (top-left origin): the strip at [k] = 0, the floating pill at [k] = 1. */
+    fun rect(
+        stripW: Int,
+        stripH: Int,
+        atBottom: Boolean,
+        k: Float,
+    ): android.graphics.RectF {
+        val m = CARD_MARGIN_PX.toFloat() * k
+        val inner = 0f
+        return if (atBottom) {
+            android.graphics.RectF(m, inner, stripW - m, stripH - m)
+        } else {
+            android.graphics.RectF(m, m, stripW - inner, stripH - m)
+        }
+    }
+
+    /** Fully rounded ends at [k] = 1 (half the pill's short side). */
+    fun radius(
+        panel: android.graphics.RectF,
+        k: Float,
+    ): Float = minOf(panel.width(), panel.height()) / 2f * k
+}
 
 /**
  * How long the 33ms heartbeat is kept after the picture goes still: lets the encoder rate control sharpen the just-
@@ -117,6 +157,10 @@ class DualDisplayComposer(
     @Volatile
     var hiFullWidth = false
 
+    /** The desktop frames carry their slide fraction in their top-left corner (launcher.SlideMarkerView). */
+    @Volatile
+    var slideMarker = false
+
     @Volatile
     var tileSlideFraction: Float = 0f
         set(value) {
@@ -139,18 +183,72 @@ class DualDisplayComposer(
     private val slideHistoryAt = LongArray(SLIDE_HISTORY)
     private var slideHistoryHead = 0
 
+    /** The dashboard page is moving: a slide value arrived within the settle window. */
+    private fun slidingNow(): Boolean =
+        synchronized(slideHistory) {
+            val newest = slideHistoryAt[(slideHistoryHead - 1 + SLIDE_HISTORY) % SLIDE_HISTORY]
+            newest != 0L && System.nanoTime() - newest < SLIDE_SETTLE_NANOS
+        }
+
+    private val launcherStampSignature = io.github.ezn24.droidcar.launcher.SlideMarkerView.SIGNATURE
+
     /** [tileSlideFraction] as it was at [frameNanos]; the newest value once it has rested for a while (the grid may stop drawing). */
     private fun slideFractionAt(frameNanos: Long): Float {
         synchronized(slideHistory) {
             val newestIndex = (slideHistoryHead - 1 + SLIDE_HISTORY) % SLIDE_HISTORY
             val newestAt = slideHistoryAt[newestIndex]
             if (frameNanos <= 0L || newestAt == 0L || System.nanoTime() - newestAt > SLIDE_SETTLE_NANOS) return tileSlideFraction
+            // While the page animates (a value every frame) the grid's frame is often queued after the next value was
+            // already recorded, so the newest value at its timestamp belonged to the next frame and the map ran one frame
+            // ahead of the music card (4-6 px of a 10 px gap, ChairPlay capture 2026-12-10). With values that close
+            // together, match half a frame earlier; a finger's slower steps keep the exact match.
+            val previousAt = slideHistoryAt[(newestIndex - 1 + SLIDE_HISTORY) % SLIDE_HISTORY]
+            val dense = previousAt != 0L && newestAt - previousAt < DENSE_SLIDE_NANOS
+            val limit = if (dense) frameNanos - FRAME_RACE_NANOS else frameNanos
             var best = -1
             for (i in 0 until SLIDE_HISTORY) {
                 val at = slideHistoryAt[i]
-                if (at != 0L && at <= frameNanos && (best < 0 || at > slideHistoryAt[best])) best = i
+                if (at != 0L && at <= limit && (best < 0 || at > slideHistoryAt[best])) best = i
             }
             return if (best >= 0) slideHistory[best] else tileSlideFraction
+        }
+    }
+
+    /**
+     * One log line per burst of motion (a page swipe, an app opening): frames, their rate and how long composing took,
+     * to tell a slow compositor from a slow receiver (user report 2026-12-10: paging did not feel like 60 fps). Frames
+     * closer than 50 ms belong to one burst; bursts under 10 frames are not logged.
+     */
+    private inner class Burst {
+        private var start = 0L
+        private var last = 0L
+        private var count = 0
+        private val durations = FloatArray(400)
+
+        fun frame(
+            now: Long,
+            composeMs: Float,
+        ) {
+            if (count > 0 && now - last > 50L) flush()
+            if (count == 0) start = now
+            if (count < durations.size) durations[count] = composeMs
+            count++
+            last = now
+        }
+
+        private fun flush() {
+            val n = count
+            count = 0
+            if (n < 10) return
+            val span = (last - start).coerceAtLeast(1L)
+            val d = durations.copyOf(minOf(n, durations.size)).sorted()
+            statsLog?.invoke(
+                "COMPOSER: burst $n frames in $span ms = ${"%.0f".format(n * 1000f / span)} fps, compose median " +
+                    "${"%.1f".format(
+                        d[d.size / 2],
+                    )} ms, p90 ${"%.1f".format(d[(d.size * 9) / 10])} ms, max ${"%.1f".format(d.last())} ms " +
+                    "(target $targetFps)",
+            )
         }
     }
 
@@ -173,6 +271,15 @@ class DualDisplayComposer(
 
         /** After this long without a new slide value the tile uses the newest one (the slide has ended). */
         private const val SLIDE_SETTLE_NANOS = 120_000_000L
+
+        /** Slide values closer together than this come from an animation (one per frame), see [slideFractionAt]. */
+        private const val DENSE_SLIDE_NANOS = 25_000_000L
+
+        /** Longest wait for the incoming screen's first frame before the dock morphs anyway. */
+        private const val FLOAT_WAIT_MS = 800L
+
+        /** Half a 60 Hz frame. */
+        private const val FRAME_RACE_NANOS = 8_000_000L
 
         /** Glass backdrops are drawn and blurred at 1/4 of the output resolution (16x fewer pixels; the blur hides the loss). */
         private const val GLASS_DOWNSCALE = 4f
@@ -202,6 +309,7 @@ class DualDisplayComposer(
             uniform sampler2D uTexture;
             uniform vec4 uClipRect;
             uniform float uClipRadius;
+            uniform float uAlpha;
             void main() {
                 if (uClipRadius > 0.0) {
                     vec2 p = gl_FragCoord.xy;
@@ -209,7 +317,7 @@ class DualDisplayComposer(
                     vec2 c = clamp(p, uClipRect.xy + r, uClipRect.zw - r);
                     if (distance(p, c) > uClipRadius) discard;
                 }
-                gl_FragColor = texture2D(uTexture, vTexCoord);
+                gl_FragColor = texture2D(uTexture, vTexCoord) * uAlpha;
             }
             """.trimIndent()
 
@@ -453,6 +561,90 @@ class DualDisplayComposer(
     @Volatile
     private var backdropWallpaperCard: OverlayCard? = null
 
+    /** Dock tint (the dock tint setting, 0-255). With the floating option the compositor draws it, so the morph needs no dock redraw. */
+    @Volatile
+    var dockTintAlpha = 0
+        set(value) {
+            field = value
+            overlayDirty = true
+            wake()
+        }
+
+    /** Floating dock option (DockPanel): a pill over the desktop / dashboard, the strip beside a full-screen app. */
+    @Volatile
+    var dockFloating = false
+        set(value) {
+            field = value
+            glassGeneration++
+            overlayDirty = true
+            retargetFloat()
+            wake()
+        }
+
+    @Volatile private var floatFrom = 0f
+
+    @Volatile private var floatTo = 0f
+
+    @Volatile private var floatAt = 0L
+
+    /** 0 = strip, 1 = floating pill, animated between them (DockPanel.MORPH_MS). */
+    private fun floatK(now: Long): Float =
+        floatFrom + (floatTo - floatFrom) * DockPanel.progress((now - floatAt) / DockPanel.MORPH_MS.toFloat())
+
+    private fun floatMorphing(now: Long): Boolean = floatFrom != floatTo && now - floatAt < DockPanel.MORPH_MS
+
+    /** Car settings / background apps in front: a floating dock turns back into the strip there too. */
+    @Volatile
+    var dockOwnScreen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            retargetFloat()
+            wake()
+        }
+
+    /**
+     * The morph waits for the first new frame of what comes in front (the app, car settings, background apps), at most
+     * [FLOAT_WAIT_MS]: started at once, the dock had finished changing before car settings appeared (user report
+     * 2026-12-10). DockActivity's content shift starts on the same signal ([onDockMorph]).
+     */
+    @Volatile private var floatPending: Float? = null
+
+    @Volatile private var floatPendingSince = 0L
+
+    @Volatile private var floatPendingFrames = -1
+
+    /** Called on the compositor thread when a dock morph starts, with its target (0 = strip, 1 = pill). */
+    @Volatile
+    var onDockMorph: ((Float) -> Unit)? = null
+
+    private fun retargetFloat() {
+        val target = if (dockFloating && !dockSolid && !dockOwnScreen) 1f else 0f
+        if (target == (floatPending ?: floatTo)) return
+        floatPending = target
+        floatPendingSince = android.os.SystemClock.uptimeMillis()
+        floatPendingFrames = -1
+        wake()
+    }
+
+    /** Starts a pending morph once the app area drew a new frame (or after [FLOAT_WAIT_MS]). */
+    private fun startPendingFloat(
+        frames: Int,
+        now: Long,
+    ) {
+        val target = floatPending ?: return
+        if (floatPendingFrames < 0) {
+            floatPendingFrames = frames
+            return
+        }
+        if (frames <= floatPendingFrames && now - floatPendingSince < FLOAT_WAIT_MS) return
+        floatPending = null
+        floatFrom = floatK(now)
+        floatTo = target
+        floatAt = now
+        onDockMorph?.let { runCatching { it(target) } }
+    }
+
     /** The dock display renders a transparent background (DockActivity glass mode): draw the blurred backdrop under it. */
     @Volatile
     var dockGlass = false
@@ -471,6 +663,7 @@ class DualDisplayComposer(
             field = value
             glassGeneration++
             overlayDirty = true
+            retargetFloat()
             wake()
         }
 
@@ -613,13 +806,17 @@ class DualDisplayComposer(
      */
     fun requestActiveApp(hi: Boolean) {
         val target = if (!hasHiInput) false else hi
-        if (activeAppHi == target && pendingTargetHi == null) return
+        if (activeAppHi == target && pendingTargetHi == null) {
+            nextTransition = null
+            return
+        }
         val targetInput = if (target) appHi else appInput
         pendingBaseFrame = targetInput?.frameCount ?: 0
         pendingSince = android.os.SystemClock.uptimeMillis()
         pendingTargetHi = target
         if (!hasHiInput) {
             // No supersampled display: no need to wait, takes effect directly
+            nextTransition = null
             activeAppHi = false
             pendingTargetHi = null
         }
@@ -663,9 +860,53 @@ class DualDisplayComposer(
     @Volatile
     private var appEntryFromMedia = false
 
+    /**
+     * App open / close as CarPlay does it (an iPhone on ChairPlay, captured at 60 fps on 2026-12-10; curves in [CarMotion]):
+     * the app grows out of the icon that opened it while the picture behind blurs, and on Home it shrinks back into its
+     * icon while the picture in front sharpens. The launcher announces the next one ([prepareTransition]); it runs when
+     * the app area really changes display (the new display has drawn), so a stale picture is never animated. Only between
+     * the two app displays: an app on the desktop's own display replaces the desktop's picture and keeps the old zoom.
+     */
+    class TransitionSpec(
+        val opening: Boolean,
+        /** Icon the app grows from / shrinks into, stream coordinates with a top-left origin; null = the centre. */
+        val rect: android.graphics.RectF?,
+        val iconRadius: Float = 0f,
+    )
+
+    private class AppTransition(
+        val spec: TransitionSpec,
+        val oldHi: Boolean,
+        val startMs: Long,
+    ) {
+        val spring = if (spec.opening) CarMotion.OPEN else CarMotion.SETTLE
+
+        fun running(now: Long) = now - startMs < spring.settleMs
+    }
+
+    @Volatile
+    private var nextTransition: TransitionSpec? = null
+
+    @Volatile
+    private var appTransition: AppTransition? = null
+
+    fun prepareTransition(spec: TransitionSpec?) {
+        nextTransition = spec
+    }
+
+    private fun transitionRunning(now: Long): Boolean = appTransition?.running(now) == true
+
+    /** Entry zoom waiting for the app area's display switch (it zoomed the old picture before, ChairPlay 2026-12-10). */
+    @Volatile
+    private var entryPending = false
+
     fun animateAppEntry(fromMediaCard: Boolean = false) {
         appEntryFromMedia = fromMediaCard
-        appEntryAt = android.os.SystemClock.uptimeMillis()
+        if (pendingTargetHi != null) {
+            entryPending = true
+        } else {
+            appEntryAt = android.os.SystemClock.uptimeMillis()
+        }
         wake()
     }
 
@@ -851,7 +1092,9 @@ class DualDisplayComposer(
         val uClipEnabled = GLES20.glGetUniformLocation(program, "uClipEnabled")
         val uClipRect = GLES20.glGetUniformLocation(program, "uClipRect")
         val uClipRadius = GLES20.glGetUniformLocation(program, "uClipRadius")
+        val uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
         GLES20.glUniform1i(uTexture, 0)
+        GLES20.glUniform1f(uAlpha, 1f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         val matrix = FloatArray(16)
@@ -1042,6 +1285,7 @@ class DualDisplayComposer(
             u0: Float = 0f,
             u1: Float = 1f,
             cornerRadius: Float = 0f,
+            alpha: Float = 1f,
         ) {
             input.surfaceTexture.getTransformMatrix(matrix)
             GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, matrix, 0)
@@ -1080,7 +1324,16 @@ class DualDisplayComposer(
             GLES20.glEnableVertexAttribArray(aPos)
             GLES20.glVertexAttribPointer(aTexCoord, 2, GLES20.GL_FLOAT, false, 0, coords)
             GLES20.glEnableVertexAttribArray(aTexCoord)
+            if (alpha < 1f) {
+                GLES20.glUniform1f(uAlpha, alpha.coerceAtLeast(0f))
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            }
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (alpha < 1f) {
+                GLES20.glDisable(GLES20.GL_BLEND)
+                GLES20.glUniform1f(uAlpha, 1f)
+            }
         }
 
         fun drawInput(
@@ -1236,6 +1489,7 @@ class DualDisplayComposer(
         val gTexture = GLES20.glGetUniformLocation(glassProgram, "uTexture")
         val gClipRect = GLES20.glGetUniformLocation(glassProgram, "uClipRect")
         val gClipRadius = GLES20.glGetUniformLocation(glassProgram, "uClipRadius")
+        val gAlpha = GLES20.glGetUniformLocation(glassProgram, "uAlpha")
 
         /** Two small ping-pong targets holding one element's blurred backdrop (GL thread only). */
         class Backdrop {
@@ -1299,6 +1553,7 @@ class DualDisplayComposer(
             top: Float,
             right: Float,
             bottom: Float,
+            only: Input? = null,
         ) {
             val w = ((right - left) / GLASS_DOWNSCALE).toInt().coerceAtLeast(1)
             val h = ((bottom - top) / GLASS_DOWNSCALE).toInt().coerceAtLeast(1)
@@ -1314,15 +1569,17 @@ class DualDisplayComposer(
             )
             GLES20.glClearColor(0.04f, 0.07f, 0.09f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-            // Layer 0: wallpaper, then the content layers
-            syncOverlayTexture(backdropSlot, backdropWallpaperCard)?.let {
-                drawOverlay(backdropSlot, 0f, 0f, outWidth.toFloat(), outHeight.toFloat())
+            // Layer 0: wallpaper, then the content layers ([only]: just that input over the app area, for app transitions)
+            if (only == null) {
+                syncOverlayTexture(backdropSlot, backdropWallpaperCard)?.let {
+                    drawOverlay(backdropSlot, 0f, 0f, outWidth.toFloat(), outHeight.toFloat())
+                }
             }
             clipAllowed = false
             GLES20.glUseProgram(program)
             GLES20.glUniform1i(uTexture, 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-            drawContent()
+            if (only != null) drawInputUV(only, left, right, outHeight - bottom, outHeight - top) else drawContent()
             clipAllowed = true
             // Separable Gaussian, horizontal into [1] then vertical back into [0]. One round of the 9-tap kernel at step s has
             // sigma 1.414 x s texels, n rounds sqrt(n) times that; steps above 3 texels would show the taps, so a wide blur takes
@@ -1364,16 +1621,23 @@ class DualDisplayComposer(
             right: Float,
             bottom: Float,
             radius: Float,
+            alpha: Float = 1f,
         ) {
             GLES20.glUseProgram(glassProgram)
             GLES20.glUniform1i(gTexture, 0)
+            GLES20.glUniform1f(gAlpha, alpha.coerceIn(0f, 1f))
             GLES20.glUniformMatrix4fv(gST, 1, false, IDENTITY_ST, 0)
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, b.tex[0])
             // Rounded clip in GL window coordinates (origin bottom-left)
             GLES20.glUniform4f(gClipRect, left, outHeight - bottom, right, outHeight - top)
             GLES20.glUniform1f(gClipRadius, radius)
-            GLES20.glDisable(GLES20.GL_BLEND)
+            if (alpha < 1f) {
+                GLES20.glEnable(GLES20.GL_BLEND)
+                GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            } else {
+                GLES20.glDisable(GLES20.GL_BLEND)
+            }
 
             fun px(v: Float) = v / outWidth * 2f - 1f
 
@@ -1396,17 +1660,91 @@ class DualDisplayComposer(
             GLES20.glVertexAttribPointer(gTexCoord, 2, GLES20.GL_FLOAT, false, 0, coords)
             GLES20.glEnableVertexAttribArray(gTexCoord)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glDisable(GLES20.GL_BLEND)
             GLES20.glUseProgram(program)
             GLES20.glUniform1i(uTexture, 0)
         }
 
         val dockBackdrop = Backdrop()
 
+        // Blurred picture behind an opening / closing app (see AppTransition)
+        val transitionBackdrop = Backdrop()
+
+        // ---- Slide stamp readback (SlideMarkerView): one pixel of the desktop frame, only while the dashboard page moves ----
+        val stampTarget = Backdrop()
+        val stampPixel =
+            java.nio.ByteBuffer
+                .allocateDirect(4)
+                .order(java.nio.ByteOrder.nativeOrder())
+
+        fun readSlideStamp(): Float? {
+            val input = hi ?: return null
+            if (!input.hasContent) return null
+            ensureTargets(stampTarget, 1, 1)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, stampTarget.fbo[0])
+            // The desktop drawn over the whole output with the output's top-left texel landing on this 1x1 target
+            GLES20.glViewport(0, -(outHeight - 1), outWidth, outHeight)
+            GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glUseProgram(program)
+            GLES20.glUniform1i(uTexture, 0)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            val clip = clipAllowed
+            clipAllowed = false
+            drawInputUV(input, 0f, outWidth.toFloat(), 0f, outHeight.toFloat())
+            clipAllowed = clip
+            stampPixel.clear()
+            GLES20.glReadPixels(0, 0, 1, 1, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, stampPixel)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, outWidth, outHeight)
+            val r = stampPixel.get(0).toInt() and 0xFF
+            val g = stampPixel.get(1).toInt() and 0xFF
+            val b = stampPixel.get(2).toInt() and 0xFF
+            if (kotlin.math.abs(b - launcherStampSignature) > 2) return null
+            val value = ((r shl 8) or g) / 65535f
+            // A wallpaper pixel that happens to look like a stamp must not move the map: the frame's value lies within the
+            // last few recorded ones
+            val recent = tileSlideFraction
+            return value.takeIf { kotlin.math.abs(it - recent) < 0.2f }
+        }
+
+        // One texel of the solid dock colour, drawn through the glass program for the floating panel's rounded clip; refilled
+        // only when the colour changes (a render-target switch mid-frame costs a tile store / load)
+        val platePixel = Backdrop()
+        var plateColor = 0
+        val blackPixel = Backdrop()
+        val whitePixel = Backdrop()
+
+        fun fillPixel(
+            target: Backdrop,
+            color: Int,
+        ) {
+            ensureTargets(target, 1, 1)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, target.fbo[0])
+            GLES20.glViewport(0, 0, 1, 1)
+            GLES20.glClearColor(((color shr 16) and 0xFF) / 255f, ((color shr 8) and 0xFF) / 255f, (color and 0xFF) / 255f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glViewport(0, 0, outWidth, outHeight)
+        }
+
+        // Filled once (black / white) or when the solid colour changes, before the frame's main pass
+        fun preparePixels(solid: Int) {
+            if (blackPixel.fbo[0] == 0) {
+                fillPixel(blackPixel, 0xFF000000.toInt())
+                fillPixel(whitePixel, 0xFFFFFFFF.toInt())
+            }
+            if (platePixel.fbo[0] == 0 || plateColor != solid) {
+                fillPixel(platePixel, solid)
+                plateColor = solid
+            }
+        }
+
         // Last desktop frame the dock's backdrop was built from (a new frame may have moved something under the dock)
         var hiFrameSeen = -1
         val cardBackdrop = Backdrop()
 
         fun composeFrame(fullRedraw: Boolean) {
+            startPendingFloat(app.frameCount + (hi?.frameCount ?: 0), android.os.SystemClock.uptimeMillis())
             // Pending app-display switch: switch once the target produces a frame (frame counter advances / 600ms
             // fallback if it has content / 2s timeout fallback)
             pendingTargetHi?.let { targetHi ->
@@ -1417,6 +1755,14 @@ class DualDisplayComposer(
                     (target?.hasContent == true && nowMs - pendingSince >= 600L) ||
                     nowMs - pendingSince >= 2_000L
                 ) {
+                    val spec = nextTransition
+                    nextTransition = null
+                    val started = spec != null && activeAppHi != targetHi && app.hasContent && hi?.hasContent == true
+                    if (started) appTransition = AppTransition(spec!!, oldHi = activeAppHi, startMs = nowMs)
+                    if (entryPending) {
+                        entryPending = false
+                        appEntryAt = if (started && spec!!.opening) 0L else nowMs
+                    }
                     activeAppHi = targetHi
                     pendingTargetHi = null
                 }
@@ -1467,13 +1813,76 @@ class DualDisplayComposer(
             }
             val activeInput = if (activeAppHi) hi else app
             val nowMs = android.os.SystemClock.uptimeMillis()
-            // Tile slide matched to the grid frame being shown (see slideHistory)
-            val slideFraction = slideFractionAt(activeInput?.surfaceTexture?.timestamp ?: 0L)
+            // Tile slide of the grid frame being shown: read from the frame itself while the page moves (SlideMarkerView), else
+            // matched to it by time (see slideHistory)
+            val slideFraction =
+                (
+                    if (slideMarker &&
+                        activeAppHi &&
+                        hiFullWidth &&
+                        tileLayout != TileLayout.HIDDEN &&
+                        slidingNow()
+                    ) {
+                        readSlideStamp()
+                    } else {
+                        null
+                    }
+                )
+                    ?: slideFractionAt(activeInput?.surfaceTexture?.timestamp ?: 0L)
             val appLeft = if (dockAtBottom) 0f else dockW.toFloat()
             val appBottom = if (dockAtBottom) dockH.toFloat() else 0f
+            val transition = appTransition?.takeIf { it.running(nowMs) }
+            if (transition == null) appTransition = null
+            // App area in top-left coordinates (transition rectangles are given that way)
+            val areaTop = 0f
+            val areaBottom = outHeight - appBottom
+            val transitionOld = transition?.let { if (it.oldHi) hi else app }?.takeIf { it.hasContent && it !== activeInput }
+
+            fun leftOf(input: Input) = if (hiFullWidth && input === hi) 0f else appLeft
+
+            /** The app in transition: [p] 0 = the icon, 1 = the whole app area (may overshoot a little). */
+            fun drawTransitionCard(
+                input: Input,
+                tr: AppTransition,
+                p: Float,
+                alpha: Float,
+            ) {
+                val left = leftOf(input)
+                val icon =
+                    // No icon (opened from the dock, closed to the dashboard): CarPlay cross-fades there, so only a slight scale
+                    tr.spec.rect ?: run {
+                        val w = (outWidth - left) * 0.93f
+                        val h = (areaBottom - areaTop) * 0.93f
+                        val cx = (left + outWidth) / 2f
+                        val cy = (areaTop + areaBottom) / 2f
+                        android.graphics.RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+                    }
+
+                fun lerp(
+                    a: Float,
+                    b: Float,
+                ) = a + (b - a) * p
+                val l = lerp(icon.left, left)
+                val r = lerp(icon.right, outWidth.toFloat())
+                val t = lerp(icon.top, areaTop)
+                val b = lerp(icon.bottom, areaBottom)
+                val radius =
+                    (1f - p.coerceIn(0f, 1f)) * maxOf(tr.spec.iconRadius, TILE_CORNER_RADIUS) +
+                        if (p < 0.98f) TILE_CORNER_RADIUS * 0.5f else 0f
+                drawInputUV(input, l, r, outHeight - b, outHeight - t, cornerRadius = radius, alpha = alpha)
+            }
             // Content layers (apps / desktop, map tile, media pane): drawn into the frame, and again at low resolution under glass
             drawContent = {
-                if (activeInput?.hasContent == true) {
+                val opening = transition?.takeIf { it.spec.opening && clipAllowed }
+                if (opening != null && activeInput?.hasContent == true) {
+                    val p = opening.spring.at(nowMs - opening.startMs).coerceAtMost(1f)
+                    // The picture the app opens over stays behind it and blurs as the app grows
+                    transitionOld?.let { old ->
+                        drawInputUV(old, leftOf(old), outWidth.toFloat(), appBottom, outHeight.toFloat())
+                        drawGlass(transitionBackdrop, appLeft, areaTop, outWidth.toFloat(), areaBottom, 0f, alpha = p * 2.5f)
+                    }
+                    drawTransitionCard(activeInput, opening, p, alpha = (p / 0.3f).coerceAtMost(1f))
+                } else if (activeInput?.hasContent == true) {
                     // The full-width supersampled display starts under the dock
                     val appLeft = if (hiFullWidth && activeInput === hi) 0f else appLeft
                     val entry = LayoutMotion.progress(nowMs - appEntryAt)
@@ -1553,6 +1962,15 @@ class DualDisplayComposer(
             // (user report 2026-11-26). Rendered here, the frame below is one uninterrupted pass.
             val dockTop = if (dockAtBottom) (outHeight - dockH).toFloat() else 0f
             val dockRight = if (dockAtBottom) outWidth.toFloat() else dockW.toFloat()
+            // Dock panel: the whole strip, the floating pill, or on the way between them (DockPanel)
+            val floatK = floatK(nowMs)
+            val floating = floatK > 0.001f
+            val panel = DockPanel.rect(dockRight.toInt(), (outHeight - dockTop).toInt(), dockAtBottom, floatK)
+            val panelLeft = panel.left
+            val panelTop = dockTop + panel.top
+            val panelRight = panel.right
+            val panelBottom = dockTop + panel.bottom
+            val panelRadius = DockPanel.radius(panel, floatK)
             val solidDock = dockSolid
             if (dock.hasContent && dockGlass && !solidDock) {
                 // The cached backdrop holds while nothing moves under the dock (only the wallpaper is there at rest): it is
@@ -1560,15 +1978,26 @@ class DualDisplayComposer(
                 // drew a new frame (pages and the music card pass under the dock)
                 val hiFrames = hi?.frameCount ?: 0
                 val dynamic =
-                    (tileLayout != TileLayout.HIDDEN && slideFraction > 0.001f) ||
+                    floatMorphing(nowMs) ||
+                        (tileLayout != TileLayout.HIDDEN && slideFraction > 0.001f) ||
                         (hiFullWidth && activeAppHi && hi?.hasContent == true && hiFrames != hiFrameSeen)
                 hiFrameSeen = hiFrames
                 if (dynamic || dockBackdrop.dynamicLast || dockBackdrop.generation != glassGeneration) {
-                    renderBackdrop(dockBackdrop, 0f, dockTop, dockRight, outHeight.toFloat())
+                    renderBackdrop(dockBackdrop, panelLeft, panelTop, panelRight, panelBottom)
                     dockBackdrop.generation = glassGeneration
                 }
                 dockBackdrop.dynamicLast = dynamic
             }
+            // App transition: the opening app's background (the old picture alone) or the closing app's foreground (the
+            // whole new picture), blurred at quarter resolution, only while the transition runs
+            transition?.let { tr ->
+                if (tr.spec.opening) {
+                    transitionOld?.let { renderBackdrop(transitionBackdrop, appLeft, areaTop, outWidth.toFloat(), areaBottom, only = it) }
+                } else {
+                    renderBackdrop(transitionBackdrop, appLeft, areaTop, outWidth.toFloat(), areaBottom)
+                }
+            }
+            if (dockFloating) preparePixels(dockSolidColor)
             val glassCard = overlayCard?.takeIf { it.glassRadius > 0f && it.alpha > 0.01f }
             glassCard?.let { card ->
                 val inset = card.glassInset
@@ -1579,6 +2008,15 @@ class DualDisplayComposer(
             GLES20.glClearColor(0.04f, 0.07f, 0.09f, 1f)
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             drawContent()
+            // Closing app: the new picture sharpens (its blurred copy fades) while the app shrinks into its icon and fades
+            transition?.takeIf { !it.spec.opening }?.let { tr ->
+                val p = tr.spring.at(nowMs - tr.startMs)
+                drawGlass(transitionBackdrop, appLeft, areaTop, outWidth.toFloat(), areaBottom, 0f, alpha = 1f - p)
+                transitionOld?.let { old ->
+                    val fade = if (tr.spec.rect == null) 1f - p else (1f - p) / 0.45f
+                    drawTransitionCard(old, tr, 1f - p, alpha = fade.coerceIn(0f, 1f))
+                }
+            }
             // Page dots sit above the map/media cards (fixed, not sliding with the tile, same position as GridActivity's original)
             val dotsAlpha = pageDotsAlphaAt(nowMs)
             if (VirtualLauncher.pageDotsOnTop() && dotsAlpha > 0.001f) {
@@ -1586,9 +2024,66 @@ class DualDisplayComposer(
                     drawOverlay(pageDotsSlot, dots.left, dots.top, dots.right, dots.bottom, dotsAlpha)
                 }
             }
+
+            // Dock popups (mini player, volume) lie under the dock, which covers them while they slide out from behind it
+            fun drawOverlayCard() {
+                glassCard?.let { source ->
+                    val inset = source.glassInset
+                    drawGlass(
+                        cardBackdrop,
+                        source.left + inset,
+                        source.top + inset,
+                        source.right - inset,
+                        source.bottom - inset,
+                        source.glassRadius,
+                        alpha = source.alpha,
+                    )
+                }
+                syncOverlayTexture(overlaySlot, overlayCard)?.let { card ->
+                    drawOverlay(overlaySlot, card.left, card.top, card.right, card.bottom, card.alpha)
+                }
+            }
+            val cardBelowDock = overlayCard?.belowDock == true
+            if (cardBelowDock) drawOverlayCard()
             // ---- Glass layer: dock and notifications blur everything drawn so far ----
             if (dock.hasContent) {
-                if (dockGlass) {
+                if (dockGlass && dockFloating) {
+                    // Floating option: the compositor draws the whole panel (rim, glass or solid plate, tint), so the morph
+                    // between pill and strip is a per-frame geometry change only; the dock draws no tint and keeps its content
+                    // at one inset (a dock redraw + relayout each frame made the morph stutter, user report 2026-12-10)
+                    if (solidDock && floating) {
+                        GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                        GLES20.glScissor(0, 0, dockRight.toInt(), (outHeight - dockTop).toInt())
+                        GLES20.glClearColor(0f, 0f, 0f, 1f)
+                        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+                        GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                    }
+                    // Around the pill the strip shows what lies under it. The full-width desktop runs under a side dock, but
+                    // nothing runs under a bottom one, so the strip was bare (user report 2026-12-10): paint the wallpaper there
+                    if (!solidDock && floating && (dockAtBottom || !hiFullWidth)) {
+                        syncOverlayTexture(backdropSlot, backdropWallpaperCard)?.let {
+                            GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+                            GLES20.glScissor(0, 0, dockRight.toInt(), (outHeight - dockTop).toInt())
+                            drawOverlay(backdropSlot, 0f, 0f, outWidth.toFloat(), outHeight.toFloat())
+                            GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+                            GLES20.glUseProgram(program)
+                            GLES20.glUniform1i(uTexture, 0)
+                        }
+                    }
+                    val rim = 1.5f * DashMetrics.scale * floatK
+                    if (rim >
+                        0.05f
+                    ) {
+                        drawGlass(whitePixel, panelLeft, panelTop, panelRight, panelBottom, panelRadius, alpha = 0.22f * floatK)
+                    }
+                    val l = panelLeft + rim
+                    val t = panelTop + rim
+                    val r = panelRight - rim
+                    val b = panelBottom - rim
+                    val inner = (panelRadius - rim).coerceAtLeast(0f)
+                    drawGlass(if (solidDock) platePixel else dockBackdrop, l, t, r, b, inner)
+                    if (dockTintAlpha > 0) drawGlass(blackPixel, l, t, r, b, inner, alpha = dockTintAlpha / 255f)
+                } else if (dockGlass) {
                     if (solidDock) {
                         // Solid plate in the dock's area (GL origin bottom-left); the dock's scrim tints it as it tints the glass
                         GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
@@ -1603,8 +2098,10 @@ class DualDisplayComposer(
                         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
                         GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
                     } else {
-                        drawGlass(dockBackdrop, 0f, dockTop, dockRight, outHeight.toFloat(), 0f)
+                        drawGlass(dockBackdrop, panelLeft, panelTop, panelRight, panelBottom, panelRadius)
                     }
+                }
+                if (dockGlass) {
                     // The dock renders with a transparent background: premultiplied blend over the glass
                     GLES20.glEnable(GLES20.GL_BLEND)
                     GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -1618,20 +2115,7 @@ class DualDisplayComposer(
             }
             // Overlay cards (notification banner, hints): card coordinates are output-frame coordinates (origin top-left)
             // Banner glass: its backdrop was rendered fresh above (the map or an app may move under the banner)
-            glassCard?.let { source ->
-                val inset = source.glassInset
-                drawGlass(
-                    cardBackdrop,
-                    source.left + inset,
-                    source.top + inset,
-                    source.right - inset,
-                    source.bottom - inset,
-                    source.glassRadius,
-                )
-            }
-            syncOverlayTexture(overlaySlot, overlayCard)?.let { card ->
-                drawOverlay(overlaySlot, card.left, card.top, card.right, card.bottom, card.alpha)
-            }
+            if (!cardBelowDock) drawOverlayCard()
             // ---- Top layer: the voice assistant (Gemini) over everything; its blank pixels have alpha 0 ----
             if (assistLayerVisible && assistLayer.hasContent) {
                 GLES20.glEnable(GLES20.GL_BLEND)
@@ -1687,6 +2171,7 @@ class DualDisplayComposer(
         // the 1-second floor heartbeat
         // keeps that safeguard, so a missed picture change appears at most 1 second late.
         try {
+            val burst = Burst()
             // Monotonic clock: a backwards wall-clock step (NTP / carrier time) made waitMs huge and froze the picture
             var lastComposeAt = android.os.SystemClock.uptimeMillis()
             var lastChangeAt = lastComposeAt
@@ -1725,6 +2210,9 @@ class DualDisplayComposer(
                 // but no GPU/bandwidth is burned on content nobody sees.
                 val mainNew =
                     isLayoutTransitioning() ||
+                        floatMorphing(android.os.SystemClock.uptimeMillis()) ||
+                        floatPending != null ||
+                        transitionRunning(android.os.SystemClock.uptimeMillis()) ||
                         pageDotsFading(android.os.SystemClock.uptimeMillis()) ||
                         (assistLayerVisible && assistLayerInput?.hasNewFrame == true) ||
                         overlayDirty ||
@@ -1745,7 +2233,9 @@ class DualDisplayComposer(
                 val waitMs = intervalMs - (now - lastComposeAt)
                 if (waitMs <= 0) {
                     statsComposed++
+                    val started = System.nanoTime()
                     composeFrame(fullRedraw = false)
+                    burst.frame(now, (System.nanoTime() - started) / 1_000_000f)
                     lastComposeAt = now
                 } else {
                     // Wait for the next frame point, or be woken early by a new frame/state change (the old fixed sleep(8) polling:
@@ -1822,6 +2312,7 @@ class DualDisplayComposer(
                 uniform int uClipEnabled;
                 uniform vec4 uClipRect;
                 uniform float uClipRadius;
+                uniform float uAlpha;
                 void main() {
                     if (uClipEnabled == 1) {
                         vec2 p = gl_FragCoord.xy;
@@ -1829,7 +2320,8 @@ class DualDisplayComposer(
                         vec2 c = clamp(p, uClipRect.xy + half2, uClipRect.zw - half2);
                         if (distance(p, c) > uClipRadius) discard;
                     }
-                    gl_FragColor = texture2D(uTexture, vTexCoord);
+                    // uAlpha < 1 only during app transitions (premultiplied fade, blended ONE / ONE_MINUS_SRC_ALPHA)
+                    gl_FragColor = texture2D(uTexture, vTexCoord) * uAlpha;
                 }
                 """.trimIndent()
             } else {

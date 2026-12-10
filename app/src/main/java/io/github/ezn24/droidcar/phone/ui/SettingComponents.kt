@@ -169,9 +169,13 @@ fun IconTextRow(
     ) {
         leading?.invoke()
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor)
+            Text(keepTail(title), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = titleColor)
             if (!description.isNullOrEmpty()) {
-                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    clauseLines(description),
+                    style = MaterialTheme.typography.bodyMedium.copy(lineBreak = CenteredBreak),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         trailing?.invoke()

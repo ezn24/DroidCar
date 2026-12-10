@@ -63,10 +63,14 @@ object KnobFocus {
 
     fun onOwnScreenResumed(activity: Activity) {
         ownScreen = activity
+        io.github.ezn24.droidcar.launcher.VirtualLauncher.ownScreenInFront = true
     }
 
     fun onOwnScreenPaused(activity: Activity) {
-        if (ownScreen === activity) ownScreen = null
+        if (ownScreen === activity) {
+            ownScreen = null
+            io.github.ezn24.droidcar.launcher.VirtualLauncher.ownScreenInFront = false
+        }
     }
 
     /** Whether DroidCar itself (not a third-party app) fills the car's content area right now. */

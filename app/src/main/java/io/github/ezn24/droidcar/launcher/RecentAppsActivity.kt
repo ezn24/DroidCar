@@ -147,21 +147,86 @@ class RecentAppsActivity : AppCompatActivity() {
         column.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        // Enter: the content rises and fades in over the (already dimmed) wallpaper
+        // Enter like an app opening (user request 2026-12-10, CarMotion): the content grows out of the button that opened it
+        // while the wallpaper behind it blurs; without a button it rises and fades in as before
         column.alpha = 0f
-        column.translationY = dp(24).toFloat()
-        column.scaleX = 0.97f
-        column.scaleY = 0.97f
+        val origin = intent?.getFloatArrayExtra(EXTRA_ORIGIN)?.takeIf { it.size == 4 }
+        if (origin == null) {
+            column.translationY = dp(24).toFloat()
+            column.scaleX = 0.97f
+            column.scaleY = 0.97f
+            column
+                .animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(ENTER_MS)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .start()
+        } else {
+            column.post { growFrom(column, origin, displayId) }
+        }
+        onBackPressedDispatcher.addCallback(this) { leave() }
+    }
+
+    /** Grows [column] out of [origin] (stream coordinates) with the app-opening spring; the wallpaper blurs behind it. */
+    private fun growFrom(
+        column: View,
+        origin: FloatArray,
+        displayId: Int,
+    ) {
+        val scale = VirtualLauncher.gridScale().coerceAtLeast(1f)
+        val offsetX = VirtualLauncher.displayOriginX(displayId).toFloat()
+        val at = IntArray(2)
+        column.getLocationInWindow(at)
+        // Origin in this window's pixels
+        val ox = ((origin[0] + origin[2]) / 2f - offsetX) * scale
+        val oy = (origin[1] + origin[3]) / 2f * scale
+        val ow = (origin[2] - origin[0]) * scale
+        val start = (ow / column.width.coerceAtLeast(1)).coerceIn(0.05f, 1f)
+        column.pivotX = 0f
+        column.pivotY = 0f
+        val fromX = ox - at[0] - column.width * start / 2f
+        val fromY = oy - at[1] - column.height * start / 2f
+        column.scaleX = start
+        column.scaleY = start
+        column.translationX = fromX
+        column.translationY = fromY
+        val spring =
+            io.github.ezn24.droidcar.render.CarMotion.OPEN
+        column
+            .animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationX(0f)
+            .translationY(0f)
+            .setDuration(spring.settleMs)
+            .setInterpolator(spring.interpolator())
+            .withEndAction {
+                column.pivotX = column.width / 2f
+                column.pivotY = column.height / 2f
+            }.start()
         column
             .animate()
             .alpha(1f)
-            .translationY(0f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(ENTER_MS)
-            .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+            .setDuration(spring.settleMs / 2)
             .start()
-        onBackPressedDispatcher.addCallback(this) { leave() }
+        blurWallpaper()
+    }
+
+    /** CarPlay blurs the home screen behind an opening app; here the wallpaper behind the list blurs in over the same time. */
+    private fun blurWallpaper() {
+        val view = wallpaperView ?: return
+        val max = 18f * resources.displayMetrics.density
+        android.animation.ValueAnimator.ofFloat(0f, max).apply {
+            duration = io.github.ezn24.droidcar.render.CarMotion.OPEN.settleMs
+            addUpdateListener {
+                val r = (it.animatedValue as Float).coerceAtLeast(0.01f)
+                view.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP))
+            }
+            start()
+        }
     }
 
     /** Top bar: round back button - title (centered) - close-all capsule. */
@@ -223,6 +288,7 @@ class RecentAppsActivity : AppCompatActivity() {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 alpha = 0f
             }
+        wallpaperView = view
         root.addView(
             view,
             FrameLayout.LayoutParams(canvasWidth, canvasHeight).apply {
@@ -506,16 +572,22 @@ class RecentAppsActivity : AppCompatActivity() {
         )
     }
 
-    private companion object {
+    /** The wallpaper behind the list (blurred in when it opens from a button). */
+    private var wallpaperView: ImageView? = null
+
+    companion object {
+        /** Stream rectangle (left, top, right, bottom) of the button that opened this screen. */
+        const val EXTRA_ORIGIN = "io.github.ezn24.droidcar.recents.ORIGIN"
+
         /** Swings of the edit-mode wiggle (130 ms each) before the icons settle. */
-        const val JIGGLE_SWINGS = 19
-        const val COLUMNS = 4
-        const val ENTER_MS = 260L
-        const val EXIT_MS = 170L
-        const val WALLPAPER_FADE_MS = 220L
-        const val CELL_MS = 220L
-        const val CELL_DELAY_MS = 90L
-        const val CELL_STAGGER_MS = 35L
-        const val REFLOW_MS = 280L
+        private const val JIGGLE_SWINGS = 19
+        private const val COLUMNS = 4
+        private const val ENTER_MS = 260L
+        private const val EXIT_MS = 170L
+        private const val WALLPAPER_FADE_MS = 220L
+        private const val CELL_MS = 220L
+        private const val CELL_DELAY_MS = 90L
+        private const val CELL_STAGGER_MS = 35L
+        private const val REFLOW_MS = 280L
     }
 }

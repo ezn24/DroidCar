@@ -2773,10 +2773,32 @@ class AirPlayClient(
             log("EVENT: SETUP provided no eventPort, skipping")
             return
         }
-        val host = receiverHost() ?: return
+        val first = receiverHost() ?: return
+        // The pairing's address first, then the receiver's other addresses: ChairPlay (2026-12-10) answered the screen and
+        // control ports on IPv4 while its event port took only IPv6, so every IPv4 try timed out and touch never arrived
+        val hosts = (listOf(first) + EndpointHosts.candidates(endpoint.ipAddresses)).distinct()
+        var host = first
         try {
-            val socket = Socket().also { CarNetwork.bind(it, "event channel") }
-            socket.connect(InetSocketAddress(resolveAddress(host), setup.eventPort), 5_000)
+            var found: Socket? = null
+            var lastError: IOException? = null
+            for ((index, candidate) in hosts.withIndex()) {
+                val attempt = Socket().also { CarNetwork.bind(it, "event channel") }
+                try {
+                    attempt.connect(InetSocketAddress(resolveAddress(candidate), setup.eventPort), if (index == 0) 5_000 else 2_500)
+                    found = attempt
+                    host = candidate
+                    break
+                } catch (error: IOException) {
+                    runCatching { attempt.close() }
+                    lastError = error
+                    if (index + 1 <
+                        hosts.size
+                    ) {
+                        log("EVENT: $candidate:${setup.eventPort} unreachable (${error.message}), trying the next address")
+                    }
+                }
+            }
+            val socket = found ?: throw (lastError ?: IOException("no address"))
             socket.tcpNoDelay = true
             socket.soTimeout = 30_000
             // The event channel is also a long-lived connection: it must detect on its own when the peer disappears (see the TcpLiveness comment).

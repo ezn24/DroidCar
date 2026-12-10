@@ -26,16 +26,16 @@ class DashSplitAdaptiveTest {
     @Test
     fun baselineIsUnchanged() {
         val (aw, ah) = landscapeApp(1920, 720)
-        assertEquals(16, CARD_MARGIN_PX)
-        assertEquals(24f, DASH_GAP_PX, 0f)
+        assertEquals(10, CARD_MARGIN_PX)
+        assertEquals(10f, DASH_GAP_PX, 0f)
         assertEquals(0.75f, VirtualLauncher.dashSplitFractionFor(aw, ah, portrait = false), 0.01f)
     }
 
     @Test
     fun metricsScaleWithShortSide() {
         landscapeApp(1280, 480)
-        assertEquals(10, CARD_MARGIN_PX)
-        assertEquals(16f, DASH_GAP_PX, 0.01f)
+        assertEquals(6, CARD_MARGIN_PX)
+        assertEquals(6.67f, DASH_GAP_PX, 0.01f)
         // Canvases that are both 8:3 have a ratio consistent with the baseline
         val (aw, ah) = landscapeApp(1280, 480)
         assertEquals(0.75f, VirtualLauncher.dashSplitFractionFor(aw, ah, portrait = false), 0.01f)

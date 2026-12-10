@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One page of the icon grid (always 4 columns; rows set in code by orientation: 3 in landscape like CarPlay,
+<!-- Even top / bottom padding (was 8 / 30 dp: the icons sat high, user report 2026-12-10); the page dots fit in the bottom one.
+     One page of the icon grid (always 4 columns; rows set in code by orientation: 3 in landscape like CarPlay,
      up to 6 in portrait so fixed 3 rows do not stretch cells into tall strips; cell size computed from the screen) -->
 <GridLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -9,5 +10,5 @@
     android:useDefaultMargins="false"
     android:paddingLeft="10dp"
     android:paddingRight="10dp"
-    android:paddingTop="8dp"
-    android:paddingBottom="30dp" />
+    android:paddingTop="25dp"
+    android:paddingBottom="25dp" />

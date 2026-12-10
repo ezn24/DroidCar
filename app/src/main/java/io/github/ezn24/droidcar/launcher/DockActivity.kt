@@ -130,6 +130,7 @@ class DockActivity : AppCompatActivity() {
         batteryView = findViewById(R.id.dockBattery)
         statusView = findViewById(R.id.dockStatus)
         appsContainer = findViewById(R.id.dockApps)
+        (appsContainer?.parent as? View)?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> appsContainer?.post { centerApps() } }
         wallpaperView = findViewById(R.id.dockWallpaper)
         findViewById<ImageView>(R.id.dockHome).apply {
             setOnClickListener { Bg.run("dock-home") { VirtualLauncher.onHomePressed() } }
@@ -150,9 +151,10 @@ class DockActivity : AppCompatActivity() {
             )
         }
 
-        findViewById<ImageView>(R.id.dockVolume)?.setOnClickListener { setVolumeOpen(!volumeOpen) }
-        io.github.ezn24.droidcar.audio.AudioGain
-            .addListener(gainListener)
+        findViewById<ImageView>(R.id.dockVolume)?.let { button ->
+            // Media and volume card sliding out from under the dock (MediaCard; was a panel swapped into the app row)
+            button.setOnClickListener { MediaCard.toggle(VirtualLauncher.dockViewRect(button), barForm) }
+        }
 
         VirtualLauncher.addRunningAppsListener(refreshListener)
         pollHandler.postDelayed(pollRunnable, 3_000)
@@ -160,10 +162,7 @@ class DockActivity : AppCompatActivity() {
         // Font sizes are set as "design px x designScale" (not in XML: on the Honor ROM autoSize does not
         // work for the narrow dock, so the clock still has to be shrunk by hand from the measured width after layout - see fitClockText;
         // 13/22 are prototype values)
-        clockView?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 30f * designScale)
-        // Battery icon height uses the same design baseline as the old percentage text (13 design px) and scales with the dock
-        batteryView?.let { v -> v.layoutParams = v.layoutParams.apply { height = (21f * designScale).toInt().coerceAtLeast(1) } }
-        statusView?.let { v -> v.layoutParams = v.layoutParams.apply { height = (17f * designScale).toInt().coerceAtLeast(1) } }
+        applyStatusPrefs()
         startStatusTracking()
         clockView?.post { fitClockText(clockView!!) }
         setupWallpaper()
@@ -186,25 +185,38 @@ class DockActivity : AppCompatActivity() {
         @Volatile
         var current: DockActivity? = null
 
-        /** Closes the volume panel; false = it was not open. Any thread. */
-        fun closeVolume(): Boolean {
-            val dock = current?.takeIf { it.volumeOpen } ?: return false
-            dock.runOnUiThread { if (dock.volumeOpen) dock.setVolumeOpen(false) }
-            return true
+        /** The compositor started a dock morph toward [target] (DualDisplayComposer.onDockMorph): shift the content with it. */
+        fun morphTo(target: Float) {
+            val dock = current ?: return
+            dock.runOnUiThread { dock.contentRow()?.let { dock.animateShift(it, target) } }
         }
+
+        /** Closes the volume popup; false = it was not open. Any thread. */
+        fun closeVolume(): Boolean {
+            val open = MediaCard.isOpen()
+            MediaCard.hide()
+            return open
+        }
+
+        /** Dock app icons in stream coordinates by package (an app closing on Home shrinks into its dock icon). */
+        @Volatile
+        private var iconRects: Map<String, android.graphics.RectF> = emptyMap()
+
+        @Volatile
+        private var iconOwner: DockActivity? = null
+
+        fun iconRect(pkg: String): android.graphics.RectF? = iconRects[pkg]
 
         /** Clock size in the bottom bar, design px (the side strip's is 22 at most). */
         private const val BAR_CLOCK_PX = 34f
-
-        private const val VOLUME_AUTO_CLOSE_MS = 6_000L
     }
 
     override fun onDestroy() {
         if (current === this) current = null
         if (!isChangingConfigurations) VirtualLauncher.onCarActivityDestroyed(dock = true)
+        shiftAnimator?.cancel()
         VirtualLauncher.removeRunningAppsListener(refreshListener)
-        io.github.ezn24.droidcar.audio.AudioGain
-            .removeListener(gainListener)
+        if (iconOwner === this) iconRects = emptyMap()
         dashboardListener?.let(VirtualLauncher::removeDashboardListener)
         dashboardListener = null
         pollHandler.removeCallbacksAndMessages(null)
@@ -216,6 +228,7 @@ class DockActivity : AppCompatActivity() {
         runCatching {
             getSystemService(android.telephony.TelephonyManager::class.java)?.unregisterTelephonyCallback(signalCallback)
         }
+        runCatching { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(wifiCallback) }
         super.onDestroy()
     }
 
@@ -256,13 +269,183 @@ class DockActivity : AppCompatActivity() {
      * (RenderEffect, API 31+; radius in dock physical pixels, max 40px - multiplied by designScale
      * so the blur looks the same on high-resolution head units as on the Audi baseline).
      */
+
+    /**
+     * Clock and status icons as the driver set them (DockPrefs, user request 2026-12-10): sizes, which of clock / signal /
+     * battery show, and whether the group sits at the start (top of the side strip, left of the bottom bar) or the end.
+     */
+    private fun applyStatusPrefs() {
+        val clockScale = DockPrefs.clockSize(this) / 100f
+        val iconScale = DockPrefs.iconSize(this) / 100f
+        clockView?.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, 22f * designScale * clockScale)
+        // Battery icon height uses the same design baseline as the old percentage text (13 design px) and scales with the dock
+        batteryView?.let { v ->
+            v.layoutParams = v.layoutParams.apply { height = (21f * designScale * iconScale).toInt().coerceAtLeast(1) }
+        }
+        statusView?.let { v -> v.layoutParams = v.layoutParams.apply { height = (17f * designScale * iconScale).toInt().coerceAtLeast(1) } }
+        clockView?.visibility = if (DockPrefs.showClock(this)) View.VISIBLE else View.GONE
+        statusView?.visibility = if (DockPrefs.showSignal(this)) View.VISIBLE else View.GONE
+        batteryView?.visibility = if (DockPrefs.showBattery(this)) View.VISIBLE else View.GONE
+        placeStatus()
+        clockView?.let { v -> v.post { fitClockText(v) } }
+        wifiShown = DockPrefs.showWifi(this)
+        if (!wifiShown) statusView?.setWifiLevel(-1) else wifiLevel?.let { statusView?.setWifiLevel(it) }
+    }
+
+    // ---- Floating dock (DockPrefs.floating, DockPanel): the compositor draws the panel and its morph ----
+
+    private var scrimAlpha = 0
+
+    /**
+     * With the floating option the compositor draws the panel, its tint and rim and the morph to the strip beside a
+     * full-screen app; the dock only keeps its content inside the pill, at one inset in both shapes, so nothing here
+     * redraws or re-lays out during the morph. Without it the dock tints its strip as before.
+     */
+    private fun retargetFloat(
+        @Suppress("UNUSED_PARAMETER") animate: Boolean,
+    ) {
+        val scrim = findViewById<View>(R.id.dockScrim) ?: return
+        if (scrim.width <= 0) return
+        val floating = DockPrefs.floating(this)
+        scrim.background =
+            if (floating) null else android.graphics.drawable.ColorDrawable(android.graphics.Color.argb(scrimAlpha, 0, 0, 0))
+        val panel =
+            io.github.ezn24.droidcar.render.DockPanel
+                .rect(scrim.width, scrim.height, barForm, if (floating) 1f else 0f)
+        contentRow()?.let { row ->
+            val base =
+                contentPadding
+                    ?: intArrayOf(row.paddingLeft, row.paddingTop, row.paddingRight, row.paddingBottom).also { contentPadding = it }
+            // Across the dock the content is padded evenly, so it is centred in the full strip beside an app; the pill is
+            // off-centre in the strip (more room toward the screen edge), and the content follows it by translation only
+            // (an inset fixed to the pill left the icons off-centre in the strip, user report 2026-12-10)
+            val insetLeft = panel.left.toInt()
+            val insetTop = panel.top.toInt()
+            val insetRight = (scrim.width - panel.right).toInt()
+            val insetBottom = (scrim.height - panel.bottom).toInt()
+            // The rounded ends take room along the dock: keep the clock and the end buttons out of the curve
+            val end = if (floating) (minOf(panel.width(), panel.height()) * 0.18f).toInt() else 0
+            if (barForm) {
+                val cross = (insetTop + insetBottom) / 2
+                row.setPadding(base[0] + insetLeft + end, base[1] + cross, base[2] + insetRight + end, base[3] + cross)
+                pillShift = (insetTop - insetBottom) / 2f
+            } else {
+                val cross = (insetLeft + insetRight) / 2
+                row.setPadding(base[0] + cross, base[1] + insetTop + end, base[2] + cross, base[3] + insetBottom + end)
+                pillShift = (insetLeft - insetRight) / 2f
+            }
+            applyShift(row)
+        }
+    }
+
+    /** Offset of the pill's centre from the strip's, across the dock (px); 0 without the floating option. */
+    private var pillShift = 0f
+    private var shiftAnimator: android.animation.ValueAnimator? = null
+    private var shiftK = 0f
+
+    private fun shiftTarget(): Float =
+        if (DockPrefs.floating(this) && !VirtualLauncher.appInFront && !VirtualLauncher.ownScreenInFront) 1f else 0f
+
+    private fun applyShift(row: android.view.View) {
+        shiftAnimator?.cancel()
+        shiftK = shiftTarget()
+        setShift(row, shiftK)
+    }
+
+    private fun setShift(
+        row: android.view.View,
+        k: Float,
+    ) {
+        if (barForm) row.translationY = pillShift * k else row.translationX = pillShift * k
+    }
+
+    /** Follows the compositor's morph (DockPanel.MORPH_MS, same curve): a translation, so nothing is laid out again. */
+    private fun animateShift(
+        row: android.view.View,
+        target: Float,
+    ) {
+        if (target == shiftK && shiftAnimator == null) return
+        shiftAnimator?.cancel()
+        val from = shiftK
+        shiftAnimator =
+            android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = io.github.ezn24.droidcar.render.DockPanel.MORPH_MS
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener {
+                    shiftK = from + (target - from) *
+                        io.github.ezn24.droidcar.render.DockPanel
+                            .progress(it.animatedFraction)
+                    setShift(row, shiftK)
+                }
+                addListener(
+                    object : android.animation.AnimatorListenerAdapter() {
+                        override fun onAnimationEnd(animation: android.animation.Animator) {
+                            if (shiftAnimator === animation) shiftAnimator = null
+                        }
+                    },
+                )
+                start()
+            }
+    }
+
+    /** The layout's padding of the content row before the floating inset was added. */
+    private var contentPadding: IntArray? = null
+
+    /** The row / column holding everything on the dock (the third child of the root, after wallpaper and scrim). */
+    private fun contentRow(): android.view.ViewGroup? =
+        (findViewById<View>(R.id.dockScrim)?.parent as? android.view.ViewGroup)?.let { root ->
+            (0 until root.childCount).map { root.getChildAt(it) }.lastOrNull { it is LinearLayout } as? android.view.ViewGroup
+        }
+
+    /** Moves the clock / status group to the chosen end of the dock (layouts put it at the top / on the right). */
+    private fun placeStatus() {
+        val clock = clockView ?: return
+        if (barForm) {
+            // Bottom bar: the status column (signal + battery) and the clock each go to the left or right end of the row.
+            // The layout groups them on the right; the group stays as the right-hand holder (status column, then clock).
+            val group = barGroup ?: (clock.parent as? LinearLayout)?.also { barGroup = it } ?: return
+            val row = barRow ?: (group.parent as? LinearLayout)?.also { barRow = it } ?: return
+            val statusColumn = barStatusColumn ?: (statusView?.parent as? View)?.also { barStatusColumn = it } ?: return
+            val clockLeft = DockPrefs.atStart(this, DockPrefs.DockItem.BAR_CLOCK)
+            val statusLeft = DockPrefs.atStart(this, DockPrefs.DockItem.BAR_STATUS)
+            listOf(clock, statusColumn).forEach { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+            // Left end, in front of Home: clock first, then the status column
+            var left = 0
+            if (clockLeft) row.addView(clock, left++)
+            if (statusLeft) row.addView(statusColumn, left++)
+            // Right end, in the group: status column, then clock
+            if (!statusLeft) group.addView(statusColumn)
+            if (!clockLeft) group.addView(clock)
+            group.visibility = if (group.childCount == 0) View.GONE else View.VISIBLE
+        } else {
+            // Side strip: the clock and the status icons (signal, battery) each at the top or above the volume button
+            val column = sideColumn ?: (clock.parent as? LinearLayout)?.also { sideColumn = it } ?: return
+            val scroll = appsContainer?.parent as? View ?: return
+            val status = listOfNotNull(statusView, batteryView)
+            val clockTop = DockPrefs.atStart(this, DockPrefs.DockItem.SIDE_CLOCK)
+            val statusTop = DockPrefs.atStart(this, DockPrefs.DockItem.SIDE_STATUS)
+            (status + clock).forEach { column.removeView(it) }
+            var top = 0
+            if (clockTop) column.addView(clock, top++)
+            if (statusTop) status.forEach { column.addView(it, top++) }
+            var bottom = column.indexOfChild(scroll) + 1
+            if (!clockTop) column.addView(clock, bottom++)
+            if (!statusTop) status.forEach { column.addView(it, bottom++) }
+        }
+    }
+
+    /** Containers of the clock / status views, remembered before they are moved around. */
+    private var barGroup: LinearLayout? = null
+    private var barRow: LinearLayout? = null
+    private var barStatusColumn: View? = null
+    private var sideColumn: LinearLayout? = null
+
     private fun applyDockPrefs() {
+        applyStatusPrefs()
         val scrim = findViewById<View>(R.id.dockScrim) ?: return
         val alpha = (DockPrefs.scrimOpacity(this) * 255 / 100).coerceIn(0, 255)
-        scrim.background =
-            android.graphics.drawable.ColorDrawable(
-                android.graphics.Color.argb(alpha, 0, 0, 0),
-            )
+        scrimAlpha = alpha
+        scrim.post { retargetFloat(animate = false) }
         val wallpaper = wallpaperView ?: return
         val percent = DockPrefs.blur(this)
         // Glass (blur on): the dock no longer paints its own blurred wallpaper slice; the compositor blurs whatever lies under the
@@ -323,7 +506,8 @@ class DockActivity : AppCompatActivity() {
 
     /** Shrinks the font step by step until the text fits the width (design px x designScale; trip 22 -> 12, per the design prototype). */
     private fun fitClockText(view: TextView) {
-        val scale = designScale
+        // The driver's clock size (DockPrefs) scales both forms; this used to reset the size and ignore it (user report 2026-12-10)
+        val scale = designScale * DockPrefs.clockSize(this) / 100f
         // Bottom bar: the clock sits beside the signal / battery column with room to spare, so it is drawn larger
         // (user report 2026-12-06: too small on a 1280x720 car); the side strip still fits it to the strip's width
         if (barForm) {
@@ -335,7 +519,8 @@ class DockActivity : AppCompatActivity() {
         var size = 22f * scale
         view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
         val paint = view.paint
-        while (size > 12f * scale && paint.measureText(view.text.toString()) > available) {
+        // A larger clock than the strip holds still shrinks to fit it (only down to the 12 px floor)
+        while (size > 12f * designScale && paint.measureText(view.text.toString()) > available) {
             size -= 0.5f * scale
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
         }
@@ -363,7 +548,52 @@ class DockActivity : AppCompatActivity() {
             statusView?.setCellLevel(cellLevelOf(tm.signalStrength?.level ?: 0))
             tm.registerTelephonyCallback(mainExecutor, signalCallback)
         }
+        runCatching {
+            val request =
+                android.net.NetworkRequest
+                    .Builder()
+                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    .build()
+            getSystemService(android.net.ConnectivityManager::class.java)?.registerNetworkCallback(request, wifiCallback)
+        }
     }
+
+    /** Last Wi-Fi level (0..3, null = not on Wi-Fi) and whether the driver shows it (DockPrefs.showWifi). */
+    private var wifiLevel: Int? = null
+    private var wifiShown = true
+
+    /**
+     * Wi-Fi arcs: the RSSI of the Wi-Fi network (during a session, the head unit's hotspot). Removed 2026-12-07, back on
+     * request 2026-12-10 with a switch. The callback runs on a background thread, so the view is updated on the main thread.
+     */
+    private val wifiCallback =
+        object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                caps: android.net.NetworkCapabilities,
+            ) {
+                val rssi = caps.signalStrength
+                val wm = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+                val level =
+                    if (rssi == android.net.NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || wm == null) {
+                        3
+                    } else {
+                        val max = wm.maxSignalLevel.coerceAtLeast(1)
+                        ((wm.calculateSignalLevel(rssi) * 3f / max) + 0.5f).toInt().coerceIn(0, 3)
+                    }
+                runOnUiThread {
+                    wifiLevel = level
+                    if (wifiShown) statusView?.setWifiLevel(level)
+                }
+            }
+
+            override fun onLost(network: android.net.Network) {
+                runOnUiThread {
+                    wifiLevel = null
+                    statusView?.setWifiLevel(-1)
+                }
+            }
+        }
 
     private var lastRendered: List<String>? = emptyList()
 
@@ -389,148 +619,8 @@ class DockActivity : AppCompatActivity() {
             ?: runCatching { packageManager.getApplicationIcon(component.packageName) }.getOrNull()
             ?: packageManager.defaultActivityIcon
 
-    // ---- Volume panel (user request 2026-12-07) ----
-    // The volume button swaps the app row / column for per-channel volume controls (AudioGain: scales what is sent to
-    // the car, the phone's own volumes are untouched). It stays inside the dock: a panel on the app area would need a
-    // window on another display over whatever app runs there. Closes by itself after a few seconds without a tap.
-
-    @Volatile private var volumeOpen = false
-    private val gainListener: () -> Unit = { runOnUiThread { if (volumeOpen) updateVolumeViews() } }
-    private val volumeAutoClose = Runnable { setVolumeOpen(false) }
-    private val levelViews = ArrayList<Pair<Boolean, LevelBarView>>()
-
-    private fun setVolumeOpen(open: Boolean) {
-        volumeOpen = open
-        pollHandler.removeCallbacks(volumeAutoClose)
-        if (open) pollHandler.postDelayed(volumeAutoClose, VOLUME_AUTO_CLOSE_MS)
-        findViewById<ImageView>(R.id.dockVolume)?.alpha = if (open) 1f else 0.85f
-        lastRendered = null
-        refresh()
-    }
-
-    private fun buildVolumePanel(container: LinearLayout) {
-        container.removeAllViews()
-        levelViews.clear()
-        val density = resources.displayMetrics.density
-        val guidanceOn =
-            io.github.ezn24.droidcar.aa.AndroidAutoController.guidanceSeparated
-        addVolumeGroup(container, guidance = false, enabled = true, density = density)
-        addVolumeGroup(container, guidance = true, enabled = guidanceOn, density = density)
-        updateVolumeViews()
-    }
-
-    private fun addVolumeGroup(
-        container: LinearLayout,
-        guidance: Boolean,
-        enabled: Boolean,
-        density: Float,
-    ) {
-        // Larger than the first try (15 / 12 design px read too small on the car, user 2026-12-07)
-        val textPx = (if (barForm) 24f else 20f) * designScale
-        val buttonPx = ((if (barForm) 42 else 36) * density).toInt()
-        val alpha = if (enabled) 1f else 0.35f
-        val label =
-            TextView(this).apply {
-                text = getString(if (guidance) R.string.dock_volume_guidance else R.string.dock_volume_media)
-                setTextColor(android.graphics.Color.WHITE)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx)
-                gravity = android.view.Gravity.CENTER
-                this.alpha = alpha
-                if (!enabled) contentDescription = getString(R.string.dock_volume_guidance_off)
-            }
-
-        fun step(
-            glyph: String,
-            delta: Int,
-        ) = TextView(this).apply {
-            text = glyph
-            setTextColor(android.graphics.Color.WHITE)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx * 1.6f)
-            gravity = android.view.Gravity.CENTER
-            this.alpha = alpha
-            isClickable = enabled
-            isFocusable = enabled
-            if (enabled) {
-                background = getDrawable(android.R.drawable.list_selector_background)
-                setOnClickListener { changeLevel(guidance, delta) }
-            }
-        }
-        val bar = LevelBarView(this, horizontal = barForm).apply { this.alpha = alpha }
-        levelViews += guidance to bar
-        if (barForm) {
-            val gap = (10 * density).toInt()
-            container.addView(label, LinearLayout.LayoutParams(-2, -1).apply { leftMargin = if (guidance) gap * 2 else 0 })
-            container.addView(step("−", -1), LinearLayout.LayoutParams(buttonPx, -1))
-            container.addView(bar, LinearLayout.LayoutParams((70 * density).toInt(), (10 * density).toInt()))
-            container.addView(step("+", 1), LinearLayout.LayoutParams(buttonPx, -1))
-        } else {
-            val gap = (8 * density).toInt()
-            container.addView(label, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (guidance) gap * 2 else 0 })
-            container.addView(step("+", 1), LinearLayout.LayoutParams(-1, buttonPx))
-            container.addView(bar, LinearLayout.LayoutParams((10 * density).toInt(), (60 * density).toInt()))
-            container.addView(step("−", -1), LinearLayout.LayoutParams(-1, buttonPx))
-        }
-    }
-
-    private fun changeLevel(
-        guidance: Boolean,
-        delta: Int,
-    ) {
-        val gain = io.github.ezn24.droidcar.audio.AudioGain
-        if (guidance) gain.setGuidance(this, gain.guidanceLevel + delta) else gain.setMedia(this, gain.mediaLevel + delta)
-        pollHandler.removeCallbacks(volumeAutoClose)
-        pollHandler.postDelayed(volumeAutoClose, VOLUME_AUTO_CLOSE_MS)
-        updateVolumeViews()
-    }
-
-    private fun updateVolumeViews() {
-        val gain = io.github.ezn24.droidcar.audio.AudioGain
-        for ((guidance, bar) in levelViews) bar.setLevel(if (guidance) gain.guidanceLevel else gain.mediaLevel)
-    }
-
-    /** Segmented level meter: [AudioGain.MAX_LEVEL] segments, lit up to the level (left to right / bottom to top). */
-    private class LevelBarView(
-        context: Context,
-        private val horizontal: Boolean,
-    ) : android.view.View(context) {
-        private var level = 0
-        private val on = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-        private val off = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x55FFFFFF }
-
-        fun setLevel(value: Int) {
-            if (value == level) return
-            level = value
-            invalidate()
-        }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            val n = io.github.ezn24.droidcar.audio.AudioGain.MAX_LEVEL
-            val len = if (horizontal) width.toFloat() else height.toFloat()
-            val gap = len / n * 0.2f
-            val seg = (len - gap * (n - 1)) / n
-            val r = (if (horizontal) height else width) / 2f
-            for (i in 0 until n) {
-                val start = i * (seg + gap)
-                val paint = if (i < level) on else off
-                if (horizontal) {
-                    canvas.drawRoundRect(start, 0f, start + seg, height.toFloat(), r, r, paint)
-                } else {
-                    val bottom = height - start
-                    canvas.drawRoundRect(0f, bottom - seg, width.toFloat(), bottom, r, r, paint)
-                }
-            }
-        }
-    }
-
     private fun refresh() {
         val container = appsContainer ?: return
-        if (volumeOpen) {
-            if (lastRendered == null) {
-                lastRendered = listOf("volume")
-                buildVolumePanel(container)
-            }
-            return
-        }
         val apps = VirtualLauncher.dockApps()
         val current = apps.map { it.flattenToString() }
         val iconCache = VirtualLauncher.iconCache
@@ -552,6 +642,7 @@ class DockActivity : AppCompatActivity() {
                     setImageBitmap(bitmap)
                     setPadding(pad, pad, pad, pad)
                     contentDescription = component.shortClassName
+                    tag = component.packageName
                     setOnClickListener {
                         if (VirtualLauncher.isDockMap(component)) {
                             Bg.run("dock-map") { VirtualLauncher.toggleMapFullscreen() }
@@ -566,6 +657,54 @@ class DockActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(iconPx + pad * 2, iconPx + pad * 2),
             )
         }
+        container.post {
+            centerApps()
+            recordIconRects()
+        }
+    }
+
+    /**
+     * Centres the app icons on the whole dock, not on the space between Home and the volume / status group, which is
+     * off-centre (user report 2026-12-10). Shifted by translation, only as far as the free room in their own strip allows,
+     * so they never run under the buttons beside them.
+     */
+    private fun centerApps() {
+        val container = appsContainer ?: return
+        val viewport = container.parent as? View ?: return
+        val root = window?.decorView ?: return
+        if (container.childCount == 0 || viewport.width <= 0) {
+            container.translationX = 0f
+            container.translationY = 0f
+            return
+        }
+        val first = container.getChildAt(0)
+        val last = container.getChildAt(container.childCount - 1)
+        val at = IntArray(2)
+        viewport.getLocationInWindow(at)
+        if (barForm) {
+            val contentW = last.right - first.left
+            val room = ((viewport.width - contentW) / 2f).coerceAtLeast(0f)
+            val viewportCenter = at[0] + viewport.width / 2f
+            container.translationX = (root.width / 2f - viewportCenter).coerceIn(-room, room)
+        } else {
+            val contentH = last.bottom - first.top
+            val room = ((viewport.height - contentH) / 2f).coerceAtLeast(0f)
+            val viewportCenter = at[1] + viewport.height / 2f
+            container.translationY = (root.height / 2f - viewportCenter).coerceIn(-room, room)
+        }
+    }
+
+    private fun recordIconRects() {
+        val container = appsContainer ?: return
+        val pad = (6 * resources.displayMetrics.density)
+        val rects = HashMap<String, android.graphics.RectF>()
+        for (i in 0 until container.childCount) {
+            val v = container.getChildAt(i)
+            val pkg = v.tag as? String ?: continue
+            VirtualLauncher.dockViewRect(v)?.let { r -> rects[pkg] = r.apply { inset(pad, pad) } }
+        }
+        iconOwner = this
+        iconRects = rects
     }
 
     override fun onBackPressed() = Unit // The dock is resident and ignores Back

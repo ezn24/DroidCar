@@ -66,6 +66,37 @@ object CarUiMaps {
     /** A new connection tries the apps that failed for a passing reason again. */
     fun onSessionStart() = synchronized(services) { skippedThisSession.clear() }
 
+    // ---- Alert duration (user request 2026-12-10: Waze's hazard alerts stayed too long or too short) ----
+
+    /** Choices in seconds: 0 = as long as the app asks, -1 = until closed by hand. */
+    val ALERT_SECONDS = intArrayOf(0, 3, 5, 8, 10, 15, 30, -1)
+
+    private const val KEY_ALERT_SECONDS = "alert_seconds"
+
+    fun alertSeconds(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_ALERT_SECONDS, 0)
+
+    fun setAlertSeconds(
+        context: Context,
+        seconds: Int,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_ALERT_SECONDS, seconds)
+            .apply()
+    }
+
+    /** How long an alert of [appMillis] stays (0 = until closed). */
+    fun alertMillis(
+        context: Context,
+        appMillis: Long,
+    ): Long =
+        when (val s = alertSeconds(context)) {
+            0 -> appMillis
+            -1 -> 0L
+            else -> s * 1000L
+        }
+
     /** Forget the cached lookups (an app was installed or updated). */
     fun invalidate() = synchronized(services) { services.clear() }
 

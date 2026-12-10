@@ -155,6 +155,8 @@ class PhoneUiModel {
     var onWallpaper: (dark: Boolean, key: String) -> Unit = { _, _ -> }
     val pureBlackToggle = UiToggle()
     var onAutomation: () -> Unit = {}
+    var onAaCertificates: () -> Unit = {}
+    var onSetupGuide: () -> Unit = {}
 
     // ---- Diagnostics ----
     var logText by mutableStateOf("")

@@ -160,4 +160,8 @@ interface ICarInput {
     // to a car that had deleted the phone started a pairing from the phone, which an iDrive 6 keeps as a phone without
     // CarPlay. cancelBondProcess needs BLUETOOTH_PRIVILEGED. Returns what was done or why not.
     String forgetBond(String address);
+
+    // Refresh rate the map and media displays request (appended last): the car's frame rate for this session, so a 60 fps
+    // car gets a 60 Hz map (they were fixed at 30 Hz for heat and capped the map screen at 30 fps, user report 2026-12-10)
+    void setSlowDisplayRefreshRate(float hz);
 }

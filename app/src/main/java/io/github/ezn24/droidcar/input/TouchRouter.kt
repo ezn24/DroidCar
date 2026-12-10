@@ -145,11 +145,8 @@ object TouchRouter {
         }
         if (contact.down && primarySlot < 0) {
             primarySlot = contact.slot
-            // A tap anywhere else closes the dock's volume panel and still does what it was meant for
-            if (!inDockArea(px, py)) {
-                io.github.ezn24.droidcar.launcher.DockActivity
-                    .closeVolume()
-            }
+            // (The dock's volume panel used to close on any tap outside the dock here; the media card (DockPopup) closes
+            // itself on a tap outside it, and closing it here also swallowed taps on the card, 2026-12-10)
         }
         if (!contact.down && contact.slot == primarySlot) primarySlot = -1
 
@@ -197,6 +194,11 @@ object TouchRouter {
                     .dismissFromCar()
             }
             assistDockSwallow = contact.down
+            return
+        }
+        if (io.github.ezn24.droidcar.launcher.DockPopup
+                .onContact(contact.down, px.toFloat(), py.toFloat())
+        ) {
             return
         }
         if (io.github.ezn24.droidcar.notifications.NotificationBannerController.onContact(

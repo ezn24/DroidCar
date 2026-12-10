@@ -4,6 +4,7 @@
     <string name="car_settings" formatted="false">车机设置</string>
     <string name="ui_001" formatted="false">回到桌面</string>
     <string name="dock_volume">音量</string>
+    <string name="dock_media">媒体</string>
     <string name="dock_volume_media">媒体</string>
     <string name="dock_volume_guidance">导航</string>
     <string name="dock_volume_guidance_off">导航语音目前混在媒体里，由媒体音量控制</string>
@@ -21,7 +22,7 @@
     <string name="ui_030" formatted="false">开：不锁屏，闲置时盖上暗幕，点两下唤醒。关：照常锁屏，车机画面不受影响。</string>
     <string name="ui_037" formatted="false">跟随手机深浅色自动切换</string>
     <string name="ui_044" formatted="false">Shell 全局状态</string>
-    <string name="ui_045" formatted="false">letterbox / 虚拟屏 / wm 覆盖 —— 调试排查用</string>
+    <string name="ui_045" formatted="false">letterbox、虚拟屏与 wm 覆盖，调试用</string>
     <string name="ui_048" formatted="false">刷新</string>
     <string name="ui_050" formatted="false">复位默认</string>
     <string name="ui_052" formatted="false">运行日志</string>
@@ -59,7 +60,7 @@
     <string name="ui_086" formatted="false">关</string>
     <string name="ui_087" formatted="false">连接后关闭手机面板，车机照常显示。关闭则只盖暗幕。</string>
     <string name="ui_088" formatted="false">上车自动连接</string>
-    <string name="ui_089" formatted="false">车机蓝牙连上时自动连接（需 Shizuku）。</string>
+    <string name="ui_089" formatted="false">车机蓝牙连上时自动连接，需要 Shizuku。</string>
     <string name="ui_090" formatted="false">HID 原始日志</string>
     <string name="ui_091" formatted="false">校准按键用，把每个 HID 报文写进日志。平时请关闭。</string>
     <string name="ui_092" formatted="false">流分辨率</string>
@@ -68,7 +69,7 @@
     <string name="ui_095" formatted="false">实际帧率取车机支持的上限，最高不超过这里；连接中切换实时生效</string>
     <string name="ui_096" formatted="false">触摸注入节流</string>
     <string name="ui_097" formatted="false">交互滞后但帧率正常（事件派发堆积）时调高试验；拖动即时生效</string>
-    <string name="ui_098" formatted="false">Dock 后方壁纸的暗度与模糊，实时生效。</string>
+    <string name="ui_098" formatted="false">Dock 后方壁纸的暗度，实时生效。模糊在“壁纸”的磨砂玻璃。</string>
     <string name="ui_099" formatted="false">暗幕透明度</string>
     <string name="ui_100" formatted="false">背景模糊程度</string>
     <string name="ui_101" formatted="false">栏宽度</string>
@@ -109,7 +110,7 @@
     <string name="ui_139" formatted="false">勾选的应用显示在车机桌面</string>
     <string name="ui_140" formatted="false">竖屏应用渲染更精细，可三态调节</string>
     <string name="ui_141" formatted="false">竖屏应用在车机横屏全屏显示</string>
-    <string name="ui_142" formatted="false">壁纸暗幕透明度与模糊程度</string>
+    <string name="ui_142" formatted="false">Dock 大小与暗幕</string>
     <string name="ui_143" formatted="false">仪表盘地图屏使用的地图应用</string>
     <string name="ui_144" formatted="false">流分辨率缩放与目标帧率</string>
     <string name="open_media_app" formatted="false">打开播放器</string>
@@ -327,17 +328,17 @@
     <string name="nav_accessibility_label">DroidCar 导航资讯</string>
     <string name="nav_accessibility_description">让车机仪表盘/抬头显示显示 Waze、高德地图的转弯提示：只在连接车机时读取这两个 App 导航画面上的距离、转弯与到达时间文字，不读取其他 App，也不会记录或上传。</string>
     <string name="ui_nav_cluster_title">仪表盘导航资讯</string>
-    <string name="ui_nav_cluster_note">在支持的仪表盘显示转弯提示。读取高德和 Waze 用的无障碍服务只在连接时开启。</string>
+    <string name="ui_nav_cluster_note">在支持的仪表盘显示转弯提示。高德和 Waze 要用无障碍服务，只在连接时开启。</string>
     <string name="phase_paired">配对完成，建立 CarPlay 会话…</string>
     <string name="phase_legacy">建立明文会话…</string>
     <string name="search_desktop_apps">搜索应用名称或包名</string>
     <string name="no_matching_apps">没有匹配的应用</string>
     <string name="mute_phone_audio">连接时静音手机媒体输出</string>
-    <string name="mute_phone_audio_note">部分手机会连车机的声音也一起静音。下次连接生效。</string>
+    <string name="mute_phone_audio_note">部分手机会连车机一起静音。下次连接生效。</string>
     <string name="swap_dashboard_panes">对调地图与音乐位置</string>
     <string name="show_car_notifications">显示车机通知横幅</string>
     <string name="car_notifications_note">需要通知使用权。点横幅打开应用，锁屏时隐藏内容。</string>
-    <string name="show_assist_overlay">在车机显示语音助理（实验）</string>
+    <string name="show_assist_overlay">车机语音助理（实验）</string>
     <string name="assist_overlay_note">说「Hey Google」时，Gemini 显示在车机上；点空白处或 Dock 关闭。需要 Shizuku。</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">后台应用</string>
@@ -403,7 +404,7 @@
     <string name="disclaimer_hint_wait">请等待 %1$d 秒后接受</string>
     <string name="disclaimer_hint_scroll">请滑动阅读至底部</string>
     <string name="md_car_screenshot">截取车机画面</string>
-    <string name="md_car_screenshot_desc">存成 PNG 到「下载/DroidCar」（需已连接）</string>
+    <string name="md_car_screenshot_desc">存到「下载/DroidCar」，连接时才能用</string>
     <string name="md_car_screenshot_failed">截图失败：请先连接车机</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
     <string name="notif_apps">通知 App</string>
@@ -414,11 +415,11 @@
     <string name="chat_mode">平板版面</string>
     <string name="chat_mode_note">WhatsApp、Telegram、微信、ChatGPT、YouTube 等改用平板布局。下次打开 App 时生效。</string>
     <string name="assistive_dot">辅助小白点</string>
-    <string name="assistive_dot_note">车机画面顶部的小圆点，可拖动；点开有 返回 / 主页 / 后台 三键。</string>
+    <string name="assistive_dot_note">车机画面顶部的小圆点，可拖动。点开有返回、主页、后台三键。</string>
     <string name="assistive_dot_size">小白点大小</string>
 
     <string name="md_hooks">连接自动化</string>
-    <string name="md_hooks_desc">连上或断开时发出自定义 Intent（如 Tasker）</string>
+    <string name="md_hooks_desc">连上或断开时发出 Intent，可配合 Tasker</string>
     <string name="md_hooks_connected">连接成功时</string>
     <string name="md_hooks_disconnected">断开连接时</string>
     <string name="md_hooks_test">测试</string>
@@ -453,7 +454,7 @@
     <string name="md_hooks_err_extra">Extra 值格式不对：%1$s</string>
 
     <string name="md_wait_reconnect">车机断开后等待回连</string>
-    <string name="md_wait_reconnect_desc">关闭时，车机主动断开就结束连接、收起蓝牙与热点</string>
+    <string name="md_wait_reconnect_desc">关闭时车机一断开就结束连接，并收起蓝牙与热点</string>
     <string name="clarity_first">清晰优先</string>
     <string name="clarity_first_note">文字更清晰；少数车机会黑屏，遇到请关闭。下次连接生效。</string>
     <string name="hevc_video">HEVC 编码（车机支持时自动）</string>
@@ -610,7 +611,7 @@
     <string name="fgs_title">DroidCar 正在连接车机</string>
     <string name="fgs_text">正在等待或保持与车机的连接，点开应用可中断</string>
     <string name="pure_black_title">纯黑深色模式</string>
-    <string name="pure_black_desc">深色模式下改用纯黑背景（OLED 更省电）</string>
+    <string name="pure_black_desc">深色模式改用纯黑背景，OLED 更省电</string>
     <string name="hero_detail_screen">画面</string>
     <string name="hero_detail_time">连接时间</string>
     <string name="hero_detail_audio">声音</string>
@@ -682,11 +683,23 @@
     <string name="aa_phase_server">连接车机的 Android Auto 服务…</string>
     <string name="aa_phase_session">建立 Android Auto 会话…</string>
     <string name="aa_phase_retry">车机未响应，%1$d 秒后重试…</string>
-    <string name="car_ui_scale_note">各地图 App 在这台车机上的显示大小。默认自动（有车机界面的按屏幕宽度，其他照地图画面密度）。正在车机上显示的地图会立即套用；高德车机版改大小会重开、丢失路线。</string>
+    <string name="car_ui_scale_note">这台车机上各地图 App 的大小，默认自动。正在显示的地图立即套用，高德车机版会重开并丢失路线。</string>
     <string name="car_ui_scale_done">完成</string>
     <string name="car_ui_scale_none">没有安装地图 App</string>
     <string name="car_ui_scale_auto">自动</string>
     <string name="car_ui_scale_reset">恢复自动</string>
+    <string name="car_sec_connection">连接</string>
+    <string name="car_sec_screen">车机画面</string>
+    <string name="car_sec_desktop">桌面与外观</string>
+    <string name="car_sec_apps">App 显示</string>
+    <string name="car_sec_phone">手机</string>
+    <string name="page_picture_desc">分辨率、帧率、画质，触控与车机遮住的边缘</string>
+    <string name="page_dashboard_desc">版面、地图与音乐位置，仪表盘导航信息</string>
+    <string name="page_app_layout">App 大小与版面</string>
+    <string name="page_app_layout_desc">每台车机的 App 大小、平板版面</string>
+    <string name="app_size">App 大小</string>
+    <string name="app_size_title_car">App 大小（%1$s）</string>
+    <string name="app_size_note">这台车机上一般 App 的大小，默认自动。车机屏幕很宽很矮时 App 会用平板版面，调大后会换回手机版面，字和按钮也更大。</string>
     <string name="map_size_title">地图大小</string>
     <string name="map_size_title_car">地图大小（%1$s）</string>
     <string name="map_size_no_car">连上车机后，可以按车机分别调整各地图 App 的大小。</string>
@@ -717,4 +730,26 @@
     <string name="update_failed_download">下载失败，请确认网络后再试</string>
     <string name="update_failed_signature">无法覆盖安装：已安装的版本签名不同，需先卸载</string>
     <string name="update_failed_install">安装未完成</string>
+    <string name="alert_duration">导航提醒显示时间</string>
+    <string name="alert_duration_app">跟随应用</string>
+    <string name="alert_duration_never">直到手动关闭</string>
+    <string name="alert_duration_seconds">%1$d 秒</string>
+    <string name="alert_duration_note">车机界面上的提醒卡片（例如 Waze 的前方路况）多久后自动关闭。</string>
+    <string name="dock_status_title">时钟与状态图标</string>
+    <string name="dock_show_clock">显示时钟</string>
+    <string name="dock_clock_size">时钟大小</string>
+    <string name="dock_show_signal">显示信号</string>
+    <string name="dock_show_battery">显示电量</string>
+    <string name="dock_icon_size">状态图标大小</string>
+    <string name="dock_status_top">顶部</string>
+    <string name="dock_status_bottom">底部</string>
+    <string name="dock_status_left">左边</string>
+    <string name="dock_status_right">右边</string>
+    <string name="dock_show_wifi">显示 Wi-Fi</string>
+    <string name="dock_floating">浮动 Dock</string>
+    <string name="dock_floating_note">像 CarPlay 一样，Dock 是离屏幕边缘留有间隔的圆角面板</string>
+    <string name="dock_side_title">侧边 Dock</string>
+    <string name="dock_bar_title">底部 Dock</string>
+    <string name="dock_clock_place">时钟位置</string>
+    <string name="dock_icons_place">状态图标位置</string>
 </resources>

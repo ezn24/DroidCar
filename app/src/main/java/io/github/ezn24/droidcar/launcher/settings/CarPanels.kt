@@ -48,9 +48,7 @@ class DockPanelFragment : SettingsPanelFragment() {
         Ios.sliderRow(look, getString(R.string.ui_099), 100, DockPrefs.scrimOpacity(ctx), { "$it%" }, onChange = {
             DockPrefs.setScrimOpacity(ctx, it)
         })
-        Ios.sliderRow(look, getString(R.string.ui_100), 100, DockPrefs.blur(ctx), { "$it%" }, onChange = {
-            DockPrefs.setBlur(ctx, it)
-        })
+        // The blur is the wallpaper page's frosted glass (same setting), only there since 2026-12-10
         Ios.footer(page, getString(R.string.ui_098))
         return scroll
     }

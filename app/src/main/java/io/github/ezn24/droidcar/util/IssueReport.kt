@@ -26,6 +26,8 @@ object IssueReport {
         val phone: String = "",
         val version: String = "",
         val logNote: String = "",
+        /** The log was exported as a file: the note goes into the form's file field, the pasted-log field stays empty. */
+        val logIsFile: Boolean = false,
     )
 
     fun url(
@@ -41,7 +43,8 @@ object IssueReport {
                 params += "car" to fields.car
                 params += "phone" to fields.phone
                 params += "version" to fields.version
-                params += "log" to fields.logNote
+                // The Log field shows as a code block (render: text); a file link must sit in log_file to stay clickable
+                params += (if (fields.logIsFile) "log_file" else "log") to fields.logNote
             }
             Kind.FEATURE -> params += "car" to fields.car
         }

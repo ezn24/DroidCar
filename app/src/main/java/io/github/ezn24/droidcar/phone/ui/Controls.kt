@@ -250,7 +250,11 @@ fun SettingsValueItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrEmpty()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        clauseLines(subtitle),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineBreak = CenteredBreak),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             Spacer(Modifier.width(Defaults.SpaceSmall))
@@ -311,7 +315,7 @@ fun DialogSheet(
                 )
                 if (!message.isNullOrEmpty()) {
                     Text(
-                        message,
+                        descriptionText(message),
                         style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LongTextBreak),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier =
@@ -530,7 +534,7 @@ fun AppPickerDialog(
         Spacer(Modifier.height(Defaults.SpaceSmall))
         if (filtered.isEmpty()) {
             Text(
-                emptyText,
+                descriptionText(emptyText),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(24.dp),

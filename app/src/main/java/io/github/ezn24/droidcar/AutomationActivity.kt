@@ -61,7 +61,6 @@ import io.github.ezn24.droidcar.launcher.VirtualLauncher
 import io.github.ezn24.droidcar.launcher.settings.matchesAppSearch
 import io.github.ezn24.droidcar.phone.ui.AppPickerDialog
 import io.github.ezn24.droidcar.phone.ui.Defaults
-import io.github.ezn24.droidcar.phone.ui.IconTextRow
 import io.github.ezn24.droidcar.phone.ui.PhoneTheme
 import io.github.ezn24.droidcar.phone.ui.PillButton
 import io.github.ezn24.droidcar.phone.ui.PillTone
@@ -142,7 +141,8 @@ class AutomationActivity : AppCompatActivity() {
         Page(stringResource(R.string.md_hooks), onBack = { finish() }) {
             item {
                 Text(
-                    stringResource(R.string.md_hooks_intro),
+                    io.github.ezn24.droidcar.phone.ui
+                        .descriptionText(stringResource(R.string.md_hooks_intro)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp),
@@ -162,7 +162,8 @@ class AutomationActivity : AppCompatActivity() {
             if (list.isEmpty()) {
                 SurfaceCard {
                     Text(
-                        stringResource(R.string.md_hooks_empty),
+                        io.github.ezn24.droidcar.phone.ui
+                            .descriptionText(stringResource(R.string.md_hooks_empty)),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(Defaults.SpaceLarge),
@@ -210,20 +211,24 @@ class AutomationActivity : AppCompatActivity() {
             listOf(targetLabel(hook.target), hook.packageName, if (hook.extras.isEmpty()) "" else "${hook.extras.size} extras")
                 .filter { it.isNotBlank() }
                 .joinToString(" · ")
-        SurfaceCard(shape = shape, onClick = { editing = event to index }) {
-            IconTextRow(
-                title = hook.summary().ifBlank { stringResource(R.string.md_hooks_unnamed) },
-                description = detail,
-                modifier = Modifier.padding(Defaults.SpaceLarge),
-                trailing = {
-                    Box(
-                        Modifier.pressToggleable(CircleShape, hook.enabled) { on ->
-                            save(event, list.toMutableList().also { it[index] = hook.copy(enabled = on) })
-                        },
-                    ) { ToggleSwitch(checked = hook.enabled, onCheckedChange = null) }
-                },
-            )
-        }
+        // Like every other settings row: icon, a short title (the action's last part; the whole action is long and
+        // wrapped mid-word), the details under it (user report 2026-12-10)
+        val full = hook.summary()
+        val short = full.substringAfterLast('.').ifBlank { full }
+        io.github.ezn24.droidcar.phone.ui.SettingsItem(
+            title = short.ifBlank { stringResource(R.string.md_hooks_unnamed) },
+            onClick = { editing = event to index },
+            shape = shape,
+            icon = R.drawable.ic_terminal,
+            subtitle = listOf(full.takeIf { it != short }.orEmpty(), detail).filter { it.isNotBlank() }.joinToString("\n"),
+            trailing = {
+                Box(
+                    Modifier.pressToggleable(CircleShape, hook.enabled) { on ->
+                        save(event, list.toMutableList().also { it[index] = hook.copy(enabled = on) })
+                    },
+                ) { ToggleSwitch(checked = hook.enabled, onCheckedChange = null) }
+            },
+        )
     }
 
     private fun testAll(
@@ -319,7 +324,8 @@ class AutomationActivity : AppCompatActivity() {
                                 height = Defaults.PillHeightLarge,
                             )
                             Text(
-                                stringResource(R.string.md_hooks_extra_note),
+                                io.github.ezn24.droidcar.phone.ui
+                                    .descriptionText(stringResource(R.string.md_hooks_extra_note)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 4.dp, top = Defaults.SpaceSmall),

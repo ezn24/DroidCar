@@ -51,4 +51,10 @@ body:
     id: log
     attributes:
       label: Log
-      description: Paste the copied log, or drag the exported log file here.
+      description: Paste the copied log here. If the app exported the log as a file instead, leave this empty and attach the file in the next field.
+      render: text
+  - type: textarea
+    id: log_file
+    attributes:
+      label: Log file
+      description: Drag the exported log file (Download/DroidCar/) here. Only needed when the log was not pasted above.

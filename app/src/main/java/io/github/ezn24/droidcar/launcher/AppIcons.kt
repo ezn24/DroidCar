@@ -80,6 +80,8 @@ object AppIcons {
      * transparent background gets a plate in a contrasting colour, picked from the glyph's mean luminance (Audi sends a
      * white logo on transparency, which vanished on a white plate upstream, dfa739d).
      */
+    private val iconPaint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
+
     fun plated(
         source: Bitmap,
         size: Int,
@@ -113,11 +115,31 @@ object AppIcons {
         canvas.clipPath(
             Path().apply { addRoundRect(0f, 0f, size.toFloat(), size.toFloat(), radius, radius, Path.Direction.CW) },
         )
+        // A tile drawn smaller than its canvas or with its own corners (ChairPlay's prerendered icon: a white plate showed
+        // beside it and its corners did not match, user report 2026-12-10) is still a full picture: crop it to its opaque
+        // block and fill the cell, then round it like every other icon
+        if (right >= 0) {
+            val bw = right - left + 1
+            val bh = bottom - top + 1
+            val filled = opaque.toFloat() / (bw * bh)
+            if (filled > 0.85f && maxOf(bw, bh) >= size * 0.5f && (bw < size || bh < size)) {
+                val block = Bitmap.createBitmap(scaled, left, top, bw, bh)
+                val full = Bitmap.createScaledBitmap(block, size, size, true)
+                canvas.drawBitmap(full, null, android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), iconPaint)
+                if (full !== block) full.recycle()
+                block.recycle()
+                if (scaled !== source) scaled.recycle()
+                return bitmap
+            }
+        }
         val box = if (right < 0) 0f else maxOf(right - left + 1, bottom - top + 1).toFloat() / size
         if (box < 0.85f && opaque > 0) {
             canvas.drawColor(if (luminance / opaque >= 140) 0xFF1C1C1E.toInt() else android.graphics.Color.WHITE)
         }
-        canvas.drawBitmap(scaled, 0f, 0f, null)
+        // Into the exact square: the car's icon carries its own density, and drawBitmap(x, y) rescaled it by the ratio to this
+        // canvas's, so it came out smaller in the top-left corner with only that corner rounded (ChairPlay, user report
+        // 2026-12-10)
+        canvas.drawBitmap(scaled, null, android.graphics.RectF(0f, 0f, size.toFloat(), size.toFloat()), iconPaint)
         if (scaled !== source) scaled.recycle()
         return bitmap
     }

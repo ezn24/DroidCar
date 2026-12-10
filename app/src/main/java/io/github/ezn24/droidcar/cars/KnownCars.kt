@@ -218,6 +218,36 @@ object KnownCars {
         }
     }
 
+    // ---- size of the ordinary apps per car (user request 2026-12-10) ----
+
+    private fun appScaleKey(carKey: String) = "app_scale:$carKey"
+
+    /** The app size chosen for the car selected last, or null (automatic). */
+    fun appScale(context: Context): Float? {
+        val car = prefs(context).getString(KEY_SELECTED, null) ?: return null
+        return appScale(context, car)
+    }
+
+    fun appScale(
+        context: Context,
+        carKey: String,
+    ): Float? = prefs(context).getFloat(appScaleKey(carKey), 0f).takeIf { it > 0f }
+
+    /** Null = automatic. Applied at once when that car is the one being projected to. */
+    fun setAppScale(
+        context: Context,
+        carKey: String,
+        scale: Float?,
+    ) {
+        val e = prefs(context).edit()
+        if (scale == null) e.remove(appScaleKey(carKey)) else e.putFloat(appScaleKey(carKey), scale)
+        e.commit()
+        if (prefs(context).getString(KEY_SELECTED, null) == carKey) {
+            io.github.ezn24.droidcar.launcher.VirtualLauncher
+                .onAppSizeChanged()
+        }
+    }
+
     // ---- the car's own icon (CarPlay /info oemIcons), reused by Android Auto's exit-to-car cell ----
 
     @Volatile private var filesDir: java.io.File? = null

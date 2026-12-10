@@ -44,4 +44,11 @@ class IssueReportTest {
         val url = IssueReport.url(IssueReport.Kind.BUG, IssueReport.Fields(logNote = "日志"))
         assertTrue(url, url.endsWith("log=%E6%97%A5%E5%BF%97"))
     }
+
+    @Test
+    fun anExportedLogGoesIntoTheFileField() {
+        val url = IssueReport.url(IssueReport.Kind.CONNECTION, IssueReport.Fields(logNote = "file", logIsFile = true))
+        assertTrue(url, url.contains("log_file=file"))
+        assertTrue(url, !url.contains("&log=") && !url.contains("?log="))
+    }
 }

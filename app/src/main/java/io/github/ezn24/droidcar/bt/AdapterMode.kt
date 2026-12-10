@@ -33,6 +33,9 @@ object AdapterMode {
             Regex("carlinkit", RegexOption.IGNORE_CASE),
             Regex("auto\\s*kit", RegexOption.IGNORE_CASE),
             Regex("cpc200", RegexOption.IGNORE_CASE),
+            // Heyincar+ 1.0 names itself "Auto_Link-XXXX" on Bluetooth and Wi-Fi (issue #5)
+            Regex("auto[\\s_-]*link", RegexOption.IGNORE_CASE),
+            Regex("heyincar", RegexOption.IGNORE_CASE),
         )
 
     /** Whether a Bluetooth device name looks like a Carlinkit-style wireless CarPlay adapter. */

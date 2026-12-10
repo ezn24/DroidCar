@@ -23,6 +23,8 @@ class OverlayCard(
      */
     val glassRadius: Float = 0f,
     val glassInset: Float = 0f,
+    /** Drawn under the dock (dock popups that slide out from behind it); other cards lie above the dock. */
+    val belowDock: Boolean = false,
 ) {
     /**
      * Same bitmap with a new position / opacity: the compositor decides whether to re-upload the texture by bitmap
@@ -31,7 +33,7 @@ class OverlayCard(
     fun moved(
         top: Float,
         alpha: Float,
-    ): OverlayCard = OverlayCard(bitmap, left, top, right, top + (bottom - this.top), alpha, glassRadius, glassInset)
+    ): OverlayCard = OverlayCard(bitmap, left, top, right, top + (bottom - this.top), alpha, glassRadius, glassInset, belowDock)
 
     fun contains(
         x: Float,

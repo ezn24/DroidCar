@@ -600,6 +600,15 @@ class GridActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         current = this
         setContentView(R.layout.activity_grid)
+        // Frame-exact dashboard slide for the compositor (SlideMarkerView); only on the full-width desktop display, where the
+        // corner lies under the dock (elsewhere it would be a visible dot)
+        if (VirtualLauncher.hiFullWidth && display?.displayId == VirtualLauncher.appHiDisplayId) {
+            findViewById<android.view.ViewGroup>(android.R.id.content)?.addView(
+                SlideMarkerView(this).also { slideMarker = it },
+                android.widget.FrameLayout.LayoutParams(SlideMarkerView.SIZE_PX, SlideMarkerView.SIZE_PX),
+            )
+            VirtualLauncher.slideMarkerActive = true
+        }
 
         // Cell size / row count computed dynamically from the screen (layout relations in XML, size measurement in code)
         computeCellMetrics()
@@ -694,6 +703,7 @@ class GridActivity : AppCompatActivity() {
                     positionOffset: Float,
                     offsetPixels: Int,
                 ) {
+                    slideMarker?.setFraction(dashboardPageFraction(position, positionOffset))
                     if (VirtualLauncher.dashboardPageAnimating) {
                         VirtualLauncher.setTileSlide(dashboardPageFraction(position, positionOffset))
                         VirtualLauncher.showMapTile()
@@ -1116,7 +1126,7 @@ class GridActivity : AppCompatActivity() {
                     is Cell.Recents -> {
                         icon.setImageResource(R.drawable.ic_app_recents)
                         label.text = getString(R.string.recent_apps)
-                        view.setOnClickListener { VirtualLauncher.showRecentApps(this@GridActivity) }
+                        view.setOnClickListener { VirtualLauncher.showRecentApps(this@GridActivity, VirtualLauncher.gridViewRect(icon)) }
                     }
 
                     is Cell.Oem -> {
@@ -1141,6 +1151,12 @@ class GridActivity : AppCompatActivity() {
                         view.setOnClickListener {
                             // No system Toast: its position on a virtual display is uncontrollable (the origin of SettingsToastHost);
                             // the app launching is itself the feedback
+                            // The app grows out of this icon (DualDisplayComposer.TransitionSpec)
+                            VirtualLauncher.noteLaunchOrigin(
+                                cell.entry.component.packageName,
+                                VirtualLauncher.gridViewRect(icon),
+                                fromDesktop = true,
+                            )
                             Bg.run("launch-app") { VirtualLauncher.launchApp(cell.entry.component) }
                         }
                     }
@@ -1237,12 +1253,22 @@ class GridActivity : AppCompatActivity() {
     private fun syncDotsLayer() {
         val row = dotsRow ?: return
         // When the compositor top layer takes over, the local copy stays hidden; otherwise it follows "while paging" fade in/out
-        val target = if (VirtualLauncher.pageDotsOnTop() || !dotsShowing) 0f else 1f
+        val onTop = VirtualLauncher.pageDotsOnTop()
+        val target = if (onTop || !dotsShowing) 0f else 1f
+        val handOver = onTop != dotsOnTopLast
+        dotsOnTopLast = onTop
         // Start an animation only when the target changes: onPageScrolled calls here every frame, and restarting per frame would slow the
         // fade
         if (target == dotsTargetAlpha) return
         dotsTargetAlpha = target
         row.animate().cancel()
+        if (handOver && dotsShowing) {
+            // Ownership moved between the compositor's copy and this one while the dots show: swap in the same frame. A fade here left
+            // 120 ms without dots after every swipe from page 1 (that swipe counts as a dashboard transition), seen as a flash on
+            // every app page (user report 2026-12-10)
+            row.alpha = target
+            return
+        }
         row
             .animate()
             .alpha(target)
@@ -1251,6 +1277,10 @@ class GridActivity : AppCompatActivity() {
     }
 
     private var dotsTargetAlpha = 0f
+
+    /** Slide stamp for the compositor (SlideMarkerView), null when this display cannot hide it. */
+    private var slideMarker: SlideMarkerView? = null
+    private var dotsOnTopLast = false
 
     /** Whether the page dots should currently be visible (while paging + a short dwell after stopping). */
     private var dotsShowing = false
@@ -1315,6 +1345,7 @@ class GridActivity : AppCompatActivity() {
         DockPrefs.removeListener(dockPrefsListener)
         WallpaperStore
             .removeCanvasReadyListener(canvasReadyListener)
+        if (slideMarker != null) VirtualLauncher.slideMarkerActive = false
         super.onDestroy()
     }
 

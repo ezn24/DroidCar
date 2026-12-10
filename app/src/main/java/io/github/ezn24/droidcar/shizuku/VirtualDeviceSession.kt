@@ -339,8 +339,12 @@ internal class VirtualDeviceSession(
          */
         const val SLOW_REFRESH_RATE = 30f
 
+        /** Map and media displays: the session's frame rate (set by the app before it creates them), 30 Hz before it is known. */
+        @Volatile
+        var slowRefreshRate = SLOW_REFRESH_RATE
+
         fun refreshRateFor(displayName: String): Float =
-            if (displayName == "CarPlayMap" || displayName == "CarPlayMedia") SLOW_REFRESH_RATE else REFRESH_RATE
+            if (displayName == "CarPlayMap" || displayName == "CarPlayMedia") slowRefreshRate else REFRESH_RATE
 
         const val ROLE_APP_STREAMING = "android.app.role.COMPANION_DEVICE_APP_STREAMING"
     }

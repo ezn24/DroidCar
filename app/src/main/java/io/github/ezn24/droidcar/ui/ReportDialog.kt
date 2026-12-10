@@ -164,6 +164,7 @@ object ReportDialog {
                     phone = phoneText(),
                     version = versionName(activity),
                     logNote = note,
+                    logIsFile = note.isNotBlank() && !copied,
                 )
             val url = IssueReport.url(kind, fields)
             activity.runOnUiThread {

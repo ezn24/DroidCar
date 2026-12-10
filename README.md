@@ -54,11 +54,15 @@ Google Maps and Waze (patched with Morphe) show their Android Auto car screen, s
 
 The layout adapts to the head unit's resolution: wide screens split side by side, narrow screens move the Dock to the bottom to give the map more room.
 
-| 1280×720 (16:9) | 960×540 (16:9) |
-| :---: | :---: |
-| <img src="docs/screenshots/car-1280x720.png" alt="1280×720"> | <img src="docs/screenshots/car-960x540.png" alt="960×540"> |
-| **800×480 (5:3)** | **1280×480 (8:3)** |
-| <img src="docs/screenshots/car-800x480.png" alt="800×480"> | <img src="docs/screenshots/car-1280x480.png" alt="1280×480"> |
+| Resolution | Standard Dock | Floating Dock |
+| :---: | :---: | :---: |
+| **1920×720**<br>8:3 | <img src="docs/screenshots/car-1920x720.png" alt="1920×720 Standard Dock"> | <img src="docs/screenshots/car-1920x720-floating.png" alt="1920×720 Floating Dock"> |
+| **1280×720**<br>16:9 | <img src="docs/screenshots/car-1280x720.png" alt="1280×720 Standard Dock"> | <img src="docs/screenshots/car-1280x720-floating.png" alt="1280×720 Floating Dock"> |
+| **960×540**<br>16:9 | <img src="docs/screenshots/car-960x540.png" alt="960×540 Standard Dock"> | <img src="docs/screenshots/car-960x540-floating.png" alt="960×540 Floating Dock"> |
+| **800×480**<br>5:3 | <img src="docs/screenshots/car-800x480.png" alt="800×480 Standard Dock"> | <img src="docs/screenshots/car-800x480-floating.png" alt="800×480 Floating Dock"> |
+| **1280×480**<br>8:3 | <img src="docs/screenshots/car-1280x480.png" alt="1280×480 Standard Dock"> | <img src="docs/screenshots/car-1280x480-floating.png" alt="1280×480 Floating Dock"> |
+
+The Floating Dock option (Settings > Dock) turns the Dock into a pill over the dashboard and the home screen; beside a full-screen app it goes back to the normal edge-to-edge Dock.
 
 ### Phone
 
@@ -71,6 +75,9 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 
 - **Dashboard**: map + music split view; the map is directly usable, drag left for the app pages. The layout adapts to the screen (side by side on wide screens, Dock at the bottom on narrow ones).
 - **Maps**: any installed app; patched Google Maps and Waze show their Android Auto car screen ([details](#android-auto-car-screen-for-google-maps-and-waze)).
+- **Dock**: on the side or at the bottom, optionally floating; a media and volume card, and a clock and status icons you can size and place.
+- **Motion**: apps open out of their icon and close back into it, like CarPlay.
+- **Per-car settings**: display and connection settings, app size and map size are kept for each car.
 - **Audio and microphone**: playback audio goes to the car without a consent dialog; apps that record use the car's microphone.
 - **Calls**: phone, WhatsApp, Telegram and WeChat calls show on the dashboard with answer / hang-up buttons; internet-call voice plays in the car.
 - **Cluster and HUD**: turn-by-turn guidance, lanes and the current track go to the instrument cluster, HUD or a second cluster screen.
@@ -99,7 +106,6 @@ The layout adapts to the head unit's resolution: wide screens split side by side
 
 - Real-car verification of the features that were only tested on bench receivers (calls, cluster screen, HEVC, knob control, lock-screen streaming)
 - Calls through the car's telephony audio channel instead of the voice-recognition channel
-- CarPlay-like motion: unified spring animations and opening apps from their icon
 - A music card that shows the last played song before any app starts playing
 
 ## Requirements
@@ -170,6 +176,9 @@ DroidCar is developed and checked mainly on these benches; real-car testing is s
 Real cars:
 
 - **Toyota RAV4** (DENSO TEN T2 head unit), Android Auto wireless: picture, touch, media audio, the Waze car screen and the car's day / night signal work (December 2026). CarPlay does not connect on this car yet.
+- **BMW 118i F20** (iDrive 6, NBT Evo), CarPlay: picture, touch, apps, and reconnecting after the car restarts work (December 2026). Pair from the car's own menu (Mobile devices > New device).
+- **VW Tiguan L**, CarPlay: picture and touch for several minutes; sessions still end, being worked on.
+- **Cadillac CT5**, CarPlay: picture and touch; sessions ended after about 20 s, a fix is waiting for a test.
 
 Features marked "not yet tested in a real car" were only checked on these benches.
 
@@ -225,6 +234,9 @@ The projects below were studied for protocol facts and timing only; apart from t
 | [MeshHun/carlife_pc_tool](https://github.com/MeshHun/carlife_pc_tool) | CarLife head-unit simulator | Head-unit handshake order, bench |
 | [xhcoding1998/Carlink](https://github.com/xhcoding1998/Carlink) | ICCOA CarLink receiver | Wireless network types, channel directions |
 | [PiggyBackBayonet/MiAuto](https://github.com/PiggyBackBayonet/MiAuto) (AGPL-3.0) | ICCOA head-unit side | Real-phone behaviour notes |
+| [cfraz89/slipstream](https://github.com/cfraz89/slipstream) | Wireless CarPlay from Android | Who starts the Bluetooth link, HEVC form for strict head units |
+| [fw867/hypercar](https://github.com/fw867/hypercar) (GPL-3.0) | Wireless CarPlay from Android | BMW Bluetooth and pairing behaviour |
+| [wangxso/mcarplay](https://github.com/wangxso/mcarplay) | Wireless CarPlay from Android | Wi-Fi tunnel and VW session quirks |
 
 ### Libraries
 

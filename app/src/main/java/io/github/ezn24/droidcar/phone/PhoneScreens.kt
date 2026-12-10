@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import io.github.ezn24.droidcar.R
+import io.github.ezn24.droidcar.launcher.settings.SettingsMenus
 import io.github.ezn24.droidcar.phone.ui.Animations
 import io.github.ezn24.droidcar.phone.ui.Defaults
 import io.github.ezn24.droidcar.phone.ui.ExpandableCard
@@ -118,6 +119,9 @@ fun PhoneApp(model: PhoneUiModel) {
     PhoneTheme(pureBlack = model.pureBlack) {
         BackHandler(enabled = model.route != null) { model.route = null }
         // A subpage opens over the home pages on the shared Z axis (Morphe: deeper screens grow in, back shrinks out)
+        val homeState =
+            androidx.compose.runtime.saveable
+                .rememberSaveableStateHolder()
         AnimatedContent(
             targetState = model.route,
             transitionSpec = {
@@ -130,7 +134,9 @@ fun PhoneApp(model: PhoneUiModel) {
             label = "settings_route",
         ) { route ->
             if (route == null) {
-                Box(Modifier.fillMaxSize()) { HomePages(model) }
+                // The home pages leave composition while a subpage is open: keep their lists' scroll positions and the
+                // tab, so back returns to the row that was tapped (user report 2026-12-10)
+                Box(Modifier.fillMaxSize()) { homeState.SaveableStateProvider("home") { HomePages(model) } }
             } else {
                 Box(Modifier.fillMaxSize()) {
                     SettingsSubpage(model, route) { model.route = null }
@@ -223,7 +229,12 @@ private fun PageHeader(
         Column {
             Text(title, style = MaterialTheme.typography.pageTitle, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    io.github.ezn24.droidcar.phone.ui
+                        .descriptionText(subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -291,7 +302,7 @@ private fun ConnectPage(
 }
 
 @Composable
-private fun ToggleRow(
+internal fun ToggleRow(
     toggle: UiToggle,
     icon: Int,
     title: Int,
@@ -383,8 +394,9 @@ private fun HeroCard(model: PhoneUiModel) {
                 }
                 AnimatedVisibility(model.heroSubline.visible && model.heroSubline.text.isNotEmpty()) {
                     Text(
-                        model.heroSubline.text.toString(),
-                        style = MaterialTheme.typography.bodyMedium,
+                        io.github.ezn24.droidcar.phone.ui
+                            .clauseLines(model.heroSubline.text.toString()),
+                        style = MaterialTheme.typography.bodyMedium.copy(lineBreak = io.github.ezn24.droidcar.phone.ui.CenteredBreak),
                         color = scheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 6.dp),
@@ -474,7 +486,8 @@ private fun HeroCard(model: PhoneUiModel) {
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
-                                    stringResource(R.string.aa_help_hint),
+                                    io.github.ezn24.droidcar.phone.ui
+                                        .descriptionText(stringResource(R.string.aa_help_hint)),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 8.dp).weight(1f),
@@ -648,7 +661,9 @@ private fun ReadinessGroup(model: PhoneUiModel) {
                             // Read-only: the hotspot name comes from the car over Bluetooth (0x5703 / 0x4301); a typed one
                             // was never used to join, it only counted as "ready" and labelled the hero card
                             Text(
-                                model.ssid.ifEmpty { stringResource(R.string.hotspot_auto_hint) },
+                                io.github.ezn24.droidcar.phone.ui.descriptionText(
+                                    model.ssid.ifEmpty { stringResource(R.string.hotspot_auto_hint) },
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -673,43 +688,97 @@ private fun CarPage(
 ) {
     PageList(bottomHeight) {
         item { PageHeader(stringResource(R.string.page_car_title), stringResource(R.string.page_car_subtitle)) }
+        item { SectionTitle(stringResource(R.string.car_sec_connection)) }
+        item { ConnectionSettings(model) }
         item {
-            SettingsGroup(
-                model.carMenu.map { entry ->
-                    val row: @Composable (Shape) -> Unit = { s ->
-                        SettingsItem(title = entry.title, subtitle = entry.subtitle, icon = entry.icon, onClick = entry.onClick, shape = s)
-                    }
-                    row
-                },
-            )
-        }
-        item { SectionTitle(stringResource(R.string.md_appearance)) }
-        item {
+            Spacer(Modifier.height(Defaults.SpaceMedium))
             SettingsGroup(
                 listOf(
-                    { s ->
-                        SettingsSwitchItem(
-                            title = stringResource(R.string.pure_black_title),
-                            subtitle = stringResource(R.string.pure_black_desc),
-                            icon = R.drawable.ic_moon,
-                            checked = model.pureBlackToggle.isChecked,
-                            onToggle = { model.pureBlackToggle.toggle(it) },
-                            shape = s,
-                        )
+                    navRow(R.drawable.ic_car, stringResource(R.string.known_cars_title), stringResource(R.string.known_cars_desc)) {
+                        model.route = KNOWN_CARS_ROUTE
                     },
-                    { s ->
-                        SettingsItem(
-                            title = stringResource(R.string.md_hooks),
-                            subtitle = stringResource(R.string.md_hooks_desc),
-                            icon = R.drawable.ic_terminal,
-                            onClick = model.onAutomation,
-                            shape = s,
-                        )
-                    },
+                    navRow(
+                        R.drawable.ic_terminal,
+                        stringResource(R.string.md_hooks),
+                        stringResource(R.string.md_hooks_desc),
+                        model.onAutomation,
+                    ),
+                    navRow(
+                        R.drawable.ic_car,
+                        stringResource(R.string.aa_cert_title),
+                        stringResource(R.string.aa_cert_desc),
+                        model.onAaCertificates,
+                    ),
                 ),
             )
         }
+        item { SectionTitle(stringResource(R.string.car_sec_screen)) }
+        item {
+            SettingsGroup(
+                listOf(
+                    navRow(R.drawable.ic_menu_display, stringResource(R.string.sp_sec_video), stringResource(R.string.page_picture_desc)) {
+                        model.route = PICTURE_ROUTE
+                    },
+                    navRow(
+                        R.drawable.ic_dock_dashboard,
+                        stringResource(R.string.sp_sec_dashboard),
+                        stringResource(R.string.page_dashboard_desc),
+                    ) {
+                        model.route = DASHBOARD_ROUTE
+                    },
+                    menuRow(model, SettingsMenus.DEFAULT_MAP),
+                    menuRow(model, SettingsMenus.DEFAULT_MUSIC),
+                ),
+            )
+        }
+        item { SectionTitle(stringResource(R.string.car_sec_desktop)) }
+        item {
+            SettingsGroup(
+                listOf(
+                    menuRow(model, SettingsMenus.DESKTOP),
+                    menuRow(model, SettingsMenus.DOCK),
+                    menuRow(model, SettingsMenus.WALLPAPER),
+                    { s -> AssistiveDotSizeRow(s) },
+                    { s -> NotificationAppsRow(s) },
+                    { s -> AssistOverlayRow(s) },
+                ),
+            )
+        }
+        item { SectionTitle(stringResource(R.string.car_sec_apps)) }
+        item {
+            SettingsGroup(
+                listOf(
+                    navRow(
+                        R.drawable.ic_menu_grid,
+                        stringResource(R.string.page_app_layout),
+                        stringResource(R.string.page_app_layout_desc),
+                    ) {
+                        model.route = APP_LAYOUT_ROUTE
+                    },
+                    menuRow(model, SettingsMenus.SUPERSAMPLE),
+                    menuRow(model, SettingsMenus.ORIENTATION),
+                ),
+            )
+        }
+        item { SectionTitle(stringResource(R.string.car_sec_phone)) }
+        item { PhoneOwnSettings(model) }
     }
+}
+
+private fun navRow(
+    icon: Int,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+): @Composable (Shape) -> Unit = { s -> SettingsItem(title = title, subtitle = subtitle, icon = icon, onClick = onClick, shape = s) }
+
+/** A row that opens one of the car's own settings menus (same pages on the car and the phone). */
+private fun menuRow(
+    model: PhoneUiModel,
+    id: Int,
+): @Composable (Shape) -> Unit {
+    val item = SettingsMenus.ALL.first { it.id == id }
+    return navRow(item.iconRes, item.title, item.desc) { model.route = id }
 }
 
 @Composable
@@ -885,14 +954,26 @@ private fun DiagPage(
                     shape = s,
                 )
             }
+            val hidRaw: @Composable (Shape) -> Unit = { s -> HidRawLogRow(model, s) }
+            val setup: @Composable (Shape) -> Unit = { s ->
+                SettingsItem(
+                    stringResource(R.string.setup_menu_title),
+                    model.onSetupGuide,
+                    icon = R.drawable.ic_info_circle,
+                    subtitle = stringResource(R.string.setup_menu_desc),
+                    shape = s,
+                )
+            }
             val rows =
                 listOfNotNull(
                     screenshot,
                     shell,
+                    hidRaw,
                     bridge.takeIf { model.bridgeVisible },
                     report,
                     update,
                     autoUpdate,
+                    setup,
                     disclaimer,
                 )
             SettingsGroup(rows)
@@ -900,7 +981,8 @@ private fun DiagPage(
         item {
             Column(Modifier.fillMaxWidth().padding(top = Defaults.SpaceExtraLarge), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    stringResource(R.string.ui_063),
+                    io.github.ezn24.droidcar.phone.ui
+                        .clauseLines(stringResource(R.string.ui_063)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1035,7 +1117,8 @@ internal fun androidx.compose.foundation.layout.BoxScope.SnackbarHost(
             shadowElevation = 6.dp,
         ) {
             Text(
-                message.orEmpty(),
+                io.github.ezn24.droidcar.phone.ui
+                    .descriptionText(message.orEmpty()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.inverseOnSurface,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),

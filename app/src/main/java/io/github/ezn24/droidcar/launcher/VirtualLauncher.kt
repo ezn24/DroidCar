@@ -640,6 +640,14 @@ object VirtualLauncher {
     var tileSlideFraction: Float = 0f
         private set
 
+    /** The desktop stamps its slide fraction into its frames (SlideMarkerView); the compositor reads it back. */
+    @Volatile
+    var slideMarkerActive = false
+        set(value) {
+            field = value
+            composer?.slideMarker = value
+        }
+
     /** Driven by GridActivity with the pager swipe to move the tile visually. */
     fun setTileSlide(fraction: Float) {
         tileSlideFraction = fraction
@@ -936,9 +944,66 @@ object VirtualLauncher {
      * The dock is solid while a full-screen app or the full-screen map is up, glass only over the dashboard and the desktop
      * (user request 2026-12-06, as CarPlay's sidebar does): our own screens are the only ones the glass looks right over.
      */
+    /**
+     * The display the app area shows. The desktop resumes on its own display, so an app opened on the other app display
+     * leaves it resumed: `desktopInFront` alone kept the dock glass over full-screen apps (Spotify on the F20 of issue #3,
+     * 2026-12-10).
+     */
+    @Volatile
+    private var appAreaDisplay = -1
+        set(value) {
+            field = value
+            refreshDockSolid()
+        }
+
+    /**
+     * Car settings or background apps (DroidCar's own screens on the desktop's display) are in front: the dock stays as
+     * over the desktop. They counted as full-screen apps, so the dock turned solid (and a floating dock turned back into
+     * the strip) on every visit (user report 2026-12-10).
+     */
+    @Volatile
+    var ownScreenInFront = false
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshDockSolid()
+            // A floating dock turns back into the strip over our own screens too (user request 2026-12-10)
+            composer?.dockOwnScreen = value
+            appInFrontListeners.forEach { runCatching { it(appInFront) } }
+        }
+
     private fun refreshDockSolid() {
-        composer?.dockSolid = mapFullscreen || (!dashboardMode && !desktopInFront)
+        val desktopShown = (desktopInFront || ownScreenInFront) && (appAreaDisplay < 0 || appAreaDisplay == gridDisplayId)
+        val solid = mapFullscreen || (!dashboardMode && !desktopShown)
+        composer?.dockSolid = solid
+        // An app or the full-screen map covers the app area: the dock offers the mini player there
+        val inFront = solid
+        if (inFront != appInFront) {
+            appInFront = inFront
+            appInFrontListeners.forEach { runCatching { it(inFront) } }
+        }
     }
+
+    /** The floating dock shows as a pill right now (not beside an app, car settings or background apps). */
+    fun dockFloatingNow(): Boolean = appContextRef?.let { DockPrefs.floating(it) } == true && !appInFront && !ownScreenInFront
+
+    /** A full-screen app or the full-screen map (not the desktop or dashboard) is in front. */
+    @Volatile
+    var appInFront = false
+        private set
+
+    private val appInFrontListeners = java.util.concurrent.CopyOnWriteArrayList<(Boolean) -> Unit>()
+
+    fun addAppInFrontListener(listener: (Boolean) -> Unit) {
+        appInFrontListeners.add(listener)
+    }
+
+    fun removeAppInFrontListener(listener: (Boolean) -> Unit) {
+        appInFrontListeners.remove(listener)
+    }
+
+    /** Package of the app last opened in the app area (null before the first one). */
+    fun frontAppPackage(): String? = if (mapFullscreen) activeMapComponent?.packageName else frontPackage
 
     @Volatile
     private var hiNarrowedAt = 0L
@@ -1007,6 +1072,13 @@ object VirtualLauncher {
     fun padForDock(activity: android.app.Activity) {
         val inset = gridContentInsetPx()
         if (inset <= 0 || activity.display?.displayId != appHiDisplayId) return
+        // The strip under the dock is the window's padding: give it the page's own background, or the desktop wallpaper
+        // showed there beside the page (around a floating dock, user report 2026-12-10). Before the padding: setting a
+        // background resets the decor view's padding, and done after it put the page under the dock (2026-12-10)
+        val attrs = activity.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
+        val background = attrs.getColor(0, android.graphics.Color.BLACK)
+        attrs.recycle()
+        activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
         activity.window.decorView.setPadding(inset, 0, 0, 0)
     }
 
@@ -1077,6 +1149,10 @@ object VirtualLauncher {
         // Dock design px = stream px x (short side / 540) = DashMetrics.scale x 4/3
         c.glassSigmaPx = glassSigmaPx(percent)
         c.dockGlass = percent > 0
+        c.dockFloating = DockPrefs.floating(context)
+        c.onDockMorph = { target -> DockActivity.morphTo(target) }
+        c.dockTintAlpha = (DockPrefs.scrimOpacity(context) * 255 / 100).coerceIn(0, 255)
+        c.slideMarker = slideMarkerActive
         refreshDockSolid()
         val app = context.applicationContext
         val w = (streamWidthPx / 4).coerceAtLeast(1)
@@ -1153,6 +1229,20 @@ object VirtualLauncher {
         refreshOverlayCard()
     }
 
+    /** Dock popups (mini player, volume; see DockPopup), each with its card while shown; above banners, below hints. */
+    private val dockPopupOverlays = java.util.concurrent.ConcurrentHashMap<DockPopup, OverlayCard>()
+
+    private val miniPlayerOverlay: OverlayCard?
+        get() = DockPopup.current?.let { dockPopupOverlays[it] } ?: dockPopupOverlays.values.firstOrNull()
+
+    fun setDockPopupOverlay(
+        popup: DockPopup,
+        card: OverlayCard?,
+    ) {
+        if (card == null) dockPopupOverlays.remove(popup) else dockPopupOverlays[popup] = card
+        refreshOverlayCard()
+    }
+
     fun setNotificationOverlay(card: OverlayCard?) {
         notificationOverlay = card
         refreshOverlayCard()
@@ -1167,10 +1257,10 @@ object VirtualLauncher {
         composer?.assistiveDot = card
     }
 
-    fun isNotificationOverlayVisible(): Boolean = hintOverlay == null && notificationOverlay != null
+    fun isNotificationOverlayVisible(): Boolean = hintOverlay == null && miniPlayerOverlay == null && notificationOverlay != null
 
     fun refreshOverlayCard() {
-        composer?.overlayCard = hintOverlay ?: notificationOverlay ?: MediaReturnControl.card()
+        composer?.overlayCard = hintOverlay ?: miniPlayerOverlay ?: notificationOverlay ?: MediaReturnControl.card()
         composer?.pageDots = pageDotsCard
     }
 
@@ -1183,7 +1273,7 @@ object VirtualLauncher {
      * (including swiping to and from the app page)
      * and the map is not fullscreen. GridActivity hides its own page dots by the same criterion.
      */
-    fun pageDotsOnTop(): Boolean = (dashboardMode || dashboardPageAnimating) && !mapFullscreen
+    fun pageDotsOnTop(): Boolean = !mapFullscreen && (dashboardMode || (dashboardPageAnimating && tileSlideFraction < 0.999f))
 
     /** Whether the page dots should show (only while paging; driven by GridActivity from the pager swipe state). */
     @Volatile
@@ -1465,6 +1555,7 @@ object VirtualLauncher {
                 appPortraitDensity
             }
         assistDensityDpi = appNativeDensity
+        appAutoDensity = appNativeDensity
 
         // Wait for the Shizuku UserService to bind (a trusted virtual display needs shell privilege to create)
         var svc = CarInputClient.service
@@ -1490,6 +1581,8 @@ object VirtualLauncher {
         composer.targetFps =
             io.github.ezn24.droidcar.SessionController.activeTargetFps
                 .takeIf { it > 0 } ?: DisplayPrefs.fps(context)
+        // The map / media displays follow this frame rate (they were fixed at 30 Hz and capped the map screen at 30 fps)
+        runCatching { svc?.setSlowDisplayRefreshRate(composer.targetFps.toFloat()) }
         this.composer = composer
         // Thermal status (0 none .. 6 shutdown) and battery temperature on the 30 s fps line, to tell which load heats
         // the phone (user report 2026-12-07)
@@ -1805,6 +1898,7 @@ object VirtualLauncher {
             // clicks drift and miss targets", and returning to the desktop is still in the rotated state (measured 2026-10-18).
             // Staying shrunk inside the letterbox (see aspectRatio below) is the proper form for a head unit.
             applyIgnoreOrientationRequest(appDisplayId, appHiDisplayId, mapDisplayId, mediaDisplayId)
+            applyAppDensity(appDisplayId)
             // Widen the letterbox window of portrait apps (default narrow strip -> phone width); restored on disconnect (detach)
             Shell.exec("cmd window set-letterbox-style --aspectRatio $LETTERBOX_ASPECT_RATIO")
             log(
@@ -1831,6 +1925,7 @@ object VirtualLauncher {
             // When the desktop is on the supersampled display, the default active display = the supersampled display (the desktop shows at
             // launch)
             if (appHiDisplayId >= 0) composer.requestActiveApp(true)
+            appAreaDisplay = gridDisplayId
             startShizukuHealer()
             // Dimming curtain component ready (keep-awake + curtain feature; the main screen switch controls start/stop)
             ScreenDimmer
@@ -2020,6 +2115,8 @@ object VirtualLauncher {
             .stop()
         io.github.ezn24.droidcar.notifications.NotificationBannerController
             .clear()
+        MediaCard.clear()
+        dockPopupOverlays.clear()
         hintOverlay = null
         notificationOverlay = null
         pageDotsCard = null
@@ -2274,7 +2371,80 @@ object VirtualLauncher {
      *  The shell launch must be asynchronous: callers (dock back-to-desktop / desktop pager settling) are all on the main thread,
      * and waiting synchronously on the shell with a worst-case 8s timeout is enough for an ANR (main-thread call warning triggered
      * 2026-10-21). */
+    // ---- App open / close transitions (see DualDisplayComposer.TransitionSpec) ----
+
+    /** Icon that is opening an app right now: package -> rect in stream coordinates (set by the desktop / dock). */
+    @Volatile
+    private var pendingOrigin: Triple<String, android.graphics.RectF, Long>? = null
+
+    /** Where each app of this session was opened from on the desktop, to shrink it back there. */
+    private val desktopOrigins = java.util.concurrent.ConcurrentHashMap<String, android.graphics.RectF>()
+
+    /** The app shown in the app area (last successful launch); the one that shrinks away on Home. */
+    @Volatile
+    private var frontPackage: String? = null
+
+    /** Called by the desktop or the dock right before it launches [pkg] from [iconRect] (stream coordinates). */
+    fun noteLaunchOrigin(
+        pkg: String,
+        iconRect: android.graphics.RectF?,
+        fromDesktop: Boolean,
+    ) {
+        if (iconRect == null) return
+        pendingOrigin = Triple(pkg, android.graphics.RectF(iconRect), SystemClock.uptimeMillis())
+        if (fromDesktop) desktopOrigins[pkg] = android.graphics.RectF(iconRect) else desktopOrigins.remove(pkg)
+    }
+
+    /** A view of the desktop (grid display) in stream coordinates, top-left origin. */
+    fun gridViewRect(view: android.view.View): android.graphics.RectF? {
+        if (!view.isAttachedToWindow || view.width <= 0) return null
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val scale = gridScale().coerceAtLeast(1f)
+        val offsetX = displayOriginX(gridDisplayId).toFloat()
+        return android.graphics.RectF(
+            offsetX + at[0] / scale,
+            at[1] / scale,
+            offsetX + (at[0] + view.width) / scale,
+            (at[1] + view.height) / scale,
+        )
+    }
+
+    /** A view of the dock in stream coordinates (the dock display is 1:1 with the stream, at the bottom when the dock is). */
+    fun dockViewRect(view: android.view.View): android.graphics.RectF? {
+        if (!view.isAttachedToWindow || view.width <= 0) return null
+        val at = IntArray(2)
+        view.getLocationInWindow(at)
+        val dy = if (dockAtBottom) appHeightPx.toFloat() else 0f
+        return android.graphics.RectF(
+            at[0].toFloat(),
+            at[1] + dy,
+            (at[0] + view.width).toFloat(),
+            at[1] + dy + view.height,
+        )
+    }
+
+    private fun takeLaunchOrigin(pkg: String): android.graphics.RectF? {
+        val origin = pendingOrigin?.takeIf { it.first == pkg && SystemClock.uptimeMillis() - it.third < 3_000L }
+        pendingOrigin = null
+        return origin?.second
+    }
+
+    /** Icon corner radius in stream pixels for a rect of that size (AppIcons rounds about 22% of the side). */
+    private fun iconRadiusOf(rect: android.graphics.RectF?) = rect?.let { minOf(it.width(), it.height()) * 0.22f } ?: 0f
+
+    private fun prepareClose() {
+        val pkg = frontPackage ?: return
+        // Already on the desktop / dashboard (also the full-screen map, drawn over it): nothing to close
+        if (appAreaDisplay == gridDisplayId || mapFullscreen) return
+        val rect =
+            (if (!dashboardMode) desktopOrigins[pkg] else null)
+                ?: DockActivity.iconRect(pkg)
+        composer?.prepareTransition(DualDisplayComposer.TransitionSpec(opening = false, rect = rect, iconRadius = iconRadiusOf(rect)))
+    }
+
     fun goGrid() {
+        prepareClose()
         val grid = if (gridDisplayId >= 0) gridDisplayId else appDisplayId
         val pkg = appContextRef?.packageName ?: return
         Bg.run("go-grid") {
@@ -2284,6 +2454,7 @@ object VirtualLauncher {
             ChatMode.restore { logSink?.invoke(it) }
         }
         composer?.requestActiveApp(appHiDisplayId >= 0 && grid == appHiDisplayId)
+        appAreaDisplay = grid
         // A hint on the desktop is meaningless (the top is not a third-party app), so collapse it directly
         LetterboxHintController.clear()
     }
@@ -2339,6 +2510,7 @@ object VirtualLauncher {
         syncDashboard(true)
         goGrid()
         composer?.requestActiveApp(appHiDisplayId >= 0 && gridDisplayId == appHiDisplayId)
+        appAreaDisplay = gridDisplayId
         logSink?.invoke("LAUNCHER: dashboard mode (map tile + music card)")
     }
 
@@ -3183,7 +3355,11 @@ object VirtualLauncher {
         return requested.none { it in after }
     }
 
-    fun showRecentApps(context: Context) {
+    /** [origin]: the button that opened it (stream coordinates); background apps grow out of it like an app does. */
+    fun showRecentApps(
+        context: Context,
+        origin: android.graphics.RectF? = null,
+    ) {
         val display = gridDisplayId.takeIf { it >= 0 } ?: return
         dashboardUserDragging = false
         dashboardPageAnimating = false
@@ -3193,6 +3369,7 @@ object VirtualLauncher {
         notifyDashboard()
         composer?.setTileLayout(DualDisplayComposer.TileLayout.HIDDEN)
         composer?.requestActiveApp(display == appHiDisplayId)
+        appAreaDisplay = display
         val options =
             android.app.ActivityOptions
                 .makeBasic()
@@ -3200,6 +3377,7 @@ object VirtualLauncher {
         context.startActivity(
             android.content.Intent(context, RecentAppsActivity::class.java).apply {
                 addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                origin?.let { putExtra(RecentAppsActivity.EXTRA_ORIGIN, floatArrayOf(it.left, it.top, it.right, it.bottom)) }
             },
             options.toBundle(),
         )
@@ -3377,7 +3555,14 @@ object VirtualLauncher {
             composer?.setTileLayout(DualDisplayComposer.TileLayout.HIDDEN)
             // The compositor switches to the target display (supersampled display waits for its first frame; native display switches
             // instantly)
+            val origin = takeLaunchOrigin(component.packageName)
+            composer?.prepareTransition(
+                DualDisplayComposer.TransitionSpec(opening = true, rect = origin, iconRadius = iconRadiusOf(origin)),
+            )
             composer?.requestActiveApp(targetDisplay == appHiDisplayId)
+            appAreaDisplay = targetDisplay
+            frontPackage = component.packageName
+            refreshDockSolid()
             composer?.animateAppEntry()
             // When the app is already running and was brought forward by the system with its old configuration: probe once after launch
             // whether it is still
@@ -3658,6 +3843,56 @@ object VirtualLauncher {
      * the orientation policy never took effect, and Toutiao rotated the whole AppHi display to portrait). Hence read-back verification is
      * required after writing.
      */
+
+    /** Density the app display was created with this session (the automatic app size). */
+    @Volatile
+    private var appAutoDensity = 0
+
+    /**
+     * The user changed the app size of this car (Display page): the app display gets its new density now; apps on it
+     * redraw with their new layout.
+     */
+    fun onAppSizeChanged() {
+        val display = appDisplayId
+        if (display < 0) return
+        Bg.run("app-density") { applyAppDensity(display) }
+    }
+
+    /**
+     * Ordinary apps on a wide, low car screen see a tablet (issue #3: 1280x480 left about 1050 x 430 dp, Spotify drew its
+     * tablet layout). A larger size per car makes them look like a phone in landscape. Set or reset on every connection:
+     * a `wm density` override stays with the display's unique id. Pixels and touch are unchanged.
+     */
+    private fun applyAppDensity(display: Int) {
+        val auto = appAutoDensity
+        if (display < 0 || auto <= 0) return
+        val scale =
+            appContextRef?.let {
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .appScale(it)
+            }
+        val want = scale?.let { (auto * it).toInt().coerceIn(120, 640) }?.takeIf { it != auto }
+
+        fun current() =
+            Regex("""Override density: (\d+)""")
+                .find(Shell.exec("wm density -d $display", timeoutMs = 3000).output)
+                ?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+        if (current() == want) return
+        if (want == null) {
+            Shell.exec("wm density reset -d $display", timeoutMs = 3000)
+        } else {
+            Shell.exec("wm density $want -d $display", timeoutMs = 3000)
+        }
+        val after = current()
+        logSink?.invoke(
+            "LAUNCHER: app display density -> ${after ?: "automatic $auto"}dpi" +
+                (scale?.let { " (app size ${(it * 100).toInt()}%)" } ?: "") +
+                if (after != want) " (not applied)" else "",
+        )
+    }
+
     private fun applyIgnoreOrientationRequest(vararg ids: Int) {
         val targets = ids.filter { it >= 0 }
         if (targets.isEmpty()) return

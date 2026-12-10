@@ -185,9 +185,12 @@ private fun AlertCard(
     host: TemplateHost,
     modifier: Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(alert) {
-        if (alert.durationMillis > 0) {
-            delay(alert.durationMillis)
+        // The driver's choice wins over the app's own duration (Map settings, CarUiMaps.alertSeconds)
+        val millis = CarUiMaps.alertMillis(context, alert.durationMillis)
+        if (millis > 0) {
+            delay(millis)
             runCatching { alert.callbackDelegate?.sendCancel(AlertCallback.REASON_TIMEOUT, host.done) }
             conn.dismissAlert()
         }

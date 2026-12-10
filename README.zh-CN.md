@@ -54,11 +54,15 @@ Google 地图和 Waze（用 Morphe 打补丁）会显示它们的 Android Auto �
 
 版面会按车机分辨率自动调整：宽屏左右分屏，窄屏把 Dock 移到底部，让地图有更多空间。
 
-| 1280×720（16:9） | 960×540（16:9） |
-| :---: | :---: |
-| <img src="docs/screenshots/car-1280x720.png" alt="1280×720"> | <img src="docs/screenshots/car-960x540.png" alt="960×540"> |
-| **800×480（5:3）** | **1280×480（8:3）** |
-| <img src="docs/screenshots/car-800x480.png" alt="800×480"> | <img src="docs/screenshots/car-1280x480.png" alt="1280×480"> |
+| 分辨率 | 普通 Dock | 浮动 Dock |
+| :---: | :---: | :---: |
+| **1920×720**<br>8:3 | <img src="docs/screenshots/car-1920x720.png" alt="1920×720 普通 Dock"> | <img src="docs/screenshots/car-1920x720-floating.png" alt="1920×720 浮动 Dock"> |
+| **1280×720**<br>16:9 | <img src="docs/screenshots/car-1280x720.png" alt="1280×720 普通 Dock"> | <img src="docs/screenshots/car-1280x720-floating.png" alt="1280×720 浮动 Dock"> |
+| **960×540**<br>16:9 | <img src="docs/screenshots/car-960x540.png" alt="960×540 普通 Dock"> | <img src="docs/screenshots/car-960x540-floating.png" alt="960×540 浮动 Dock"> |
+| **800×480**<br>5:3 | <img src="docs/screenshots/car-800x480.png" alt="800×480 普通 Dock"> | <img src="docs/screenshots/car-800x480-floating.png" alt="800×480 浮动 Dock"> |
+| **1280×480**<br>8:3 | <img src="docs/screenshots/car-1280x480.png" alt="1280×480 普通 Dock"> | <img src="docs/screenshots/car-1280x480-floating.png" alt="1280×480 浮动 Dock"> |
+
+「浮动 Dock」选项（设置 > Dock）让 Dock 在仪表盘和主屏幕上变成悬浮的胶囊；全屏 App 旁边会变回贴边的普通 Dock。
 
 ### 手机
 
@@ -71,6 +75,9 @@ Google 地图和 Waze（用 Morphe 打补丁）会显示它们的 Android Auto �
 
 - **仪表板**：地图与音乐分屏，地图可直接操作，往左拖进入应用页。版面按屏幕调整（宽屏左右分屏，窄屏 Dock 在底部）。
 - **地图**：可用任何已安装的 App；打过补丁的 Google 地图与 Waze 会显示 Android Auto 车机界面（[说明](#google-地图与-waze-的-android-auto-车机界面)）。
+- **Dock**：在侧边或底部，可选浮动样式；媒体与音量卡片，时钟与状态图标可调大小与位置。
+- **动画**：App 从图标放大打开、缩回图标关闭，跟 CarPlay 一样。
+- **每台车的设置**：显示与连接设置、App 大小、地图大小按车分别记住。
 - **声音与麦克风**：播放的声音直接送到车机，无需授权弹窗；App 录音时改用车机麦克风。
 - **通话**：普通电话、WhatsApp、Telegram、微信的通话显示在仪表板，可接听、挂断；网络通话的声音从车机播放。
 - **仪表与 HUD**：转弯导航、车道与正在播放的歌曲发送到仪表、抬头显示器或仪表副屏。
@@ -99,7 +106,6 @@ Google 地图和 Waze（用 Morphe 打补丁）会显示它们的 Android Auto �
 
 - 只在测试台验证过的功能（通话、仪表副屏、HEVC、旋钮操控、锁屏投屏）做实车验证
 - 通话改走车机的电话音频通道，取代目前的语音识别通道
-- 更像 CarPlay 的动画：统一的弹簧曲线、从图标放大打开应用
 - 还没有应用播放时，音乐卡片也显示上次播放的歌曲
 
 ## 要求
@@ -150,6 +156,9 @@ DroidCar 目前主要在以下测试台上开发与验证，实车测试仍在�
 实车：
 
 - **丰田 RAV4**（DENSO TEN T2 车机），Android Auto 无线：画面、触控、媒体音频、Waze 车机画面与车机的昼夜信号均正常（2026 年 12 月）。这台车的 CarPlay 目前还连不上。
+- **宝马 118i F20**（iDrive 6，NBT Evo），CarPlay：画面、触控、App 与车子重启后自动重连均正常（2026 年 12 月）。需从车机菜单配对（移动设备 > 新设备）。
+- **大众途观 L**，CarPlay：画面与触控可用几分钟，连接仍会中断，处理中。
+- **凯迪拉克 CT5**，CarPlay：画面与触控可用，约 20 秒后中断，修复待实车测试。
 
 标注「尚未实车测试」的功能只在上述测试台验证过。
 
@@ -205,6 +214,9 @@ DroidCar 的 CarPlay 为独立实现。部分其他协议的代码依授权移�
 | [MeshHun/carlife_pc_tool](https://github.com/MeshHun/carlife_pc_tool) | CarLife 车机模拟器 | 车机端握手顺序、测试台 |
 | [xhcoding1998/Carlink](https://github.com/xhcoding1998/Carlink) | ICCOA CarLink 接收端 | 无线网络类型、通道方向 |
 | [PiggyBackBayonet/MiAuto](https://github.com/PiggyBackBayonet/MiAuto)（AGPL-3.0） | ICCOA 车机端 | 真机行为记录 |
+| [cfraz89/slipstream](https://github.com/cfraz89/slipstream) | Android 无线 CarPlay | 由谁发起蓝牙连接、严格车机要的 HEVC 格式 |
+| [fw867/hypercar](https://github.com/fw867/hypercar)（GPL-3.0） | Android 无线 CarPlay | 宝马蓝牙与配对行为 |
+| [wangxso/mcarplay](https://github.com/wangxso/mcarplay) | Android 无线 CarPlay | WiFi 隧道与大众连接特性 |
 
 ### 依赖库
 

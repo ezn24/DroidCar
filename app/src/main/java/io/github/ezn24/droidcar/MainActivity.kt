@@ -3075,41 +3075,12 @@ class MainActivity : AppCompatActivity() {
         buildWallpaperStrips()
     }
 
-    /** The "Car" page settings menu: the same [SettingsMenus] as the head-unit two-pane layout, opening the shared content pages. */
+    /** Car tab actions that open something outside the settings pages (the pages themselves are routed by the Car tab). */
     private fun buildCarMenu() {
-        val entries = mutableListOf<io.github.ezn24.droidcar.phone.MenuEntry>()
-        for (item in io.github.ezn24.droidcar.launcher.settings.SettingsMenus.ALL) {
-            entries +=
-                io.github.ezn24.droidcar.phone
-                    .MenuEntry(item.iconRes, item.title, item.desc) { ui.route = item.id }
+        ui.onSetupGuide = {
+            startActivity(Intent(this, io.github.ezn24.droidcar.setup.SetupActivity::class.java))
         }
-        // Head units that connected, per protocol, and their own settings
-        entries +=
-            io.github.ezn24.droidcar.phone.MenuEntry(
-                R.drawable.ic_car,
-                getString(R.string.known_cars_title),
-                getString(R.string.known_cars_desc),
-            ) { ui.route = io.github.ezn24.droidcar.phone.KNOWN_CARS_ROUTE }
-        // Setup guide: run the first-time flow again
-        entries +=
-            io.github.ezn24.droidcar.phone.MenuEntry(
-                R.drawable.ic_info_circle,
-                getString(R.string.setup_menu_title),
-                getString(R.string.setup_menu_desc),
-            ) {
-                startActivity(Intent(this, io.github.ezn24.droidcar.setup.SetupActivity::class.java))
-            }
-        // Android Auto: certificates for head units that only accept Google's
-        entries +=
-            io.github.ezn24.droidcar.phone.MenuEntry(
-                R.drawable.ic_car,
-                getString(R.string.aa_cert_title),
-                getString(R.string.aa_cert_desc),
-            ) {
-                showAaCertificates()
-            }
-        ui.carMenu.clear()
-        ui.carMenu.addAll(entries)
+        ui.onAaCertificates = { showAaCertificates() }
     }
 
     override fun onResume() {

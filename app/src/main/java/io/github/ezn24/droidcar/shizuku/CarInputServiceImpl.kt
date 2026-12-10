@@ -836,6 +836,10 @@ class CarInputServiceImpl(
 
     override fun forgetBond(address: String): String = discoverable.forgetBond(address)
 
+    override fun setSlowDisplayRefreshRate(hz: Float) {
+        VirtualDeviceSession.slowRefreshRate = hz.coerceIn(15f, 60f)
+    }
+
     override fun recorderRoutes(): String =
         try {
             // getClientPackageName is @hide; real names need MODIFY_AUDIO_ROUTING, which shell holds

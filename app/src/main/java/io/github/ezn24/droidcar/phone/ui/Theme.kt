@@ -29,11 +29,12 @@ import androidx.compose.ui.unit.sp
 private val BaseTypography = Typography()
 
 /**
- * Balanced line breaking: lines of a paragraph get similar lengths, so a Chinese description does not end on a
- * line of one or two characters (the greedy default filled every line and left that orphan).
+ * High-quality line breaking: lines are filled and only the last one is kept from ending on one or two characters.
+ * Balanced (until 2026-12-10) evened the lines out, so descriptions next to a switch or chevron wrapped at about
+ * half the width (user report: "字排版不合理").
  */
 private val Balanced =
-    LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
+    LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
 
 /**
  * For long multi-paragraph text (dialog messages, step lists): Balanced evens a paragraph's lines out, which on long
@@ -107,3 +108,91 @@ fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 
 @Composable
 @ReadOnlyComposable
 fun cardFill(): Color = MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp)
+
+private fun isCjk(c: Char) = c.code in 0x2E80..0x9FFF || c.code in 0xF900..0xFAFF || c.code in 0xFF00..0xFFEF && c.isLetterOrDigit()
+
+private fun isWordChar(c: Char) = c.isLetterOrDigit() && !isCjk(c)
+
+/**
+ * Keeps the last two words of a text on one line: a CJK paragraph otherwise may end on a line of one character
+ * ("可" / "用"), and a bracket may be split inside ("（實" / "驗）", "（需" / "Shizuku）") (user report 2026-12-10).
+ * Word joiners go between those characters and a space between them becomes a no-break space; a long last word
+ * (an intent action, a path) is left alone, it may need the break.
+ */
+fun keepTail(text: String): String {
+    var end = text.length
+    while (end > 0 && !text[end - 1].isLetterOrDigit()) end--
+    if (end < 2) return text
+
+    fun unitStart(e: Int): Int {
+        if (isCjk(text[e - 1])) return e - 1
+        var s = e
+        while (s > 0 && isWordChar(text[s - 1])) s--
+        return s
+    }
+    val last = unitStart(end)
+    if (end - last > 12) return text
+    var p = last
+    while (p > 0 && !text[p - 1].isLetterOrDigit()) {
+        if (text[p - 1] == '\n') return text
+        p--
+    }
+    if (p == 0) return text
+    var first = unitStart(p)
+    if (p - first > 12) return text
+    // A short bracket that closes the text stays whole ("（需已連線）")
+    val open = maxOf(text.lastIndexOf('（', first), text.lastIndexOf('(', first))
+    if (open >= 0 && first - open <= 10 && text.indexOfAny(charArrayOf('）', ')'), open) >= end) first = open + 1
+    val out = StringBuilder(text.length + 16).append(text, 0, first)
+    for (i in first until text.length) {
+        val c = text[i]
+        if (i > first) {
+            val prev = text[i - 1]
+            val bothWord = isWordChar(prev) && isWordChar(c)
+            if (!bothWord && !c.isLowSurrogate() && c != ' ' && prev != ' ') out.append('⁠')
+        }
+        out.append(if (c == ' ') ' ' else c)
+    }
+    return out.toString()
+}
+
+/**
+ * Descriptive text without full-width punctuation (user decision 2026-12-10): "，" and "；" become a space so the
+ * clause flows on, each inner "。" and each " · " starts a new line and a closing "。" is dropped. Breaking at every comma (tried the
+ * same day) turned long notes into a column of short lines. English (half-width) text is left as written.
+ */
+
+/**
+ * Row descriptions and the hero line, one clause per line (`clauseLines`): a clause too long for one line splits into
+ * two of similar length instead of leaving "靜音" alone under a full line.
+ */
+val CenteredBreak =
+    LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Default)
+
+fun descriptionText(text: String): String =
+    text
+        .trimEnd()
+        .removeSuffix("。")
+        .split('。')
+        .flatMap { splitDots(it) }
+        .map { it.replace(Regex("\\s*[，；]\\s*"), " ").trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n") { keepTail(it) }
+
+/**
+ * Short centred text (the hero line): one clause per line, so "與車機藍牙完成配對後" and "點選下方按鈕發起無線連線"
+ * sit on their own lines instead of leaving "連線" alone under a full line (user report 2026-12-10).
+ */
+fun clauseLines(text: String): String =
+    text
+        .split('，', '；', '。')
+        .flatMap { splitDots(it) }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString("\n") { keepTail(it) }
+
+/** "·" lists of short words ("測試範圍 · 駕駛風險 · 系統許可權") stay on one line; longer parts get a line each. */
+private fun splitDots(text: String): List<String> {
+    val parts = text.split('·').map { it.trim() }.filter { it.isNotEmpty() }
+    return if (parts.all { it.length <= 6 }) listOf(parts.joinToString(" · ")) else parts
+}

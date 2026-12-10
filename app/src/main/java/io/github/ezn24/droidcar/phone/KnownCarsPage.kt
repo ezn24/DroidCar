@@ -127,7 +127,8 @@ internal fun MapScaleList(carKey: String) {
     val list = apps ?: return
     if (list.isEmpty()) {
         androidx.compose.material3.Text(
-            stringResource(R.string.car_ui_scale_none),
+            io.github.ezn24.droidcar.phone.ui
+                .descriptionText(stringResource(R.string.car_ui_scale_none)),
             style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
         )
         return

@@ -2,6 +2,7 @@ package io.github.ezn24.droidcar.phone
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
@@ -51,7 +52,7 @@ import io.github.ezn24.droidcar.ui.WallpaperStore
  * - layout = [DashLayout.resolve] of the preference and that canvas (a wide car is always side by side);
  * - dock = 48 dp at the dock density (126 px per 540 px of short side) x the width setting, x0.72 at the bottom;
  *   side strip: clock on top, apps, Home at the bottom; bottom bar: Home, apps, clock on the right;
- * - margins 16 px, gap 24 px, corners 24 px per 720 px of short side; map share from the music card's fixed shape;
+ * - margins 10 px, gap 10 px, corners 24 px per 720 px of short side; map share from the music card's fixed shape;
  * - the music card and the dock are frosted glass over the wallpaper (the blur setting), the dock tinted by its scrim.
  */
 @Composable
@@ -60,6 +61,8 @@ fun CarPreview(
     dockWidthPercent: Int = 100,
     dockScrim: Int = 20,
     dockBlur: Int = 40,
+    /** Floating dock (DockPrefs.floating): the pill over the desktop / dashboard, as DockPanel draws it on the car. */
+    dockFloating: Boolean = false,
     /** Dashboard layout preference to show; null = the saved one. */
     layoutPref: String? = null,
     swapped: Boolean = false,
@@ -114,8 +117,8 @@ fun CarPreview(
         val px = w / canvasW.toFloat()
         val short = minOf(canvasW, canvasH).toFloat()
         val metric = (short / 720f).coerceIn(0.4f, 3f)
-        val margin = px * 16f * metric
-        val gap = px * 24f * metric
+        val margin = px * 10f * metric
+        val gap = px * 10f * metric
         val corner = px * 24f * metric
         val dockScale = dockWidthPercent / 100f * if (layout == DashLayout.DOCK_BOTTOM) VirtualLauncher.BOTTOM_DOCK_FACTOR else 1f
         val thickness = px * maxOf(126f * short / 540f * dockScale, 80f * dockScale)
@@ -163,18 +166,36 @@ fun CarPreview(
             Tile(rect(cardStart, cardLen), corner, scheme.tertiaryContainer, scheme.onTertiaryContainer, R.drawable.ic_music)
         }
 
-        // Dock
-        val dockRect = if (dockBottom) arrayOf(0.dp, h - thickness, w, thickness) else arrayOf(0.dp, 0.dp, thickness, h)
+        // Dock: the strip, or the floating pill (margin off the screen edges, flush with the app area, round ends)
+        val dockRect =
+            when {
+                !dockFloating && dockBottom -> arrayOf(0.dp, h - thickness, w, thickness)
+                !dockFloating -> arrayOf(0.dp, 0.dp, thickness, h)
+                dockBottom -> arrayOf(margin, h - thickness, w - margin * 2, thickness - margin)
+                else -> arrayOf(margin, margin, thickness - margin, h - margin * 2)
+            }
+        val dockCorner = if (dockFloating) minOf(dockRect[2], dockRect[3]) / 2 else 0.dp
+        val rim = if (dockFloating) Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(dockCorner)) else Modifier
         if (showWallpaper) {
-            Glass(dockRect, 0.dp, backdrop, glassBlur, tint = dockScrim / 100f) {
+            Glass(dockRect, dockCorner, backdrop, glassBlur, tint = dockScrim / 100f) {
                 DockContent(dockBottom, dockRect[2], dockRect[3], thickness, Color.White)
+            }
+            if (dockFloating) {
+                Box(
+                    Modifier
+                        .offset(dockRect[0], dockRect[1])
+                        .size(dockRect[2], dockRect[3])
+                        .then(rim),
+                )
             }
         } else {
             Box(
                 Modifier
                     .offset(dockRect[0], dockRect[1])
                     .size(dockRect[2], dockRect[3])
-                    .background(scheme.surfaceContainerLow),
+                    .clip(RoundedCornerShape(dockCorner))
+                    .background(scheme.surfaceContainerLow)
+                    .then(rim),
             ) { DockContent(dockBottom, dockRect[2], dockRect[3], thickness, scheme.onSurfaceVariant) }
         }
 
