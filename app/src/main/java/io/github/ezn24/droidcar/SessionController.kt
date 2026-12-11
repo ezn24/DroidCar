@@ -1111,6 +1111,7 @@ object SessionController {
             )
             bluetoothClient?.stop()
             bluetoothServer?.resetAdapterHandoff()
+            dialAdapterIfItWaits(context, target?.address)
         } else {
             bluetoothClient?.start()
         }
@@ -1126,6 +1127,50 @@ object SessionController {
             )
         }
     }
+
+    @Volatile
+    private var adapterDialRound = 0
+
+    /**
+     * Two kinds of box carry adapter names. A smartBox (zz85's reference) calls the phone's `...cafe`. Carlinkit's
+     * two-in-one boxes (CPC200-CCPA, U2AC: lvalen91/CPC200-CCPA-Firmware-Dump) instead act as the car: they publish
+     * `...caff` and `ec884348-...` (CarPlay in the car) and wait for the phone, and keep only the first link that comes
+     * up (IAP2 or Android Auto's AAP), stopping the other listeners. A Heyincar `Auto_Link` box (issue #5) never called
+     * in 1.48.272. So a box that publishes `...caff`, or has not called within [ADAPTER_DIAL_AFTER_MS], is called like a
+     * head unit. (unverified with either box)
+     */
+    private fun dialAdapterIfItWaits(
+        context: Context,
+        address: String?,
+    ) {
+        val round = ++adapterDialRound
+        val caff = java.util.UUID.fromString("00000000-deca-fade-deca-deafdecacaff")
+        val publishesCaff =
+            address != null &&
+                context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                runCatching {
+                    (context.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager)
+                        .adapter
+                        .getRemoteDevice(address)
+                        .uuids
+                        ?.any { it.uuid == caff } == true
+                }.getOrDefault(false)
+        Bg.run("adapter-dial") {
+            if (!publishesCaff) Thread.sleep(ADAPTER_DIAL_AFTER_MS)
+            if (round != adapterDialRound || connectCancelled || !AdapterMode.active) return@run
+            if (BtSessionGate.inboundActive || BtSessionGate.sessionActive || isStreaming()) return@run
+            appendLog(
+                "ADAPTER: " +
+                    (if (publishesCaff) "the box publishes ...caff" else "the box has not called in ${ADAPTER_DIAL_AFTER_MS / 1000} s") +
+                    " - it may be one that waits for the phone (Carlinkit two-in-one boxes act as the car); calling it like a head unit",
+            )
+            AdapterMode.active = false
+            bluetoothClient?.start()
+        }
+    }
+
+    private const val ADAPTER_DIAL_AFTER_MS = 20_000L
 
     /** "Disconnect" (callable on any Activity instance - it acts on the real pipeline objects). */
 
