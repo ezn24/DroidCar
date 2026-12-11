@@ -872,6 +872,8 @@ object SessionController {
         val consumer: ConsumerKeys.KeyMap?,
         val phone: ConsumerKeys.KeyMap?,
         val touch: io.github.ezn24.droidcar.input.TouchReports.Format?,
+        /** Logical maximum of the touch X / Y inputs, see [io.github.ezn24.droidcar.input.TouchReports.logicalRange]. */
+        val touchRange: IntArray?,
     )
 
     /**
@@ -888,7 +890,18 @@ object SessionController {
                     ConsumerKeys.parseDescriptor(descriptor, ConsumerKeys.USAGE_PAGE_TELEPHONY),
                     io.github.ezn24.droidcar.input.TouchReports
                         .formatFromDescriptor(descriptor),
-                )
+                    io.github.ezn24.droidcar.input.TouchReports
+                        .logicalRange(descriptor),
+                ).also { c ->
+                    if (c.touch != null) {
+                        appendLog(
+                            "TOUCH: descriptor ${c.touch} range " +
+                                (c.touchRange?.let { "x 0-${it[0]} y 0-${it[1]}" } ?: "none") +
+                                " for view ${TouchRouter.viewWidth}x${TouchRouter.viewHeight} hex=" +
+                                descriptor.joinToString(" ") { "%02x".format(it) },
+                        )
+                    }
+                }
             }
         }
 
@@ -3416,7 +3429,16 @@ object SessionController {
                                                 // Touch format is decided by the device descriptor (Digitizer page + single-finger/multi-slot),
                                                 // and falls back to report length when no descriptor is available - not dependent on the head-unit model or uuid
                                                 val touchFormat = hidClass?.touch
-                                                TouchReports.parse(report, touchFormat)
+                                                TouchReports
+                                                    .parse(report, touchFormat)
+                                                    ?.map {
+                                                        io.github.ezn24.droidcar.input.TouchReports.toView(
+                                                            it,
+                                                            hidClass?.touchRange,
+                                                            TouchRouter.viewWidth,
+                                                            TouchRouter.viewHeight,
+                                                        )
+                                                    }
                                             } else {
                                                 null
                                             }

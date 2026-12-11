@@ -75,6 +75,77 @@ object TouchReports {
         return if (fingerCollections <= 1) Format.SINGLE_ABSOLUTE else Format.MULTI_SLOT
     }
 
+    /**
+     * Logical maximum of the X and Y inputs (Generic Desktop 0x30 / 0x31) as [maxX, maxY], or null when the descriptor
+     * declares neither. A head unit's touch values run over this range, not necessarily over the screen's pixels: the
+     * Cadillac CT5 (issue #4, 2026-12-10) sent x up to 3600 on a 1896 px wide screen, so taps landed far off.
+     */
+    fun logicalRange(descriptor: ByteArray): IntArray? {
+        var page = 0
+        var logicalMax = 0
+        val usages = ArrayList<Int>()
+        var maxX = 0
+        var maxY = 0
+        var index = 0
+        while (index < descriptor.size) {
+            val prefix = descriptor[index].toInt() and 0xFF
+            val size = prefix and 0x03
+            val type = (prefix shr 2) and 0x03
+            val tag = (prefix shr 4) and 0x0F
+            val dataBytes = if (size == 3) 4 else size
+            if (index + 1 + dataBytes > descriptor.size) break
+            var value = 0
+            for (offset in 0 until dataBytes) {
+                value = value or ((descriptor[index + 1 + offset].toInt() and 0xFF) shl (8 * offset))
+            }
+            index += 1 + dataBytes
+            when {
+                type == 1 && tag == 0x0 -> page = value
+                type == 1 && tag == 0x2 -> logicalMax = value
+                // Usage: a 4-byte one carries its own page in the high half
+                type == 2 && tag == 0x0 -> usages += if (dataBytes == 4) value else (page shl 16) or value
+                type == 0 -> {
+                    // Input main item: the pending usages take the current logical maximum
+                    if (tag == 0x8) {
+                        for (usage in usages) {
+                            when (usage) {
+                                0x10030 -> maxX = logicalMax
+                                0x10031 -> maxY = logicalMax
+                            }
+                        }
+                    }
+                    usages.clear()
+                }
+            }
+        }
+        return if (maxX > 0 || maxY > 0) intArrayOf(maxX, maxY) else null
+    }
+
+    /**
+     * Touch values in the head unit's view pixels. A range within 3 % of the view size (Audi, DiPlay: values are pixels)
+     * or more than 4x it (a nominal maximum on a report that still carries pixels) leaves the value as it is.
+     */
+    fun toView(
+        contact: Contact,
+        range: IntArray?,
+        viewW: Int,
+        viewH: Int,
+    ): Contact {
+        if (range == null) return contact
+
+        fun scale(
+            v: Int,
+            max: Int,
+            view: Int,
+        ): Int {
+            if (max <= 0 || view <= 0) return v
+            val ratio = max.toFloat() / view
+            if (ratio in 0.97f..1.03f || ratio > 4f || ratio < 0.25f) return v
+            return (v.toLong() * view / max).toInt()
+        }
+        return contact.copy(xPixels = scale(contact.xPixels, range[0], viewW), yPixels = scale(contact.yPixels, range[1], viewH))
+    }
+
     private fun countOccurrences(
         haystack: ByteArray,
         needle: ByteArray,

@@ -111,6 +111,16 @@ object TouchRouter {
     }
 
     /** Set at session setup: view (the head unit's advertised display) size -> stream (encode/virtual display) size. */
+
+    /** The head unit's view size in pixels (what touch values are mapped onto, see [TouchReports.toView]). */
+    @Volatile
+    var viewWidth = 0
+        private set
+
+    @Volatile
+    var viewHeight = 0
+        private set
+
     fun setCoordinateScale(
         viewW: Int,
         viewH: Int,
@@ -119,6 +129,8 @@ object TouchRouter {
         visible: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
     ) {
         this.visible = visible
+        viewWidth = viewW
+        viewHeight = viewH
         coordScaleX = if (viewW > 0) streamW.toFloat() / viewW else 1f
         coordScaleY = if (viewH > 0) streamH.toFloat() / viewH else 1f
     }

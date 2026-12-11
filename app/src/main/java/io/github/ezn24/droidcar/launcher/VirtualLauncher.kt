@@ -2941,7 +2941,8 @@ object VirtualLauncher {
             prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
             parkedMap?.takeIf { it.displayId != target }?.let { releaseParkedMap(it) }
             logSink?.invoke("MAP: resumed $pkg task #$id on display $target${if (display != target) " (from display $display)" else ""}")
-            if (display != target && target == mapDisplayId) fixMapBars(component, target)
+            // A task moved over from another display (the phone) is not restarted for its bars: it may be navigating, and a
+            // restart drops the route (Cadillac CT5, issue #4, 2026-12-10: Amap's guidance ended each time it came to the car)
             if (target == mapDisplayId) reopenStuckSplash(component, target)
             return true
         }
@@ -2989,6 +2990,12 @@ object VirtualLauncher {
             fun describe(a: LetterboxActivity) =
                 "${a.inner.width}x${a.inner.height} of ${a.full.width}x${a.full.height}, reason=${a.letterboxReason}"
             val before = read()?.takeIf { hasBars(it) } ?: return@run
+            // The app's own maximum aspect ratio: a new activity gets the same bars (Amap's phone app, 1325 of 1400 px on the
+            // CT5), and Amap came back from the restart in portrait
+            if (before.letterboxReason?.contains("ASPECT_RATIO") == true) {
+                logSink?.invoke("MAP: $pkg has black bars (${describe(before)}), left as is: the app limits its own width")
+                return@run
+            }
             val services = Shell.exec("dumpsys activity services ${pkg.asShellArgument()}", timeoutMs = 4000)
             if (!services.ok || services.output.contains("isForeground=true")) {
                 logSink?.invoke("MAP: $pkg has black bars (${describe(before)}), left as is: it may be navigating")
