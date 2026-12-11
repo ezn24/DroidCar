@@ -220,6 +220,15 @@
     <string name="logs_copied">已复制 %1$d 字符日志</string>
     <string name="advice_restart_car">车机一直挂断。请把车辆或车机屏幕关掉再打开，DroidCar 保持运行</string>
     <string name="advice_pair_again">车机没有启动 CarPlay。请在车机和手机两边都删除配对，让 DroidCar 保持等待连接，再重新配对；车机能搜索手机的话，从车机那边配对。车机询问时选 Apple CarPlay</string>
+    <string name="advice_pair_again_aa">车机没有启动 CarPlay。有些车在配对时自己判断用 CarPlay 还是 Android Auto，手机装着 Android Auto 时可能被当成 Android Auto 手机。请先在系统设置的应用里停用 Android Auto（不用卸载），再在车机和手机两边都删除配对，让 DroidCar 保持等待连接，然后重新配对。连上后可以再启用 Android Auto</string>
+    <string name="repair_title">以 CarPlay 手机重新配对</string>
+    <string name="repair_message">车机一直没有启动 CarPlay。有些车在配对时自己判断用 CarPlay 还是 Android Auto，手机装着 Android Auto 时可能被当成 Android Auto 手机。DroidCar 可以先停用 Android Auto（不会卸载），并删除手机这边和车机的配对，再重新配对。投屏连上后、或你结束连接时，Android Auto 会自动重新启用</string>
+    <string name="repair_go">停用并重新配对</string>
+    <string name="repair_not_now">暂不</string>
+    <string name="repair_failed">没能停用 Android Auto，请确认 Shizuku 正在运行，或在系统设置的应用里手动停用</string>
+    <string name="repair_next_title">在车机上删除这台手机</string>
+    <string name="repair_next_message">Android Auto 已停用，手机这边的配对已删除。请在车机的蓝牙设备列表里删除这台手机，打开车机添加新设备的页面，然后在这里选择车机重新配对。DroidCar 会保持等待连接</string>
+    <string name="repair_choose_car">选择车机</string>
     <string name="advice_pair_from_car">车机已删除这台手机，DroidCar 撤回了它拨号时意外触发的配对（车机不在配对等待时配对，车机只当普通手机）。请先在车机的“移动设备”里选“新增设备”，让车机进入配对等待；车机列表里有这台手机就从车机选，没有就在手机蓝牙设置里选车机。车机询问时选 Apple CarPlay。DroidCar 保持等待</string>
     <string name="advice_car_linked">车机已连上手机蓝牙，CarPlay 可能要一分钟左右才启动，请保持等待，不要取消</string>
     <string name="btcap_title">蓝牙记录</string>

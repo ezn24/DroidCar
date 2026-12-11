@@ -9,6 +9,18 @@ import android.net.Uri
  * app's preferences screen, else its app info page; null when Android Auto is not installed. Shared by the home page
  * help and the setup guide.
  */
+
+/**
+ * Whether the phone's own Android Auto is installed and not disabled. A car that decides at pairing between CarPlay and
+ * Android Auto (Toyota RAV4, no menu for it) may see its Bluetooth service and take the phone for an Android Auto phone,
+ * so it never calls DroidCar's CarPlay service (inferred, 2026-12-11; slipstream: a car decides from the phone's services
+ * right after bonding).
+ */
+fun androidAutoEnabled(context: Context): Boolean {
+    val info = runCatching { context.packageManager.getApplicationInfo("com.google.android.projection.gearhead", 0) }.getOrNull()
+    return info?.enabled == true
+}
+
 fun androidAutoSettingsIntent(context: Context): Intent? {
     val pkg = "com.google.android.projection.gearhead"
     val pm = context.packageManager

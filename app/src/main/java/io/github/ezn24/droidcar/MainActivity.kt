@@ -160,6 +160,51 @@ class MainActivity : AppCompatActivity() {
     /**
      * Attach registration: log resume (including history of an existing session when re-entering after swiping the UI away) + SSID backfill.
      */
+    private val repairOfferRef: () -> Unit = { runOnUiThread { if (!isFinishing && !isDestroyed) showCarPlayRepairOffer() } }
+
+    /**
+     * "Pair again as a CarPlay phone" ([io.github.ezn24.droidcar.bt.CarPlayRepair]): asked once per connection when the
+     * car never started CarPlay while the phone's own Android Auto is on. Android Auto is only disabled after this yes.
+     */
+    private fun showCarPlayRepairOffer() {
+        DarkMessageDialog.show(
+            activity = this,
+            title = getString(R.string.repair_title),
+            message = getString(R.string.repair_message),
+            actions =
+                listOf(
+                    DarkMessageDialog.Action(getString(R.string.repair_not_now)) {},
+                    DarkMessageDialog.Action(getString(R.string.repair_go), DarkMessageDialog.Emphasis.PRIMARY) {
+                        val car = TargetDevicePrefs.get(this)?.address
+                        Bg.run("carplay-repair") {
+                            val ok =
+                                io.github.ezn24.droidcar.bt.CarPlayRepair
+                                    .start(this, car, SessionController::appendLog)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                if (!ok) {
+                                    snack(getString(R.string.repair_failed), 6_000L)
+                                    return@runOnUiThread
+                                }
+                                DarkMessageDialog.show(
+                                    activity = this,
+                                    title = getString(R.string.repair_next_title),
+                                    message = getString(R.string.repair_next_message),
+                                    actions =
+                                        listOf(
+                                            DarkMessageDialog.Action(
+                                                getString(R.string.repair_choose_car),
+                                                DarkMessageDialog.Emphasis.PRIMARY,
+                                            ) { showTargetPicker() },
+                                        ),
+                                )
+                            }
+                        }
+                    },
+                ),
+        )
+    }
+
     private val uiHintSinkRef: (String) -> Unit = { message ->
         runOnUiThread { if (!isFinishing && !isDestroyed) snack(message, 6_000L) }
     }
@@ -1088,6 +1133,7 @@ class MainActivity : AppCompatActivity() {
         SessionController.logListener = logListener
         // Important connect-flow hints (WiFi off / hotspot join limits etc.) are shown as a long Snackbar
         SessionController.uiHintSink = uiHintSinkRef
+        SessionController.repairOfferSink = repairOfferRef
         // Join-hotspot confirmation dialog: continue auto-join / open WLAN settings to connect manually.
         // cancel() on cancel-connect closes it (triggers onChoice(null) -> the flow checks the cancel flag and aborts)
         SessionController.dialogSink = { spec, onChoice ->
@@ -2673,6 +2719,11 @@ class MainActivity : AppCompatActivity() {
                 return@run
             }
 
+            // Android Auto switched off for "pair again" by a run that died before it could switch it back on
+            if (!SessionController.isSessionRunning()) {
+                io.github.ezn24.droidcar.bt.CarPlayRepair
+                    .restore(this, "left off by an earlier run", SessionController::appendLog)
+            }
             val letterbox =
                 Regex("Aspect ratio:\\s*([0-9.]+)")
                     .find(sh("cmd window get-letterbox-style"))
@@ -3136,6 +3187,7 @@ class MainActivity : AppCompatActivity() {
         // for an explicit disconnect use the "Disconnect" button (any instance can reach the real pipeline).
         if (SessionController.logListener === logListener) SessionController.logListener = null
         if (SessionController.uiHintSink === uiHintSinkRef) SessionController.uiHintSink = null
+        if (SessionController.repairOfferSink === repairOfferRef) SessionController.repairOfferSink = null
         SessionController.dialogSink = null
         if (SessionController.ssidSink === ssidSink) SessionController.ssidSink = null
     }

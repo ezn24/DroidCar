@@ -102,6 +102,11 @@ object SessionHooks {
     fun onConnected(context: Context) {
         connectedFired = true
         val app = context.applicationContext
+        io.github.ezn24.droidcar.bt.CarPlayRepair.restore(
+            app,
+            "a projection connected",
+            io.github.ezn24.droidcar.SessionController::appendLog,
+        )
         hidePhoneTasks(app, true)
         io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = true
         Bg.run("hook-connected") {

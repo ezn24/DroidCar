@@ -712,6 +712,15 @@ object SessionController {
     @Volatile
     var uiHintSink: ((String) -> Unit)? = null
 
+    /**
+     * Offers "pair again as a CarPlay phone" ([io.github.ezn24.droidcar.bt.CarPlayRepair]): set by the phone UI, called
+     * once per connection when the car never started CarPlay while the phone's own Android Auto is on.
+     */
+    var repairOfferSink: (() -> Unit)? = null
+
+    @Volatile
+    private var repairOffered = false
+
     /** Dialog spec (two-button questions such as the join-hotspot confirmation). */
     data class DialogSpec(
         val title: String,
@@ -802,7 +811,18 @@ object SessionController {
                         val text =
                             when (advice) {
                                 io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.RESTART_CAR -> R.string.advice_restart_car
-                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_AGAIN -> R.string.advice_pair_again
+                                io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_AGAIN ->
+                                    if (io.github.ezn24.droidcar.aa
+                                            .androidAutoEnabled(context)
+                                    ) {
+                                        if (!repairOffered) {
+                                            repairOffered = true
+                                            repairOfferSink?.invoke()
+                                        }
+                                        R.string.advice_pair_again_aa
+                                    } else {
+                                        R.string.advice_pair_again
+                                    }
                                 io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.PAIR_FROM_CAR -> R.string.advice_pair_from_car
                                 io.github.ezn24.droidcar.bt.LinkOrderPolicy.Advice.CAR_LINKED -> R.string.advice_car_linked
                             }
@@ -1003,6 +1023,16 @@ object SessionController {
             "SESSION: connecting with protocol ${protocol.name}" +
                 if (protocolOverride != null) " (the one this car last connected with)" else "",
         )
+        repairOffered = false
+        if (protocol.carPlay &&
+            io.github.ezn24.droidcar.aa
+                .androidAutoEnabled(context)
+        ) {
+            appendLog(
+                "BT: the phone's own Android Auto is installed and enabled - a car that decides at pairing between CarPlay " +
+                    "and Android Auto may take this phone for an Android Auto phone",
+            )
+        }
         if (protocol.carLife) {
             io.github.ezn24.droidcar.carlife.CarLifeController
                 .start(context)
@@ -1146,6 +1176,11 @@ object SessionController {
         context: Context,
         byUser: Boolean = false,
     ) {
+        // The user gave up on the attempt: Android Auto, switched off to pair again, comes back
+        if (byUser) {
+            io.github.ezn24.droidcar.bt.CarPlayRepair
+                .restore(context, "the connection was ended", ::appendLog)
+        }
         val hadProjection = CarPlayService.mediaProjection != null
         if (!keepOtherProtocols) otherProtocolWaiting = false
         // CarLife follows the same connect / disconnect switch; an internal CarPlay teardown leaves a running

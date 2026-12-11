@@ -220,6 +220,15 @@
     <string name="logs_copied">Copied %1$d characters of logs</string>
     <string name="advice_restart_car">The car keeps ending the connection. Switch the car or its screen off and on, and leave DroidCar running</string>
     <string name="advice_pair_again">The car did not start CarPlay. Delete the pairing on both sides, leave DroidCar waiting and pair again; if the car can search for phones, pair from the car. If the car asks, choose Apple CarPlay</string>
+    <string name="advice_pair_again_aa">The car did not start CarPlay. Some cars decide between CarPlay and Android Auto when they pair, and with Android Auto on the phone they may take it for an Android Auto phone. Disable Android Auto in the phone\'s app settings (no need to uninstall), delete the pairing on both sides, leave DroidCar waiting and pair again. You can enable Android Auto again once it connects</string>
+    <string name="repair_title">Pair again as a CarPlay phone</string>
+    <string name="repair_message">The car never started CarPlay. Some cars decide between CarPlay and Android Auto when they pair, and with Android Auto on the phone they may take it for an Android Auto phone. DroidCar can disable Android Auto (it stays installed), delete the phone\'s pairing with the car and pair again. Android Auto is enabled again once the car connects, or when you end the connection</string>
+    <string name="repair_go">Disable and pair again</string>
+    <string name="repair_not_now">Not now</string>
+    <string name="repair_failed">Could not disable Android Auto. Check that Shizuku is running, or disable it in the phone\'s app settings</string>
+    <string name="repair_next_title">Delete this phone in the car</string>
+    <string name="repair_next_message">Android Auto is disabled and the phone\'s pairing with the car is deleted. Delete this phone in the car\'s Bluetooth device list, open the car\'s add-device screen, then choose the car here to pair again. DroidCar keeps waiting for the connection</string>
+    <string name="repair_choose_car">Choose the car</string>
     <string name="advice_pair_from_car">The car had deleted this phone, so DroidCar took back the pairing its call set off (paired while the car is not waiting for a new device, it treats the phone as an ordinary one). In the car\'s mobile devices menu choose New device so it waits for pairing; pick this phone in the car\'s list if it is there, otherwise pick the car in the phone\'s Bluetooth settings. Choose Apple CarPlay if the car asks. Leave DroidCar waiting</string>
     <string name="advice_car_linked">The car\'s Bluetooth is connected. CarPlay may take about a minute to start: keep waiting and don\'t cancel</string>
     <string name="btcap_title">Bluetooth capture</string>
