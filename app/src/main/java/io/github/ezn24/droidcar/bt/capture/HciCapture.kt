@@ -411,7 +411,10 @@ class HciCapture(
                 hex == "ec884348cd4140a29727575d50bf1fd3" -> "CarPlay in the car"
                 hex == "4de17a0052cb11e6bdf40800200c9a66" -> "Android Auto"
                 hex.endsWith("00001000800000805f9b34fb") -> shortName(hex.substring(4, 8).toInt(16))
-                else -> hex.take(8)
+                // A Xiaomi on Android 13 (issue #5, 2026-12-11) showed one UUID and seven entries read as "00000000":
+                // zero bytes (a record cut short and padded?) or UUIDs of other apps cannot be told apart from 8 digits
+                hex.all { it == '0' } -> "empty entry"
+                else -> hex
             }
         }
 
