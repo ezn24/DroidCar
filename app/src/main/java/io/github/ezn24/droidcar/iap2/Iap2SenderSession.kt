@@ -1,5 +1,6 @@
 package io.github.ezn24.droidcar.iap2
 
+import io.github.ezn24.droidcar.bt.CfMotoPolicy
 import io.github.ezn24.droidcar.media.CarNowPlaying
 import io.github.ezn24.droidcar.nav.CarRouteGuidance
 import io.github.ezn24.droidcar.transport.Iap2LinkChannel
@@ -144,6 +145,7 @@ class Iap2SenderSession(
      * 0x5702->0x5703 and **needs to receive 0x5702 to bring up its AirPlay service**; a hard block by the list
      * ends in the "port 7000 ECONNREFUSED all the way" dead end (real-car log ruling, 2026-10-22).
      */
+    private var cfMotoEarlyAvailability = false
     private var wifiGen: ReceiverProfile.WifiGen = ReceiverProfile.WifiGen.UNKNOWN
 
     /**
@@ -318,8 +320,10 @@ class Iap2SenderSession(
         val declaresReceiveWifi =
             accessoryDeclaresReceive(Iap2MessageIds.REQUEST_ACCESSORY_WIFI_CONFIGURATION)
         val declaresSendWifi = accessoryDeclaresSend(Iap2MessageIds.ACCESSORY_WIFI_CONFIGURATION)
-        val legacyWifiExchange = wifiGen != ReceiverProfile.WifiGen.NEW
-        if (!legacyWifiExchange) {
+        val legacyWifiExchange = wifiGen != ReceiverProfile.WifiGen.NEW && !cfMotoEarlyAvailability
+        if (cfMotoEarlyAvailability) {
+            log("iap2 CFMOTO FA85: sending availability without the legacy WiFi wait")
+        } else if (!legacyWifiExchange) {
             log(
                 "iap2 head unit profile says NEW (BMW iD9 shape); skipping 0x5702, AP information comes from 0x4301" +
                     " (list declares receive=${declaresReceiveWifi ?: "unknown"} send=${declaresSendWifi ?: "unknown"})",
@@ -1489,6 +1493,13 @@ class Iap2SenderSession(
         // Param 7 (it can receive) tells us directly whether it recognizes 0x4300; key evidence for real-car debugging.
         val sends = params[6]?.value?.asU16List()
         val receives = params[7]?.value?.asU16List()
+        cfMotoEarlyAvailability =
+            CfMotoPolicy.earlyAvailability(
+                model,
+                params[0x14]?.value,
+                receives?.contains(Iap2MessageIds.CARPLAY_AVAILABILITY) == true,
+                sends?.contains(Iap2MessageIds.CARPLAY_START_SESSION) == true,
+            )
         if (sends != null) {
             // Later optional messages (0x6800/0x4301) are judged by this list for whether they will come, avoiding idle waits in
             // fixed windows
@@ -1552,7 +1563,7 @@ class Iap2SenderSession(
                         } ?: "unknown"
                     ) +
                     " -> this round " +
-                    if (profile.wifiGen == ReceiverProfile.WifiGen.NEW) {
+                    if (cfMotoEarlyAvailability || profile.wifiGen == ReceiverProfile.WifiGen.NEW) {
                         "no 0x5702 (waiting for " +
                             "0x4301)"
                     } else {

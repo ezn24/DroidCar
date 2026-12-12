@@ -802,7 +802,12 @@ class GridActivity : AppCompatActivity() {
     ) {
         if (panel.height <= 0) return
         val maxWidth = panel.width - (24 * resources.displayMetrics.density).toInt()
-        val side = minOf(panel.height / 3, maxWidth)
+        val side =
+            if (VirtualLauncher.splitVertical) {
+                minOf(panel.height / 2, (52 * resources.displayMetrics.density).toInt(), maxWidth)
+            } else {
+                minOf(panel.height / 3, maxWidth)
+            }
         val params = cover.layoutParams
         if (side <= 0 || params.width == side) return
         params.width = side
@@ -989,7 +994,8 @@ class GridActivity : AppCompatActivity() {
                     )
                 // Card margins stay relative to the app area: the dock strip is the page's own padding
                 container.setPadding(VirtualLauncher.gridContentInsetPx(), 0, 0, 0)
-                val panel = layoutInflater.inflate(R.layout.view_dashboard, container, false)
+                val layout = if (VirtualLauncher.splitVertical) R.layout.view_dashboard_portrait else R.layout.view_dashboard
+                val panel = layoutInflater.inflate(layout, container, false)
                 container.addView(panel)
                 DashboardHolder(container, panel)
             } else {

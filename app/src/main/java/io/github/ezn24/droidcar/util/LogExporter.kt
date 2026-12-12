@@ -108,7 +108,7 @@ object LogExporter {
             io.github.ezn24.droidcar.bt.capture.BluetoothCapture
                 .beforeCopy(context)
         }
-        return content(context, fallbackText, scope)
+        return LogCounters.format(content(context, fallbackText, scope))
     }
 
     private fun content(

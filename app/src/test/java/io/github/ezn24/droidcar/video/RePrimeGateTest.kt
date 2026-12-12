@@ -8,6 +8,16 @@ import org.junit.Test
 /** Re-prime ordering for adapter re-entry: config + IDR, and nothing of the old GOP after them. */
 class RePrimeGateTest {
     @Test
+    fun onlyVw4211AvcOptsIntoTheExtraConfig() {
+        assertTrue(RePrimeGate.needsVwConfig("VW4211", false))
+        assertTrue(RePrimeGate.needsVwConfig("vw4211", false))
+        assertFalse(RePrimeGate.needsVwConfig("VW4211", true))
+        assertFalse(RePrimeGate.needsVwConfig("VW42110", false))
+        assertFalse(RePrimeGate.needsVwConfig("VW4131", false))
+        assertFalse(RePrimeGate.needsVwConfig(null, false))
+    }
+
+    @Test
     fun framesPassUntouchedWithoutARequest() {
         val gate = RePrimeGate()
         assertEquals(RePrimeGate.Decision.SEND, gate.onFrame(keyFrame = false, nowMillis = 0))

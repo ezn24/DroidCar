@@ -7,6 +7,7 @@ import io.github.ezn24.droidcar.audio.AudioProfile
 import io.github.ezn24.droidcar.audio.AudioSender
 import io.github.ezn24.droidcar.audio.AudioTuning
 import io.github.ezn24.droidcar.bt.AdapterMode
+import io.github.ezn24.droidcar.bt.CfMotoPolicy
 import io.github.ezn24.droidcar.iap2.AdapterTransportId
 import io.github.ezn24.droidcar.iap2.Iap2Csm
 import io.github.ezn24.droidcar.iap2.Iap2MessageIds
@@ -105,7 +106,15 @@ class AirPlayClient(
     private val timingServer = TimingServer(log)
 
     /** Enabled after pair-verify: every later RTSP message is wrapped in encryption as a whole. */
+    @Volatile
     private var cipher: ControlCipher? = null
+
+    internal val keepCfMotoHandoff: Boolean
+        get() = CfMotoPolicy.keepHandoff(endpoint.ssid, cipher != null, cancelled)
+
+    internal var recoverCfMotoWifi: (() -> Boolean)? = null
+    private var rebindAttempted = false
+    private var networkMissing = false
 
     /** /info cached during the handshake (for audio negotiation: audioType/format/latency chosen from what the head unit declares). */
     @Volatile
@@ -261,7 +270,16 @@ class AirPlayClient(
                 runCatching { retryTick?.invoke(attempt) }
             }
             close()
+            networkMissing = false
             if (!ensureConnected(2_000)) {
+                val recover = recoverCfMotoWifi
+                if (networkMissing && recover != null && !rebindAttempted && !cancelled) {
+                    rebindAttempted = true
+                    log("CFMOTO: ENONET on the control connection, requesting a fresh WiFi binding")
+                    if (recover()) continue
+                    log("CFMOTO: WiFi recovery failed or the connection was cancelled")
+                    return null
+                }
                 if (attempt == 1 || attempt % 5 == 0) {
                     log(
                         "AIRPLAY: head unit AirPlay port not open (waiting for you to tap the phone icon on the head unit / the head unit to send a ctrl invite)... retry #$attempt",
@@ -1653,6 +1671,8 @@ class AirPlayClient(
         obtainIapLink().armMib3(detect)
     }
 
+    internal fun receiverModel(): String? = (negotiatedInfo?.get("model") as? String)?.trim()
+
     /** AirPlay version of the head unit: /info, else the endpoint (0x4301 / mDNS). */
     private fun receiverVersion(): String? = (negotiatedInfo?.get("sourceVersion") as? String) ?: endpoint.sourceVersion
 
@@ -2984,6 +3004,15 @@ class AirPlayClient(
 
     // ---- RTSP requests ----
 
+    private fun traceCfMotoClose(
+        client: Socket,
+        reason: String,
+    ) {
+        if (recoverCfMotoWifi != null) {
+            log("CFMOTO: control reader ended ($reason), localClosed=${client.isClosed} current=${client === socket} cancelled=$cancelled")
+        }
+    }
+
     private fun ensureConnected(timeoutMillis: Int = 5_000): Boolean {
         if (socket?.isConnected == true && socket?.isClosed == false) return true
         // Snapshot the endpoint and generation: the controller may swap the endpoint during connect (0x4301 arriving late);
@@ -3028,6 +3057,9 @@ class AirPlayClient(
                 log("AIRPLAY: TCP connected $activeHost:${target.airPlayPort} (local ${newSocket.localAddress.hostAddress})")
                 return true
             } catch (error: IOException) {
+                if (CfMotoPolicy.shouldRebind(target.ssid, error.message, rebindAttempted)) {
+                    networkMissing = true
+                }
                 failures += "$host (${error.message})"
             }
         }
@@ -3221,7 +3253,10 @@ class AirPlayClient(
             val chunk = ByteArray(8192)
             while (true) {
                 val count = input.read(chunk)
-                if (count < 0) break
+                if (count < 0) {
+                    traceCfMotoClose(client, "EOF")
+                    break
+                }
                 val encryption = cipher
                 if (encryption != null && !encryptedMode) {
                     // Switch point: clear the plaintext-side leftovers; from then on everything goes through frame decryption
@@ -3251,7 +3286,8 @@ class AirPlayClient(
                     dispatchResponse(parsed.statusLine, parsed.body, parsed.head)
                 }
             }
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            traceCfMotoClose(client, "${error.javaClass.simpleName}: ${error.message}")
         } finally {
             // Only the "current" reader thread clears the books: a reconnect swaps the socket and starts a new reader thread, and the old thread must not harm the new session
             if (generation == readerGeneration) {

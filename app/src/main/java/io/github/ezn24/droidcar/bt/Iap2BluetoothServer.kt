@@ -76,6 +76,9 @@ class Iap2BluetoothServer(
 
     private var serverSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val markerSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
+
+    @Volatile
+    private var cfMotoServices = false
     private val secondSocket: AtomicReference<BluetoothServerSocket?> = AtomicReference(null)
     private val linkOrder by lazy { LinkOrders.of(context) }
 
@@ -100,9 +103,20 @@ class Iap2BluetoothServer(
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
 
+    // Pairing can start the listener before the rider chooses a target.
+    @Synchronized
+    fun refreshTarget() {
+        if (!running || !hasPermission() || cfMotoServices == LinkOrderPolicy.isCfMoto(targetProvider()?.name)) return
+        val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter ?: return
+        publishSecondService(adapter)
+    }
+
     fun start(): Boolean {
         val wantedName = SDP_NAME
-        if (running) return true
+        if (running) {
+            refreshTarget()
+            return true
+        }
         if (!hasPermission()) {
             log("BT: missing BLUETOOTH_CONNECT permission")
             return false
@@ -121,7 +135,9 @@ class Iap2BluetoothServer(
             val listener = adapter.listenUsingRfcommWithServiceRecord(wantedName, IPHONE_IAP2_UUID)
             serverSocket.set(listener)
             running = true
-            if (!AdapterMode.active) linkOrder.published()
+            val phoneServices = AdapterMode.needsPhoneServices(AdapterMode.active, targetProvider()?.name)
+            if (phoneServices) linkOrder.published()
+            if (phoneServices && AdapterMode.active) log("ADAPTER: Heyincar listener ready for outbound fallback")
             // toString() looks like "ServerSocket: Type: TYPE_RFCOMM Channel: N": the reference implementation
             // uses channel 4 on the smartBox, and the channel number helps when debugging "head unit does not reconnect".
             log("BT: listening on $wantedName ($listener), waiting for the receiver to connect back...")
@@ -142,7 +158,7 @@ class Iap2BluetoothServer(
             // Android lists app services in the search reply in the order they are registered: an iPhone's has iAP2,
             // Wireless iAP v2, then CarPlay (S24 reading of a real iPhone, 2026-12-10)
             publishSecondService(adapter)
-            publishCarPlayMarker(adapter)
+            publishCarPlayMarker(adapter, phoneServices)
             true
         } catch (error: IOException) {
             log("BT: listen failed - ${error.message}")
@@ -150,11 +166,14 @@ class Iap2BluetoothServer(
         }
     }
 
-    /** The CarPlay phone record ([CARPLAY_PHONE_UUID]); a failure only costs the record. Adapters never needed it. */
+    /** The CarPlay phone record ([CARPLAY_PHONE_UUID]); a failure only costs the record. Dual-mode Heyincar also uses this marker. */
     @SuppressLint("MissingPermission")
-    private fun publishCarPlayMarker(adapter: android.bluetooth.BluetoothAdapter) {
+    private fun publishCarPlayMarker(
+        adapter: android.bluetooth.BluetoothAdapter,
+        phoneServices: Boolean,
+    ) {
         markerSocket.getAndSet(null)?.let { runCatching { it.close() } }
-        if (AdapterMode.active) return
+        if (!phoneServices) return
         val listener =
             try {
                 adapter.listenUsingRfcommWithServiceRecord(CARPLAY_SDP_NAME, CARPLAY_PHONE_UUID)
@@ -187,6 +206,11 @@ class Iap2BluetoothServer(
     private fun publishSecondService(adapter: android.bluetooth.BluetoothAdapter) {
         secondSocket.getAndSet(null)?.let { runCatching { it.close() } }
         if (AdapterMode.active) return
+        cfMotoServices = LinkOrderPolicy.isCfMoto(targetProvider()?.name)
+        if (cfMotoServices) {
+            log("LINK: CFMOTO compatibility - Wireless iAP and CarPlay only, no automatic Bluetooth restart")
+            return
+        }
         // slipstream reaches the CFMOTO with the other two only: a car that calls by itself sees the same as there
         if (targetProvider()?.let { linkOrder.order(it.address) } == LinkOrder.CAR_FIRST) return
         val listener =
@@ -312,7 +336,8 @@ class Iap2BluetoothServer(
             io.github.ezn24.droidcar.cars.KnownCars
                 .selectCar(context, peerAddress, peerName)
         }
-        Thread({ runSession(socket, peerAddress) }, "iap2-bt-session").apply {
+        val cfMoto = LinkOrderPolicy.isCfMoto(peerName) || LinkOrderPolicy.isCfMoto(target?.name)
+        Thread({ runSession(socket, peerAddress, cfMoto) }, "iap2-bt-session").apply {
             isDaemon = true
             start()
         }
@@ -321,10 +346,11 @@ class Iap2BluetoothServer(
     private fun runSession(
         socket: BluetoothSocket,
         address: String?,
+        cfMoto: Boolean,
     ) {
         val openedAt = android.os.SystemClock.elapsedRealtime()
         val listenMillis =
-            when (address?.let { linkOrder.order(it) }) {
+            when (if (cfMoto) LinkOrder.CAR_FIRST else address?.let { linkOrder.order(it) }) {
                 LinkOrder.CAR_FIRST, LinkOrder.PHONE_DIALS -> LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS
                 LinkOrder.UNKNOWN -> LinkOrderPolicy.LISTEN_UNKNOWN_MILLIS
                 else -> 0L
@@ -416,6 +442,7 @@ class Iap2BluetoothServer(
         sockets.forEach { runCatching { it.close() } }
     }
 
+    @Synchronized
     fun stop() {
         running = false
         adapterHandedOff = false

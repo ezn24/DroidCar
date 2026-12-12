@@ -120,7 +120,7 @@ fun CarPreview(
         val margin = px * 10f * metric
         val gap = px * 10f * metric
         val corner = px * 24f * metric
-        val dockScale = dockWidthPercent / 100f * if (layout == DashLayout.DOCK_BOTTOM) VirtualLauncher.BOTTOM_DOCK_FACTOR else 1f
+        val dockScale = dockWidthPercent / 100f * if (layout.dockAtBottom) VirtualLauncher.BOTTOM_DOCK_FACTOR else 1f
         val thickness = px * maxOf(126f * short / 540f * dockScale, 80f * dockScale)
         val dockBottom = layout.dockAtBottom
         val glassBlur = (dockBlur / 100f * 12f).dp

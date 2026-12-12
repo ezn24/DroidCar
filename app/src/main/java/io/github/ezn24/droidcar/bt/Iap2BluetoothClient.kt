@@ -172,6 +172,9 @@ class Iap2BluetoothClient internal constructor(
     ): LinkOrderPolicy.Step {
         val address = device.address
         if (linkLookedUp.add(address) && BtProfiles.connectedNames(context, address).isNotEmpty()) linkOrder.linkSeen(address)
+        if (LinkOrderPolicy.isCfMoto(name) || LinkOrderPolicy.isCfMoto(targetProvider()?.name)) {
+            return linkOrder.nextCfMoto(address)
+        }
         val step = linkOrder.next(address) { BluetoothRestart.possible(context) }
         linkOrder.takeAdvice(address)?.let {
             log("LINK: advice for $name - $it")
@@ -342,7 +345,7 @@ class Iap2BluetoothClient internal constructor(
                 // disconnect fallback
                 // would even hit other online devices); only after confirming ...caff do we enter the "disconnect + connect" flow. A
                 // user-selected target skips the gate (explicitly chosen, keep the original path and timing).
-                if (targetProvider() == null && !awaitIap2Service(device)) {
+                if (targetProvider() == null && !LinkOrderPolicy.isCfMoto(name) && !awaitIap2Service(device)) {
                     if (skippedNoService.add(device.address)) {
                         log("BT-C: skipping \"$name\" (no iAP2 service found; not a CarPlay device, leaving its audio connection alone)")
                     }

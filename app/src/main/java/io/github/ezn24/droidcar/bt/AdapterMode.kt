@@ -26,6 +26,15 @@ object AdapterMode {
     @Volatile
     var active: Boolean = false
 
+    private val heyincar = Regex("auto[\\s_-]*link|heyincar", RegexOption.IGNORE_CASE)
+
+    // Dual-mode Heyincar boxes can wait for the phone to dial. Advertise CarPlay and
+    // record the real publication time while the passive adapter listener is running.
+    fun needsPhoneServices(
+        adapterMode: Boolean,
+        name: String?,
+    ): Boolean = !adapterMode || (name != null && heyincar.containsMatchIn(name))
+
     private val NAME_PATTERNS =
         listOf(
             Regex("smart\\s*box", RegexOption.IGNORE_CASE),
@@ -34,8 +43,7 @@ object AdapterMode {
             Regex("auto\\s*kit", RegexOption.IGNORE_CASE),
             Regex("cpc200", RegexOption.IGNORE_CASE),
             // Heyincar+ 1.0 names itself "Auto_Link-XXXX" on Bluetooth and Wi-Fi (issue #5)
-            Regex("auto[\\s_-]*link", RegexOption.IGNORE_CASE),
-            Regex("heyincar", RegexOption.IGNORE_CASE),
+            heyincar,
         )
 
     /** Whether a Bluetooth device name looks like a Carlinkit-style wireless CarPlay adapter. */

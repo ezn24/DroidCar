@@ -2062,6 +2062,7 @@ class MainActivity : AppCompatActivity() {
                         ui = picker,
                         onAuto = {
                             TargetDevicePrefs.set(this@MainActivity, null)
+                            SessionController.refreshBluetoothTarget()
                             log("TARGET: target pin cleared - outbound tries each paired device, inbound accepts any")
                             // Close the dialog before the notice (the snackbar lives in the Activity window and would be covered by the dialog)
                             dismiss()
@@ -2388,6 +2389,7 @@ class MainActivity : AppCompatActivity() {
         if (closePicker) targetPicker?.dismiss()
         val previous = TargetDevicePrefs.get(this)
         TargetDevicePrefs.set(this, TargetDevicePrefs.Target(device.address, name))
+        SessionController.refreshBluetoothTarget()
         log(
             "TARGET: target head unit set to \"$name\" (${device.address})" +
                 " - only connect to and accept connections from this device " +

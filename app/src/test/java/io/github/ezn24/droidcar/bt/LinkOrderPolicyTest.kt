@@ -32,6 +32,54 @@ class LinkOrderPolicyTest {
     }
 
     @Test
+    fun cfMotoUsesOnlyTheBikePrefix() {
+        assertTrue(LinkOrderPolicy.isCfMoto("CFMOTO-az8i9Y"))
+        assertTrue(LinkOrderPolicy.isCfMoto("cfmoto-123"))
+        assertFalse(LinkOrderPolicy.isCfMoto("Other-CFMOTO-123"))
+        assertFalse(LinkOrderPolicy.isCfMoto(null))
+    }
+
+    @Test
+    fun cfMotoNeverRestartsOrDropsProfilesEvenWithOldHistory() {
+        stored[car] = LinkOrder.PHONE_FIRST
+        val p = policy()
+        time += 90_000
+        assertEquals(Step.Wait, p.nextCfMoto(car))
+        p.linkUp(car)
+        time += 7_999
+        assertEquals(Step.Wait, p.nextCfMoto(car))
+        p.carCalled(car)
+        p.hungUp(car, 124, 0, weSpokeFirst = false)
+        time += 7_999
+        assertEquals(Step.Wait, p.nextCfMoto(car))
+        time++
+        assertEquals(silentCaller, p.nextCfMoto(car))
+        p.fails()
+        time += 90_000
+        assertEquals(Step.Wait, p.nextCfMoto(car))
+        p.linkDown(car)
+        p.linkUp(car)
+        assertEquals(Step.Wait, p.nextCfMoto(car))
+        time += 8_000
+        assertEquals(silentCaller, p.nextCfMoto(car))
+    }
+
+    @Test
+    fun heyincarCanDialAfterThePassiveWindowWithoutRepublishing() {
+        for (name in listOf("Auto_Link-D34D", "Heyincar+", "smartBox", "Carlinkit", null)) {
+            val p = policy()
+            p.unpublished()
+            if (AdapterMode.needsPhoneServices(true, name)) p.published()
+            p.linkUp(car)
+            time += 20_000
+            p.started()
+            val expected = if (name == "Auto_Link-D34D" || name == "Heyincar+") silent else Step.Wait
+            assertEquals(name, expected, p.step())
+        }
+        assertTrue(AdapterMode.needsPhoneServices(false, null))
+    }
+
+    @Test
     fun aFreshLinkIsLeftToTheCar() {
         // CFMOTO that worked: services up 22 s before the link, the bike called 2.7 s after it
         val p = policy()
@@ -300,10 +348,16 @@ class LinkOrderPolicyTest {
         }
         assertEquals(LinkOrder.CAR_FIRST_GUESS, stored[car])
         time += LinkOrderPolicy.RENEW_AFTER_MILLIS
+        val fallbackAt = time
         assertEquals("no third restart", silentCaller, p.step())
         assertEquals(LinkOrderPolicy.Advice.RESTART_CAR, p.takeAdvice(car))
         p.fails()
-        time += 600_000
+        // Issue #1: after the first fallback dial, the next tick used to dial again after only 3 s.
+        time += LinkOrderPolicy.AFTER_DIAL_MILLIS
+        assertEquals(Step.Wait, p.step())
+        time = fallbackAt + LinkOrderPolicy.CALLER_REDIAL_MILLIS - 1
+        assertEquals(Step.Wait, p.step())
+        time++
         assertEquals("never the old way", silentCaller, p.step())
         assertNull(p.takeAdvice(car))
     }

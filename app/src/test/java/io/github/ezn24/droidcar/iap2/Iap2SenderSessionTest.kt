@@ -202,11 +202,16 @@ class Iap2SenderSessionTest {
      * problem that 8b64147 set out to fix.
      */
     @Test
-    fun fullDeclarationsWithoutOldProtocolSkipWifiRequest() {
+    fun fullDeclarationsWithoutOldProtocolSkipWifiRequest() = verifyDirectAvailability(MockAccessory.Shape.BMW_ID9)
+
+    @Test
+    fun cfMotoFa85UsesAvailabilityDespiteSparseLists() = verifyDirectAvailability(MockAccessory.Shape.CFMOTO_FA85)
+
+    private fun verifyDirectAvailability(shape: MockAccessory.Shape) {
         val pair = InMemoryStreamPair()
         val phoneChannel = Iap2LinkChannel(pair.sideA, name = "phone")
         val accessoryChannel = Iap2LinkChannel(pair.sideB, name = "accessory")
-        val accessory = MockAccessory(accessoryChannel, shape = MockAccessory.Shape.BMW_ID9)
+        val accessory = MockAccessory(accessoryChannel, shape = shape)
 
         val accessoryThread = Thread({ accessory.run() }, "mock-accessory")
         accessoryThread.isDaemon = true
@@ -220,7 +225,7 @@ class Iap2SenderSessionTest {
                 deviceName = "test-device",
             ).run(timeoutMillis = 10_000L)
 
-        assertTrue("The BMW iD9 form should not send 0x5702 (AP info comes with 0x4301)", !accessory.sawWifiRequest)
+        assertTrue("$shape should not send 0x5702 (AP info comes with 0x4301)", !accessory.sawWifiRequest)
         // AP info comes from the wireless group of 0x4301
         assertEquals("MockAP", endpoint.ssid)
         assertEquals(49152, endpoint.airPlayPort)
@@ -363,6 +368,7 @@ class Iap2SenderSessionTest {
             AUDI_9310,
             AUDI_3315,
             BMW_ID9,
+            CFMOTO_FA85,
 
             // Cadillac CT5 (GM/Cinemo): declares it will send 0x4301, no 0x5702/0x5703 --
             // AP info can only be in 0x4301, which often does not arrive within the window (PR #19, 2026-10-21 log)
@@ -373,7 +379,7 @@ class Iap2SenderSessionTest {
         private val legacyHid: Boolean get() = shape != Shape.TEST_BENCH
 
         /** Whether it answers 0x5702 (the old protocol has a credential exchange on the network side). CT5 and BMW are both pure new protocol. */
-        private val answersWifiRequest: Boolean get() = shape != Shape.BMW_ID9 && shape != Shape.CT5_NEW_PROTOCOL
+        private val answersWifiRequest: Boolean get() = shape !in setOf(Shape.BMW_ID9, Shape.CT5_NEW_PROTOCOL, Shape.CFMOTO_FA85)
 
         fun run() {
             check(channel.awaitReady(10_000)) { "mock link not ready" }
@@ -382,7 +388,7 @@ class Iap2SenderSessionTest {
             send(
                 Iap2MessageIds.IDENTIFICATION_INFORMATION,
                 Iap2Csm.string(0, identityName()),
-                Iap2Csm.string(1, "MU-1"),
+                Iap2Csm.string(1, if (shape == Shape.CFMOTO_FA85) "FA85" else "MU-1"),
                 Iap2Csm.string(2, "Mock Manufacturer"),
                 *declarationParams(),
             )
@@ -463,6 +469,7 @@ class Iap2SenderSessionTest {
         private fun identityName(): String =
             when (shape) {
                 Shape.AUDI_9310, Shape.AUDI_3315 -> "Audi_MMI_3315"
+                Shape.CFMOTO_FA85 -> "Motorcycle Media Players"
                 Shape.BMW_ID9 -> "BMW 87866"
                 Shape.CT5_NEW_PROTOCOL -> "CADILLAC_2179"
                 Shape.TEST_BENCH -> "MockCarPlay"
@@ -478,6 +485,13 @@ class Iap2SenderSessionTest {
             when (shape) {
                 // Test bench: declares nothing at all -> profile UNKNOWN -> use the old protocol
                 Shape.TEST_BENCH -> emptyArray()
+
+                Shape.CFMOTO_FA85 ->
+                    arrayOf(
+                        Iap2Csm.u16List(6, intArrayOf(0xaa06, 0x4301)),
+                        Iap2Csm.u16List(7, intArrayOf(0x4e09, 0x4300)),
+                        Iap2Csm.param(0x14, Iap2Csm.string(6, "CFMOTO_BT")),
+                    )
                 // Audi MMI 9310: only declares sending 0x5703/0xea03 (no receive list)
                 Shape.AUDI_9310 -> arrayOf(Iap2Csm.u16List(6, intArrayOf(0x5703, 0xea03)))
                 // Audi MMI 3315: sends 2 (0x4301/0xea03), receives 5 (none with 0x57xx)

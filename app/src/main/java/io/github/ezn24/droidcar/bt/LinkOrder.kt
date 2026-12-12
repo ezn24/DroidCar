@@ -114,6 +114,7 @@ internal class LinkOrderPolicy(
     }
 
     private val peers = HashMap<String, Peer>()
+    private var startedAt = now()
     private var publishedAt = Long.MAX_VALUE
 
     private fun peer(address: String) = peers.getOrPut(address.uppercase()) { Peer() }
@@ -127,6 +128,7 @@ internal class LinkOrderPolicy(
     /** A connection was started: the ladder begins again, links that are up stay known. */
     @Synchronized
     fun started() {
+        startedAt = now()
         for (address in peers.keys.toList()) {
             val old = peers[address] ?: continue
             peers[address] =
@@ -229,6 +231,19 @@ internal class LinkOrderPolicy(
     @Synchronized
     fun justLinked(address: String): Boolean = peer(address).linkedAt?.let { now() - it < QUIET_AFTER_LINK_MILLIS } == true
 
+    // CFMOTO #1: leave existing profiles alone and give the bike the first call on every ACL.
+    // A silent incoming call is not an invitation to restart Bluetooth or scan RFCOMM channels.
+    @Synchronized
+    fun nextCfMoto(address: String): Step {
+        val p = peer(address)
+        val link = p.linkedAt ?: return Step.Wait
+        if (publishedAt == Long.MAX_VALUE || p.pairing || p.pairFromCar || p.dialling || p.dialledLink) return Step.Wait
+        val since = maxOf(startedAt, publishedAt, link, p.lastCarCall, p.pairedAt)
+        if (now() - since < GRACE_MILLIS) return Step.Wait
+        p.dialledLink = true
+        return dial(p, LISTEN_CAR_FIRST_MILLIS)
+    }
+
     @Synchronized
     fun next(
         address: String,
@@ -304,6 +319,7 @@ internal class LinkOrderPolicy(
 
     private fun dialOnce(p: Peer): Step {
         p.dialledLink = true
+        if (p.firstCarCall > 0L) p.nextDialAt = now() + CALLER_REDIAL_MILLIS
         return dial(p, if (p.firstCarCall > 0L) LISTEN_CAR_FIRST_MILLIS else LISTEN_DIAL_MILLIS)
     }
 
@@ -444,6 +460,9 @@ internal class LinkOrderPolicy(
 
         /** A link this much older than our service still counts as fresh: the car asks for services after 0.7 s and more. */
         const val FRESH_SLACK_MILLIS = 500L
+
+        fun isCfMoto(name: String?): Boolean = name?.trim()?.startsWith("CFMOTO-", ignoreCase = true) == true
+
         const val MAX_RESTARTS = 2
 
         /** For a car that called and hung up to call again on the same link. */

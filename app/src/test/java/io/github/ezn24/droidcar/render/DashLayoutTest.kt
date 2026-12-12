@@ -45,6 +45,30 @@ class DashLayoutTest {
         assertEquals(CARD_MARGIN_PX.toFloat(), media.left, 0f)
     }
 
+    @Test
+    fun cfMotoVisibleCanvasKeepsControlsAndMapAboveDock() {
+        // FA85 reports 800 x 1280 with the top 224 px covered by instruments.
+        val width = 800
+        val height = 1056
+        DashMetrics.configure(width, height)
+        val layout = DashLayout.resolve(DashLayout.PREF_SIDE, width, height)
+        assertEquals(DashLayout.PORTRAIT, layout)
+        val dock = (VirtualLauncher.DOCK_WIDTH_DP * (420f * width / 540f) / 160f * VirtualLauncher.BOTTOM_DOCK_FACTOR).toInt()
+        val appH = height - dock
+        val fraction = VirtualLauncher.dashSplitFractionFor(appH, width, portrait = true)
+        assertTrue(fraction in 0.74f..0.77f)
+        val split = VirtualLauncher.dashSplitGeom(appH, fraction).splitCenter
+        for (swapped in listOf(false, true)) {
+            val media = mediaPaneBounds(width, appH, 0, split, portrait = true, swapped = swapped)
+            val map = mapPaneBounds(width, appH, 0, split, portrait = true, swapped = swapped)
+            assertTrue(media.height in 210..225)
+            assertTrue(media.bottom <= appH && map.bottom <= appH)
+            assertTrue(if (swapped) media.bottom < map.top else map.bottom < media.top)
+            val y = (media.top + media.bottom) / 2f
+            assertTrue(media.contains(400f, y) && !map.contains(400f, y))
+        }
+    }
+
     /** Landscape with Dock at bottom: side by side, cards start at x = margin and end at the app area (above the dock). */
     @Test
     fun dockBottomLandscapeSideBySide() {

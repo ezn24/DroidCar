@@ -14,8 +14,10 @@ import io.github.ezn24.droidcar.audio.AudioTuning
 import io.github.ezn24.droidcar.bt.AdapterMode
 import io.github.ezn24.droidcar.bt.BtProfiles
 import io.github.ezn24.droidcar.bt.BtSessionGate
+import io.github.ezn24.droidcar.bt.CfMotoPolicy
 import io.github.ezn24.droidcar.bt.Iap2BluetoothClient
 import io.github.ezn24.droidcar.bt.Iap2BluetoothServer
+import io.github.ezn24.droidcar.bt.LinkOrderPolicy
 import io.github.ezn24.droidcar.bt.TargetDevicePrefs
 import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.iap2.Iap2MessageIds
@@ -46,6 +48,7 @@ import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.ui.UiStrings
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.DebugFileLog
+import io.github.ezn24.droidcar.util.LogCounters
 import io.github.ezn24.droidcar.video.VideoSender
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -175,7 +178,7 @@ object SessionController {
         // which wastes a user-submitted log. The fixed-width 0x4301 address field once printed many NULs verbatim
         // (216 measured, 2026-10-18); they are replaced with a visible placeholder here, which also makes "dirty bytes in the string"
         // visible in the log instead of hiding as an InetSocketAddress parse failure.
-        val clean = if (message.indexOf('\u0000') >= 0) message.replace("\u0000", "␀") else message
+        val clean = LogCounters.format(if (message.indexOf('\u0000') >= 0) message.replace("\u0000", "␀") else message)
         android.util.Log.i("CarPlaySender", clean)
         appContext?.let {
             DebugFileLog
@@ -533,6 +536,10 @@ object SessionController {
      */
     fun onSenderLinkClosed() {
         if (videoSender?.isRunning == true) return
+        if (!connectCancelled && currentClient?.keepCfMotoHandoff == true) {
+            appendLog("CFMOTO: Bluetooth closed after pair-verify, continuing encrypted AirPlay setup")
+            return
+        }
         if (sessionStarting.compareAndSet(true, false)) {
             connectCancelled = true
             appendLog(
@@ -968,6 +975,10 @@ object SessionController {
         ensure(context)
         publishedForPairing = true
         if (bluetoothServer?.start() != true) publishedForPairing = false else showPhoneToCars(context)
+    }
+
+    fun refreshBluetoothTarget() {
+        Bg.run("bt-target") { bluetoothServer?.refreshTarget() }
     }
 
     /** Visible to a car's device search while we wait for it ([io.github.ezn24.droidcar.bt.Discoverable]). */
@@ -1740,6 +1751,37 @@ object SessionController {
         }
     }
 
+    /** A cached Android Network can outlive the bike's hotspot. */
+    private fun reusableCarWifi(ssid: String): Network? {
+        if (boundCarSsid != ssid) return null
+        val network = wifiConnector?.currentNetwork ?: return null
+        val valid =
+            CfMotoPolicy.canReuse(ssid) {
+                val cm = CarNetwork.connectivity ?: return@canReuse false
+                cm.getNetworkCapabilities(network)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                    cm.getLinkProperties(network)?.interfaceName != null
+            }
+        if (!valid) appendLog("CFMOTO: stale hotspot network $network, requesting a new binding")
+        return network.takeIf { valid }
+    }
+
+    private fun recoverCfMotoWifi(client: AirPlayClient): Boolean {
+        val ep = client.currentEndpoint
+        if (!LinkOrderPolicy.isCfMoto(ep.ssid)) return false
+        synchronized(wifiBindLock) {
+            if (currentClient !== client || client.cancelled || connectCancelled) return false
+            if (boundCarSsid != null && boundCarSsid != ep.ssid) return false
+            boundCarSsid = null
+            wifiConnector?.release()
+        }
+        val wifi = Iap2SenderSession.WifiConfiguration(ep.ssid, ep.passphrase, ep.channel, ep.securityType)
+        if (joinCarWifi(wifi, shellWifiReady()) !is WifiCarPlayConnector.JoinResult.Joined) return false
+        if (currentClient !== client || client.cancelled || connectCancelled) return false
+        val network = reusableCarWifi(ep.ssid) ?: return false
+        appendLog("CFMOTO: recovered WiFi network $network, retrying AirPlay")
+        return true
+    }
+
     /**
      * Network-join entry when the endpoint arrives before 0x5703 (or the previous round's network switch failed): silent path first,
      * falling back to the app-specific network if the silent path fails.
@@ -1785,8 +1827,8 @@ object SessionController {
     private fun joinCarWifiSilentlyLocked(wifi: Iap2SenderSession.WifiConfiguration): WifiCarPlayConnector.JoinResult {
         val connector = wifiConnector ?: return WifiCarPlayConnector.JoinResult.Unavailable
         if (connectCancelled) return WifiCarPlayConnector.JoinResult.Unavailable
-        val existing = connector.currentNetwork
-        if (boundCarSsid == wifi.ssid && existing != null) {
+        val existing = reusableCarWifi(wifi.ssid)
+        if (existing != null) {
             appendLog("WIFI: head-unit hotspot ready and network channel already bound - skipping duplicate join")
             return WifiCarPlayConnector.JoinResult.Joined(existing)
         }
@@ -1899,8 +1941,8 @@ object SessionController {
         )
         val result =
             synchronized(wifiBindLock) {
-                val existing = connector.currentNetwork
-                if (boundCarSsid == wifi.ssid && existing != null) {
+                val existing = reusableCarWifi(wifi.ssid)
+                if (existing != null) {
                     appendLog("WIFI: app-specific network already in place - skipping duplicate join")
                     WifiCarPlayConnector.JoinResult.Joined(existing)
                 } else {
@@ -2352,7 +2394,7 @@ object SessionController {
         var bound = false
         synchronized(wifiBindLock) {
             // Another path already bound the same hotspot: do not go through release+requestNetwork again
-            if (boundCarSsid == ssid && wifiConnector?.currentNetwork != null) {
+            if (reusableCarWifi(ssid) != null) {
                 bound = true
             } else {
                 val latch = java.util.concurrent.CountDownLatch(1)
@@ -3278,6 +3320,9 @@ object SessionController {
                                 )
                             },
                         ).also { created ->
+                            if (LinkOrderPolicy.isCfMoto(effectiveEndpoint.ssid)) {
+                                created.recoverCfMotoWifi = { recoverCfMotoWifi(created) }
+                            }
                             // Head-unit media keys (iAP2 0x6802 path): previous/next track on the steering wheel / panel.
                             // Attached here rather than at the call site, so it is also hooked up when a reconnect rebuilds the client.
                             created.onMediaKey = { keyCode ->
@@ -3787,6 +3832,7 @@ object SessionController {
                                             scalePercent = scalePct,
                                             hevc = setup.hevc && appContext?.let { DisplayPrefs.hevc(it) } == true,
                                             iphoneHevcView = visible.takeIf { setup.iphoneHevc },
+                                            receiverModel = client.receiverModel(),
                                             onEnded = { byPeer ->
                                                 // The session has truly ended: lift the session quiet mode (the client resumes probing/reconnecting)
                                                 appendLog(">>> CarPlay session ended (streaming stopped) - resuming Bluetooth probing")
@@ -3978,7 +4024,7 @@ object SessionController {
                 endpoint.channel,
                 endpoint.securityType,
             )
-        if (boundCarSsid == endpoint.ssid && wifiConnector?.currentNetwork != null) {
+        if (reusableCarWifi(endpoint.ssid) != null) {
             appendLog(">>> [$source] head-unit hotspot ${endpoint.ssid} already bound, skipping the duplicate bind")
             continueWithNetwork(true)
         } else {
@@ -4008,7 +4054,7 @@ object SessionController {
                             // promptSpecifierFailed may already have retried / switched to manual; both
                             // resume the flow via joinCarWifiSpecifier -> continueWithNetwork,
                             // so here only a total failure ends this round
-                            if (boundCarSsid == wifiConfig.ssid && wifiConnector?.currentNetwork != null) {
+                            if (reusableCarWifi(wifiConfig.ssid) != null) {
                                 continueWithNetwork(true)
                             } else {
                                 sessionStarting.set(false)

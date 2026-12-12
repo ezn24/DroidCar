@@ -106,7 +106,7 @@ object VirtualLauncher {
      * and the target is "card height / card width".
      */
     const val MEDIA_CARD_ASPECT_LANDSCAPE = 0.62f
-    const val MEDIA_CARD_ASPECT_PORTRAIT = 0.45f
+    const val MEDIA_CARD_ASPECT_PORTRAIT = 0.28f
 
     /**
      * Clamp of the adaptive ratio: map at least half, at most 80% (an ultra-wide screen must not shrink the media card into a thin strip).
@@ -134,7 +134,7 @@ object VirtualLauncher {
     }
 
     /**
-     * Thickness factor of the landscape bottom dock relative to the side bar (side bar width ~ 23% of canvas short side, bottom bar takes
+     * Thickness factor of the bottom dock relative to the side bar (side bar width ~ 23% of canvas short side, bottom bar takes
      * 72% of it ~ 17%).
      */
     const val BOTTOM_DOCK_FACTOR = 0.72f
@@ -1439,9 +1439,9 @@ object VirtualLauncher {
         val layout = DashLayout.resolve(DisplayPrefs.dashboardLayout(context), totalWidth, totalHeight)
         dashLayout = layout
         splitVertical = layout.splitVertical
-        // The landscape bottom dock is thinner than the side bar (Android Auto style): thickness is multiplied with the dock display
+        // The bottom dock is thinner than the side bar (Android Auto style): thickness is multiplied with the dock display
         // density, so content shrinks proportionally without overflow
-        val dockScale = DockPrefs.widthPercent(context) / 100f * if (layout == DashLayout.DOCK_BOTTOM) BOTTOM_DOCK_FACTOR else 1f
+        val dockScale = DockPrefs.widthPercent(context) / 100f * if (layout.dockAtBottom) BOTTOM_DOCK_FACTOR else 1f
         val thicknessPx =
             (DOCK_WIDTH_DP * density * dockScale)
                 .toInt()

@@ -37,6 +37,7 @@ import io.github.ezn24.droidcar.phone.ui.PillButton
 import io.github.ezn24.droidcar.phone.ui.PillTone
 import io.github.ezn24.droidcar.phone.ui.ToggleSwitch
 import io.github.ezn24.droidcar.shizuku.ShizukuGate
+import io.github.ezn24.droidcar.util.LogCounters
 import io.github.ezn24.droidcar.util.LogExporter
 import io.github.ezn24.droidcar.util.PhoneClipboard
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +158,8 @@ private fun resultText(result: BluetoothCapture.Result): Int =
 
 private fun withHeader(text: String): String =
     "DroidCar Bluetooth capture\nApp version: ${BuildConfig.VERSION_NAME}\n" +
-        "Device: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n\n$text"
+        "Device: ${Build.MANUFACTURER} ${Build.MODEL} | Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n\n" +
+        LogCounters.format(text)
 
 private suspend fun export(
     context: Context,

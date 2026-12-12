@@ -75,6 +75,7 @@ class VideoSender(
      * known to need it; null = the usual form.
      */
     private val iphoneHevcView: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
+    private val receiverModel: String? = null,
 ) {
     /** HEVC actually in use (becomes false when the encoder is unavailable and we fall back to H.264). */
     @Volatile
@@ -97,7 +98,8 @@ class VideoSender(
     private val iphoneHevc: Boolean get() = iphoneHevcView != null && useHevc
 
     /** Key-frame requests resend VideoConfig in front of the new IDR. */
-    private val resendsConfig: Boolean get() = adapterMode || iphoneHevc
+    private val vwAvc: Boolean get() = RePrimeGate.needsVwConfig(receiverModel, useHevc)
+    private val resendsConfig: Boolean get() = adapterMode || iphoneHevc || vwAvc
 
     /** The next frame is the first one after a VideoConfig (marked in its header in the iPhone form). */
     private var openingFrame = false
@@ -544,7 +546,7 @@ class VideoSender(
         output.flush()
         configSent = true
         framesDroppedBeforeConfig = 0
-        if (adapterMode) lastConfigMessage = header + body
+        if (resendsConfig) lastConfigMessage = header + body
         log(
             "VIDEO: OK VideoConfig sent avcC=${body.size}B (SPS ${sps.size}B/PPS ${pps.size}B, " +
                 "profile=${sps[1].toInt() and 0xFF} level=${sps[3].toInt() and 0xFF} " +
@@ -671,6 +673,9 @@ class VideoSender(
         framesSinceKeepAlive++
         bytesSinceKeepAlive += plain.size.toLong()
         if (keyFrame) keyFramesSent++
+        if (keyFrame && vwAvc && keyFramesSent <= 12) {
+            log("VIDEO: VW4211 H.264 key frame #$keyFramesSent sent (frame=$framesSent bytes=${plain.size})")
+        }
         // Log throttling: every I-frame used to log a line (1 line/s, and logging was a synchronous disk write).
         // Now only the first few frames, once every 150 frames and once every 20 I-frames (enough to see bitrate and I-frame size).
         if (framesSent <= 3 || framesSent % 150 == 0L || (keyFrame && keyFramesSent % 20 == 1L)) {

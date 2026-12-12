@@ -55,6 +55,12 @@ internal class RePrimeGate(
     }
 
     companion object {
+        // Issue #6: VW4211 keeps requesting sync frames after the initial AVC configuration.
+        fun needsVwConfig(
+            model: String?,
+            hevc: Boolean,
+        ): Boolean = !hevc && model.equals("VW4211", ignoreCase = true)
+
         /** The encoder emits a periodic IDR every second anyway; 1.5 s means the request was lost. */
         const val DEFAULT_MAX_WAIT_MS = 1_500L
     }
