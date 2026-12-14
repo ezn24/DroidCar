@@ -11,6 +11,7 @@ import io.github.ezn24.droidcar.audio.AudioProfile
 import io.github.ezn24.droidcar.audio.AudioProfileMemory
 import io.github.ezn24.droidcar.audio.AudioSender
 import io.github.ezn24.droidcar.audio.AudioTuning
+import io.github.ezn24.droidcar.audio.EntryEvoAudio
 import io.github.ezn24.droidcar.bt.AdapterMode
 import io.github.ezn24.droidcar.bt.BtProfiles
 import io.github.ezn24.droidcar.bt.BtSessionGate
@@ -1839,7 +1840,7 @@ object SessionController {
             boundCarSsid = null
             wifiConnector?.release()
         }
-        val wifi = Iap2SenderSession.WifiConfiguration(ep.ssid, ep.passphrase, ep.channel, ep.securityType)
+        val wifi = ep.wifiConfiguration()
         if (joinCarWifi(wifi, shellWifiReady()) !is WifiCarPlayConnector.JoinResult.Joined) return false
         if (currentClient !== client || client.cancelled || connectCancelled) return false
         val network = reusableCarWifi(ep.ssid) ?: return false
@@ -2705,7 +2706,9 @@ object SessionController {
                     loaded
                 }
             val candidates = client.audioCandidates(preferCompat = audioPreferCompat)
-            val ordered = AudioProfileMemory.order(candidates, entry)
+            val entryEvo = EntryEvoAudio.matches(client.receiverModel())
+            val remembered = AudioProfileMemory.order(candidates, entry)
+            val ordered = if (entryEvo) EntryEvoAudio.prefer48(remembered, entry.rejected) else remembered
             if (ordered.isEmpty()) {
                 appendLog("AUDIO: no usable audio tier (candidates=${candidates.map { it.label }}) - video only")
                 return false
@@ -2760,6 +2763,7 @@ object SessionController {
                     codec = profile.codec,
                     streamType = profile.streamType,
                     adtsFrames = tuning.adts,
+                    entryEvoClock = entryEvo && EntryEvoAudio.isMedia(profile),
                     guardVwCapture =
                         !AdapterMode.active &&
                             (
@@ -4232,13 +4236,21 @@ object SessionController {
         // A network is already bound (autoJoinCarWifi just bound and re-registered it): do not run the join flow again:
         // WifiCarPlayConnector internally does release() -> bindProcessToNetwork(null) first,
         // which interrupts the just-registered ctrl mDNS advertisement and then waits for the system to rebuild the binding.
-        val wifiConfig =
-            Iap2SenderSession.WifiConfiguration(
-                endpoint.ssid,
-                endpoint.passphrase,
-                endpoint.channel,
-                endpoint.securityType,
-            )
+        val wifiConfig = endpoint.wifiConfiguration()
+        // FA85 sends its AP only in CarPlayStartSession. No 0x5703 callback installs the profile.
+        // Set it before the first reuse check, without starting a competing background join.
+        if (!AdapterMode.active && CfMotoPolicy.scopedHotspot(wifiConfig.bike, endpoint.ssid)) {
+            hotspotProfile =
+                HotspotProfile(
+                    endpoint.ssid,
+                    bike = true,
+                    mguUuid = null,
+                    recheckWifi = false,
+                    peer = BtSessionGate.lastPeerAddress,
+                    credentials = wifiConfig.copy(passphrase = ""),
+                )
+            appendLog("CFMOTO: FA85 hotspot profile from 0x4301, using scoped Wi-Fi for AirPlay")
+        }
         if (reusableCarWifi(endpoint.ssid) != null) {
             appendLog(">>> [$source] head-unit hotspot ${endpoint.ssid} already bound, skipping the duplicate bind")
             continueWithNetwork(true)

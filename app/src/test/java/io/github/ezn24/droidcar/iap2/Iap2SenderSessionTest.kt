@@ -226,8 +226,11 @@ class Iap2SenderSessionTest {
             ).run(timeoutMillis = 10_000L)
 
         assertTrue("$shape should not send 0x5702 (AP info comes with 0x4301)", !accessory.sawWifiRequest)
-        // AP info comes from the wireless group of 0x4301
-        assertEquals("MockAP", endpoint.ssid)
+        // The FA85 only sends 0x4301. Its scoped Wi-Fi flag must reach the join and retry paths.
+        val bike = shape == MockAccessory.Shape.CFMOTO_FA85
+        assertEquals(if (bike) "CFMOTO-474862" else "MockAP", endpoint.ssid)
+        assertEquals(bike, endpoint.wifiConfiguration().bike)
+        assertEquals("secret-passphrase", endpoint.wifiConfiguration().passphrase)
         assertEquals(49152, endpoint.airPlayPort)
 
         phoneChannel.close()
@@ -531,7 +534,7 @@ class Iap2SenderSessionTest {
                 Iap2MessageIds.CARPLAY_START_SESSION,
                 Iap2Csm.group(
                     1,
-                    Iap2Csm.string(0, "MockAP"),
+                    Iap2Csm.string(0, if (shape == Shape.CFMOTO_FA85) "CFMOTO-474862" else "MockAP"),
                     Iap2Csm.string(1, "secret-passphrase"),
                     Iap2Csm.u8(2, 36),
                     addressParam(3, "192.168.49.1", padTo = 17),

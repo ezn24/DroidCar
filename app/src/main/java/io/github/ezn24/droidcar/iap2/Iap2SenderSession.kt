@@ -90,7 +90,10 @@ class Iap2SenderSession(
          * mandatory pairing (modern). The failure to connect the Audi 4xxx (4851) on 2026-10-19 is directly tied to this classification.
          */
         val advertisedFeatures: Long? = null,
-    )
+        val bike: Boolean = false,
+    ) {
+        internal fun wifiConfiguration() = WifiConfiguration(ssid, passphrase, channel, securityType, bike = bike)
+    }
 
     private var parser = Iap2Csm.Parser()
 
@@ -531,13 +534,7 @@ class Iap2SenderSession(
         // the `ap = wifi ?: fromSession` in parseStartSession would overwrite the AP information carried by a late 0x4301
         // with empty credentials, losing the only credential source.
         if (endpoint.ssid.isNotEmpty()) {
-            this.wifi =
-                wifiFromExchange ?: WifiConfiguration(
-                    ssid = endpoint.ssid,
-                    passphrase = endpoint.passphrase,
-                    channel = endpoint.channel,
-                    securityType = endpoint.securityType,
-                )
+            this.wifi = wifiFromExchange ?: endpoint.wifiConfiguration()
         }
         return endpoint
     }
@@ -937,13 +934,7 @@ class Iap2SenderSession(
         logStartSessionRaw(frame)
         val endpoint = parseStartSession(frame, wifi)
         if (wifi == null && endpoint.ssid.isNotEmpty()) {
-            wifi =
-                WifiConfiguration(
-                    ssid = endpoint.ssid,
-                    passphrase = endpoint.passphrase,
-                    channel = endpoint.channel,
-                    securityType = endpoint.securityType,
-                )
+            wifi = endpoint.wifiConfiguration()
             log("iap2 0x4301 carries AP information: ssid=${endpoint.ssid}; cached for reuse by later 0x5703/0x4301")
         }
         if (endpoint.ssid.isEmpty()) {
@@ -1435,6 +1426,7 @@ class Iap2SenderSession(
             publicKey = params[4]?.value?.asStringOrEmpty(),
             sourceVersion = params[5]?.value?.asStringOrEmpty(),
             ipAddresses = addresses,
+            bike = CfMotoPolicy.scopedHotspot(cfMotoEarlyAvailability, ap?.ssid),
         )
     }
 

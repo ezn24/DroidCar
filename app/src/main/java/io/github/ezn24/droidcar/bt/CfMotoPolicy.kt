@@ -23,6 +23,11 @@ internal object CfMotoPolicy {
             sendsStart &&
             vehicle?.toString(Charsets.ISO_8859_1)?.contains("CFMOTO_BT") == true
 
+    fun scopedHotspot(
+        identified: Boolean,
+        ssid: String?,
+    ): Boolean = identified && LinkOrderPolicy.isCfMoto(ssid)
+
     fun keepHandoff(
         ssid: String,
         encrypted: Boolean,

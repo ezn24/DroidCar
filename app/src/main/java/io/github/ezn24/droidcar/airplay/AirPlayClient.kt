@@ -2923,7 +2923,9 @@ class AirPlayClient(
                             return
                         }
                     }
-                    attempt.connect(InetSocketAddress(resolveAddress(candidate), setup.eventPort), if (index == 0) 5_000 else 2_500)
+                    val pairedAddress = if (bike && scopedBike && index == 0) activeAddress else null
+                    val address = pairedAddress ?: resolveAddress(candidate)
+                    attempt.connect(InetSocketAddress(address, setup.eventPort), if (index == 0) 5_000 else 2_500)
                     found = attempt
                     host = candidate
                     break
@@ -3167,6 +3169,10 @@ class AirPlayClient(
                 try {
                     resolveAddress(host)
                 } catch (error: Exception) {
+                    // A scoped link can disappear before a socket is even created.
+                    if (scopedBike && CfMotoPolicy.shouldRebind(target.ssid, error.message, rebindAttempted)) {
+                        networkMissing = true
+                    }
                     failures += "$host (resolve failed: ${error.message})"
                     continue
                 }
@@ -3212,6 +3218,13 @@ class AirPlayClient(
     private fun resolveAddress(host: String): InetAddress {
         val address = InetAddress.getByName(host)
         if (address is Inet6Address && address.isLinkLocalAddress && address.scopeId == 0) {
+            // A scoped FA85 request may use a secondary WLAN while the default WLAN stays up.
+            if (scopedBike && initialSsid == endpoint.ssid) {
+                val network = CarNetwork.provider() ?: throw IOException("ENONET: missing CFMOTO network")
+                val name = CarNetwork.connectivity?.getLinkProperties(network)?.interfaceName
+                val nic = name?.let { NetworkInterface.getByName(it) } ?: throw IOException("ENONET: missing CFMOTO interface")
+                return Inet6Address.getByAddress(null, address.address, nic)
+            }
             val zone = host.substringAfter('%', "").takeIf { it.isNotEmpty() }
             val iface = zone?.let { runCatching { NetworkInterface.getByName(it) }.getOrNull() } ?: wifiInterface()
             if (iface != null) {

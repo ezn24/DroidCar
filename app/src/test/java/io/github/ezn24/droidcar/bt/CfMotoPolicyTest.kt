@@ -29,6 +29,15 @@ class CfMotoPolicyTest {
     }
 
     @Test
+    fun scopedHotspotRequiresBothIdentityAndSsid() {
+        assertTrue(CfMotoPolicy.scopedHotspot(true, bike))
+        assertFalse(CfMotoPolicy.scopedHotspot(false, bike))
+        assertFalse(CfMotoPolicy.scopedHotspot(true, null))
+        assertFalse(CfMotoPolicy.scopedHotspot(true, "MyCFMOTO-1"))
+        assertFalse(CfMotoPolicy.scopedHotspot(true, "BMW-1"))
+    }
+
+    @Test
     fun onlyKeepAnEncryptedActiveBikeHandoff() {
         assertTrue(CfMotoPolicy.keepHandoff(bike, true, false))
         assertFalse(CfMotoPolicy.keepHandoff(bike, false, false))

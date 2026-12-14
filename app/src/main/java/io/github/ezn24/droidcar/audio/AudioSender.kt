@@ -64,6 +64,7 @@ class AudioSender(
     private val controlPort: Int = 0,
     private val guardVwCapture: Boolean = false,
     private val onUnderrun: (() -> Unit)? = null,
+    private val entryEvoClock: Boolean = false,
 ) {
     companion object {
         const val CHANNELS = 2
@@ -602,6 +603,8 @@ class AudioSender(
         val worker =
             Thread(
                 {
+                    val clock = if (entryEvoClock) EntryEvoClock(sampleRate) else null
+                    if (clock != null) log("AUDIO: EntryEVO paced RTP sync at ${sampleRate}Hz")
                     var syncSequence = 0
                     var first = true
                     // The first send error ends the loop on purpose. Upstream tried retrying every second (and
@@ -613,9 +616,14 @@ class AudioSender(
                             val next = timestamp
                             val current = (next - samplesPerPacket).coerceAtLeast(0L)
                             val anchorNanos =
-                                captureTimeOf(next)
-                                    ?: paceAnchorNanosOf(next, lastSentTs, lastSentNanos, sampleRate)
-                                    ?: System.nanoTime()
+                                if (clock != null) {
+                                    val paced = paceAnchorNanosOf(next, lastSentTs, lastSentNanos, sampleRate)
+                                    clock.anchor(next, paced ?: System.nanoTime())
+                                } else {
+                                    captureTimeOf(next)
+                                        ?: paceAnchorNanosOf(next, lastSentTs, lastSentNanos, sampleRate)
+                                        ?: System.nanoTime()
+                                }
                             val ntp = TimingServer.ntpFromNanos(anchorNanos)
                             val packet = AudioSyncPacket.build(syncSequence, current, next, ntp, first)
                             client.send(DatagramPacket(packet, packet.size))
@@ -624,7 +632,8 @@ class AudioSender(
                                 first = false
                                 val lagMs = (System.nanoTime() - anchorNanos) / 1_000_000
                                 log(
-                                    "AUDIO: first sync packet sent (X bit=1) ts=$current->$next, anchor = capture time " +
+                                    "AUDIO: first sync packet sent (X bit=1) ts=$current->$next, anchor = " +
+                                        "${if (clock == null) "capture time" else "paced RTP"} " +
                                         "(${lagMs}ms ago) - if the car is still silent it is not waiting on this anchor",
                                 )
                             }
