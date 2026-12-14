@@ -2,6 +2,8 @@ package io.github.ezn24.droidcar.airplay
 
 import android.content.Context
 import android.os.SystemClock
+import io.github.ezn24.droidcar.CarCompatibility
+import io.github.ezn24.droidcar.HeadUnitProfile
 import io.github.ezn24.droidcar.audio.AudioCodec
 import io.github.ezn24.droidcar.audio.AudioProfile
 import io.github.ezn24.droidcar.audio.AudioSender
@@ -65,6 +67,8 @@ class AirPlayClient(
      * (catplay force_announces every 1 s).
      */
     private val retryTick: ((attempt: Int) -> Unit)? = null,
+    private val mguUuid: String? = null,
+    private val scopedBike: Boolean = false,
 ) {
     /**
      * The receiver endpoint currently in use. Hot-updated by the controller when 0x4301 arrives late / mDNS comes online later;
@@ -72,6 +76,7 @@ class AirPlayClient(
      */
     @Volatile
     private var endpoint: Iap2SenderSession.CarPlayEndpoint = initialEndpoint
+    private val initialSsid = initialEndpoint.ssid
 
     /** Endpoint generation: ensureConnected uses it to detect "the endpoint was swapped mid-connect", avoiding sending requests meant for the new endpoint to the old address. */
     @Volatile
@@ -114,6 +119,10 @@ class AirPlayClient(
 
     internal var recoverCfMotoWifi: (() -> Boolean)? = null
     private var rebindAttempted = false
+
+    internal var eventNetworkLost = false
+        private set
+
     private var networkMissing = false
 
     /** /info cached during the handshake (for audio negotiation: audioType/format/latency chosen from what the head unit declares). */
@@ -519,6 +528,9 @@ class AirPlayClient(
         iapTunnel = null
         iapLink?.close()
         iapLink = null
+        mguStartup = null
+        ct5Startup = null
+        mguDeviceId = null
         resetAdapterSessionState()
         // controlIapTx / adapterUiTx are not shut down here: close() is reused by retry paths on the same instance
         // (retryWithPairing etc.). Their threads end on their own after 30 s idle (idleExpiringSerialExecutor):
@@ -663,6 +675,7 @@ class AirPlayClient(
             return true
         }
         val ok = postModes(screenEntity = 1L, screenPermanent = 1L, audioEntity = 1L, audioPermanent = 1L)
+        diagnostics.modesAck = ok
         log("AIRPLAY: modesChanged (declaring ownership of main screen/main audio resources) ok=$ok")
         if (ok) modesAsserted = true
         return ok
@@ -822,7 +835,11 @@ class AirPlayClient(
         }
         val deviceId = setupDeviceId()
         val adapterMac =
-            if (AdapterMode.active) {
+            if (!AdapterMode.active && (mguUuid != null || scopedBike) && initialSsid == endpoint.ssid) {
+                wifiMacAddress(requireSocketInterface = true).also {
+                    log("AIRPLAY: SETUP Wi-Fi identity source=" + if (it != null) "socket interface" else "fallback")
+                }
+            } else if (AdapterMode.active) {
                 wifiMacAddress().also { mac ->
                     log(
                         "AIRPLAY: adapter mode SETUP identity deviceID=$deviceId macAddress=" +
@@ -966,6 +983,21 @@ class AirPlayClient(
         }
         log("AIRPLAY: hidDevices parse result uuids=$parsedHidUuids")
         sessionSetUp = true
+        val profile = HeadUnitProfile.identify(negotiatedInfo?.get("manufacturer"), receiverModel())
+        log("AIRPLAY: compatibility=$profile override=${selectedProfile()} adapter=${AdapterMode.active}")
+        if (selectedProfile() == HeadUnitProfile.CADILLAC_A2LL ||
+            (
+                !AdapterMode.active &&
+                    receiverModel()?.trim()?.equals("A2LL", true) == true &&
+                    (profile == HeadUnitProfile.CADILLAC_A2LL || headUnit.equals("General Motors A2LL", true))
+            )
+        ) {
+            ct5Startup = MguStartup()
+        }
+        if (isBmwMgu35()) {
+            mguStartup = MguStartup()
+            mguDeviceId = deviceId
+        }
         val screenW = ((display?.get("widthPixels") as? Long) ?: 1080L).toInt()
         val screenH = ((display?.get("heightPixels") as? Long) ?: 2320L).toInt()
         val needsIphoneHevc =
@@ -1590,6 +1622,17 @@ class AirPlayClient(
     // was refused by the head unit: 200 but no dataPort). EA data (touch HID) travels over this link.
     // Reuses [io.github.ezn24.droidcar.iap2.Iap2LinkEngine] for the handshake and frame exchange.
 
+    internal val diagnostics = ProjectionDiagnostics()
+    internal var compatibility: CarCompatibility? = null
+
+    internal fun selectedProfile(): HeadUnitProfile? {
+        val c = compatibility ?: return null
+        if (AdapterMode.active || initialSsid != endpoint.ssid) return null
+        return c.attempt?.takeIf { c.accepts(negotiatedInfo?.get("manufacturer") as? String, receiverModel()) }
+    }
+
+    internal fun tunnelSummary(): String = adapterIapLink?.tunnelSummary() ?: iapLink?.tunnelSummary() ?: "not armed"
+
     @Volatile
     private var iapLink: VirtualIap2Link? = null
 
@@ -1616,6 +1659,7 @@ class AirPlayClient(
     val mib3LinkArmed: Boolean get() = iapLink?.engaged == true
 
     /** Whether the MIB3 control session ever completed (auth+burst sent). */
+    @Volatile
     var mib3ControlSessionDone: Boolean = false
         private set
 
@@ -1626,6 +1670,8 @@ class AirPlayClient(
                 ?: VirtualIap2Link(
                     log = { line -> log(line) },
                     sendEventIap = ::sendIap,
+                    bmwMgu35 = isBmwMgu35(),
+                    bluetoothSessionUuid = mguUuid?.takeIf { initialSsid == endpoint.ssid },
                     sendControlIap = ::postControlIap,
                     tunnelWriter = { iapTunnel },
                     alive = { socket?.isClosed == false },
@@ -1666,10 +1712,33 @@ class AirPlayClient(
         }
         val generation = linkGeneration ?: ReceiverProfile.LinkGeneration.EVENT_LINK
         obtainIapLink().setGeneration(generation)
-        val detect = TunnelPolicy.detect(headUnit, receiverVersion(), workedBefore)
+        val detect = TunnelPolicy.detect(headUnit, receiverVersion(), workedBefore, bmwMgu35 = isBmwMgu35())
         if (detect != TunnelPolicy.Detect.AT_ONCE) log("IAPLINK: waiting for the head unit's own marker ($detect)")
         obtainIapLink().armMib3(detect)
     }
+
+    @Volatile
+    internal var mguStartup: MguStartup? = null
+        private set
+
+    @Volatile
+    private var ct5Startup: MguStartup? = null
+
+    internal val projectionStartup: MguStartup? get() = mguStartup ?: ct5Startup
+
+    private var mguDeviceId: String? = null
+
+    internal fun isBmwMgu35(): Boolean =
+        !AdapterMode.active &&
+            (
+                TunnelPolicy.isBmwMgu35(negotiatedInfo?.get("manufacturer"), receiverModel()) ||
+                    selectedProfile() == HeadUnitProfile.BMW_MGU_35_P
+            )
+
+    internal fun isChairPlay(): Boolean =
+        !AdapterMode.active &&
+            io.github.ezn24.droidcar.video.ChairPlayFlow
+                .matches(headUnit, receiverModel())
 
     internal fun receiverModel(): String? = (negotiatedInfo?.get("model") as? String)?.trim()
 
@@ -1718,6 +1787,9 @@ class AirPlayClient(
                 }
                 // The head unit may stuff link bytes directly into the reply body (instead of sending them on the event channel): if recognized, feed them to
                 // the link engine instead of leaving them idle in the response.
+                if (isBmwMgu35() && !cancelled && reply.isNotEmpty() && !looksLikeIapLink(reply)) {
+                    mguCommandBytes(reply)?.let { iapLink?.onCarBytes(it) }
+                }
                 if (reply.isNotEmpty() && looksLikeIapLink(reply)) {
                     log("IAPLINK: control-channel reply contains link bytes ${reply.size}B -> feeding the link engine")
                     if (AdapterMode.active) adapterIapLink?.onCarBytes(reply) else iapLink?.onCarBytes(reply)
@@ -1919,11 +1991,11 @@ class AirPlayClient(
      * Bluetooth MAC stays in deviceID). Android 11+ hides it from apps, so fall back to the Shizuku
      * shell reading sysfs; null if neither works.
      */
-    private fun wifiMacAddress(): String? {
+    private fun wifiMacAddress(requireSocketInterface: Boolean = false): String? {
         val local = socket?.localAddress
         val nic =
             local?.let { runCatching { NetworkInterface.getByInetAddress(it) }.getOrNull() }
-                ?: wifiInterface()
+                ?: (if (requireSocketInterface) null else wifiInterface())
                 ?: return null
         runCatching { nic.hardwareAddress }
             .getOrNull()
@@ -1931,7 +2003,10 @@ class AirPlayClient(
             ?.let { raw -> normalizeMacAddress(raw.joinToString(":") { "%02X".format(it) }) }
             ?.let { return it }
         val name = nic.name.takeIf { it.matches(Regex("[A-Za-z0-9_.-]+")) } ?: return null
-        val result = runCatching { Shell.exec("cat /sys/class/net/$name/address", timeoutMs = 2_000) }.getOrNull()
+        val result =
+            runCatching {
+                Shell.exec("cat /sys/class/net/$name/address", timeoutMs = if (requireSocketInterface) 350 else 2_000)
+            }.getOrNull()
         return normalizeMacAddress(result?.output)
     }
 
@@ -2756,6 +2831,30 @@ class AirPlayClient(
         return sendRecord().also { if (it) recorded = true }
     }
 
+    // The MGU owns the Bluetooth transition. Do not run the adapter RFCOMM release timer or
+    // locally disconnect other profiles. Keep the event replies and first video frame unblocked.
+    private fun handoffMgu(startup: MguStartup) {
+        val mac = mguDeviceId?.uppercase() ?: return
+        val valid = MAC_ADDRESS_REGEX.matches(mac) && mac != DeviceIdentity.PLACEHOLDER_MAC
+        if (!startup.claimHandoff(recorded = true, modesAccepted = modesAsserted, validIdentity = valid)) return
+        adapterUiTx.execute {
+            if (cancelled || mguStartup !== startup || screenHandedToCar) return@execute
+            try {
+                val (status, _) =
+                    request(
+                        "POST",
+                        "/command",
+                        BinaryPlist.encode(disableBluetoothCommand(mac)),
+                        timeoutMillis = 2_000,
+                        contentType = "application/x-apple-binary-plist",
+                    )
+                log("AIRPLAY: BMW MGU-35-P disableBluetooth after RECORD [$status]")
+            } catch (error: IOException) {
+                log("AIRPLAY: BMW MGU-35-P handoff unanswered: ${error.message}")
+            }
+        }
+    }
+
     private fun sendRecord(): Boolean =
         try {
             val (statusLine, _) =
@@ -2770,6 +2869,7 @@ class AirPlayClient(
             // Adapter wireless order: disableBluetooth right after the session is live. DroidCar's
             // screen SETUP and modesChanged already ran before RECORD, so this is the earliest point.
             if (ok && AdapterMode.active && !disableBluetoothSent) sendDisableBluetooth()
+            if (ok && !AdapterMode.active) mguStartup?.let(::handoffMgu)
             ok
         } catch (error: IOException) {
             log("AIRPLAY: RECORD failed - ${error.message}")
@@ -2794,6 +2894,15 @@ class AirPlayClient(
             return
         }
         val first = receiverHost() ?: return
+        val bike = keepCfMotoHandoff
+        val initialNetwork = if (bike) CarNetwork.provider() else null
+        val started = if (bike) System.nanoTime() else 0L
+        eventNetworkLost = false
+        if (bike && initialNetwork == null) {
+            eventNetworkLost = true
+            log("CFMOTO: WiFi lost before event connect, skipping default network")
+            return
+        }
         // The pairing's address first, then the receiver's other addresses: ChairPlay (2026-12-10) answered the screen and
         // control ports on IPv4 while its event port took only IPv6, so every IPv4 try timed out and touch never arrived
         val hosts = (listOf(first) + EndpointHosts.candidates(endpoint.ipAddresses)).distinct()
@@ -2802,8 +2911,18 @@ class AirPlayClient(
             var found: Socket? = null
             var lastError: IOException? = null
             for ((index, candidate) in hosts.withIndex()) {
-                val attempt = Socket().also { CarNetwork.bind(it, "event channel") }
+                val attempt = Socket()
                 try {
+                    val pinned = CarNetwork.bind(attempt, "event channel")
+                    if (bike && !pinned) {
+                        val live = initialNetwork?.let { CarNetwork.connectivity?.getLinkProperties(it) }
+                        if (CarNetwork.provider() != initialNetwork || live == null) {
+                            eventNetworkLost = true
+                            runCatching { attempt.close() }
+                            log("CFMOTO: event socket lost its WiFi binding, skipping default network")
+                            return
+                        }
+                    }
                     attempt.connect(InetSocketAddress(resolveAddress(candidate), setup.eventPort), if (index == 0) 5_000 else 2_500)
                     found = attempt
                     host = candidate
@@ -2811,6 +2930,7 @@ class AirPlayClient(
                 } catch (error: IOException) {
                     runCatching { attempt.close() }
                     lastError = error
+                    if (bike && error.message?.contains("ENONET") == true) break
                     if (index + 1 <
                         hosts.size
                     ) {
@@ -2929,6 +3049,7 @@ class AirPlayClient(
                                 continue
                             }
                             try {
+                                diagnostics.command(command["type"])
                                 if (AdapterMode.active && command["type"] == "requestUI") {
                                     onAdapterRequestUI()
                                 } else if (command["type"] == "requestUI" && screenHandedToCar) {
@@ -2950,6 +3071,18 @@ class AirPlayClient(
             }
         } catch (error: IOException) {
             log("EVENT: connection failed - ${error.message}")
+            eventNetworkLost =
+                CfMotoPolicy.lostDuringEvent(endpoint.ssid, bike, error.message.orEmpty()) {
+                    val current = CarNetwork.provider()
+                    current == null ||
+                        current != initialNetwork ||
+                        CarNetwork.connectivity?.getLinkProperties(current)?.interfaceName == null
+                }
+        } finally {
+            if (bike) {
+                val elapsed = (System.nanoTime() - started) / 1_000_000L
+                log("CFMOTO: event connect ${elapsed}ms network=$initialNetwork -> ${CarNetwork.provider()} lost=$eventNetworkLost")
+            }
         }
     }
 
@@ -3321,7 +3454,9 @@ class AirPlayClient(
         head: String,
     ) {
         val message = RtspMessage(statusLine, body, head)
-        val queue = message.cseq?.let { pendingResponses[it] }
+        // A reverse POST owns its own CSeq space, even while our POST with the same number is pending.
+        val mguRequest = isBmwMgu35() && message.isRequest
+        val queue = if (mguRequest) null else message.cseq?.let { pendingResponses[it] }
         if (queue != null) {
             // Heads are kept for the diagnostics of the latest requests only: every reply used to be stored for the client's
             // lifetime (~3600 per hour from /feedback alone)
@@ -3357,6 +3492,12 @@ class AirPlayClient(
                         },
                     )
                     out.flush()
+                }
+            }
+            if (mguRequest && statusLine.startsWith("POST /command ") && !cancelled) {
+                mguCommandBytes(body)?.let { data ->
+                    log("MGU-WIFI: inbound control command bytes=${data.size}")
+                    onIapEventBytes(data)
                 }
             }
         }

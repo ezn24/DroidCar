@@ -1248,10 +1248,12 @@ class MainActivity : AppCompatActivity() {
         ui.onShizukuRow = {
             val state = ShizukuGate.state(this)
             if (state == ShizukuGate.State.READY) {
-                snack(
-                    UiStrings
-                        .text(R.string.screen_032),
-                )
+                if (CarInputClient.service == null) {
+                    CarInputClient.retryAsync(this, manual = true)
+                    snack(UiStrings.text(R.string.input_retry))
+                } else {
+                    snack(UiStrings.text(R.string.screen_032))
+                }
             } else {
                 promptShizukuNotReady(state)
             }
@@ -1552,7 +1554,16 @@ class MainActivity : AppCompatActivity() {
     private fun tickHero() {
         val s =
             when {
-                SessionController.videoSender?.isRunning == true -> HeroState.CONNECTED
+                SessionController.videoSender?.isRunning == true -> {
+                    // MGU takes video frames while its own UI is still waiting for the iAP2 control session.
+                    val client = SessionController.currentClient
+                    if (client?.mguStartup?.ready == false) {
+                        HeroState.CONNECTING
+                    } else {
+                        HeroState.CONNECTED
+                    }
+                }
+
                 io.github.ezn24.droidcar.carlife.CarLifeController.streaming -> HeroState.CONNECTED
                 io.github.ezn24.droidcar.iccoa.IccoaController.streaming -> HeroState.CONNECTED
                 io.github.ezn24.droidcar.aa.AndroidAutoController.streaming -> HeroState.CONNECTED
@@ -1913,6 +1924,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun updateShizukuRow(state: ShizukuGate.State) {
         val ready = state == ShizukuGate.State.READY
+        if (ready && CarInputClient.waitingForInput) {
+            ui.shizukuReady = false
+            shizukuBadge.text = UiStrings.text(R.string.screen_055)
+            shizukuDesc.text = UiStrings.text(R.string.input_wait)
+            return
+        }
         ui.shizukuReady = ready
         shizukuBadge.text =
             if (ready) {

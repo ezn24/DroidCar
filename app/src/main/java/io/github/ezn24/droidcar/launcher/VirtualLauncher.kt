@@ -665,26 +665,41 @@ object VirtualLauncher {
         composer?.targetFps = fps
     }
 
-    /** Map-display tile size (actual display size of the split form; consistent with the SPLIT draw rectangle of DualDisplayComposer). */
-    @Volatile
-    var mapTileWidth: Int = 0
-        private set
+    internal data class DashboardSplit(
+        val fraction: Float,
+        val center: Float,
+        val width: Int,
+        val height: Int,
+    )
 
-    @Volatile
-    var mapTileHeight: Int = 0
-        private set
+    /** Publish matching tile dimensions and split position together for the renderer and touch routing. */
+    @Volatile private var split = DashboardSplit(DASH_SPLIT_DEFAULT_FRACTION, -1f, 0, 0)
+    val mapTileWidth: Int get() = split.width
+    val mapTileHeight: Int get() = split.height
+    val dashSplitPos: Float get() = split.center
+    private val dashSplitFraction: Float get() = split.fraction
 
-    /**
-     * Dashboard split center between the map tile and the music card (stream pixels, origin at top; landscape = x,
-     * portrait = y). <0 = not attached. Fixed per layout since the drag handle was retired; derived with [dashSplitGeom].
-     */
-    @Volatile
-    var dashSplitPos: Float = -1f
-        private set
+    internal fun dashboardSplit(
+        width: Int,
+        height: Int,
+        left: Int,
+        vertical: Boolean,
+        percent: Int,
+    ): DashboardSplit {
+        val main = if (vertical) height else width
+        val cross = if (vertical) width else height
+        val fraction = DisplayPrefs.fixedMapFraction(percent) ?: dashSplitFractionFor(main, cross, vertical)
+        val geometry = dashSplitGeom(main, fraction)
+        val breadth = (cross - CARD_MARGIN_PX * 2).coerceAtLeast(1)
+        return if (vertical) {
+            DashboardSplit(fraction, geometry.splitCenter, breadth, geometry.tileLen)
+        } else {
+            DashboardSplit(fraction, geometry.splitCenter + left, geometry.tileLen, breadth)
+        }
+    }
 
-    /** Split ratio in effect (restored from preferences at attach, written back on commit). */
-    @Volatile
-    private var dashSplitFraction = DASH_SPLIT_DEFAULT_FRACTION
+    private fun splitFor(percent: Int) =
+        dashboardSplit(appAreaWidth, appAreaHeight, if (dockAtBottom) 0 else dockWidthPx, splitVertical, percent)
 
     /** App-area size (target size of the map display in fullscreen form). */
     @Volatile
@@ -1090,7 +1105,12 @@ object VirtualLauncher {
 
     /** Handle of the map display in fallback form (trusted form creates it via shell, so there is no handle in this process). */
     private var mapDisplay: VirtualDisplay? = null
-    private var composer: DualDisplayComposer? = null
+
+    @Volatile private var composer: DualDisplayComposer? = null
+
+    fun requestDecoderRefresh() {
+        composer?.requestDecoderRefresh()
+    }
 
     /** ID of the current active app display (TouchRouter injection target). */
     fun activeAppDisplayId(): Int = if (composer?.isActiveAppHi() == true && appHiDisplayId >= 0) appHiDisplayId else appDisplayId
@@ -1482,33 +1502,13 @@ object VirtualLauncher {
             (appWidth / LETTERBOX_TARGET_DP * 160f).toInt().coerceIn(160, 640)
         // Map display: created at the full app-area size, dynamically resized between split / fullscreen (see resizeMapDisplay).
         // Tile size = SPLIT draw rectangle; the margin uniformly uses the contract value CARD_MARGIN_PX (do not hard-code numbers again).
-        // The ratio adapts to the app-area shape ([dashSplitFractionFor], 3:1 at 1920x720); the old
-        // drag ratio is ignored. Geometry derivation is centralized in the [dashSplitGeom] pure function (unit tests pin four-way
-        // consistency).
+        // Prefer the car's fixed preset if set. Preview, displays and touch all use the same map fraction.
         // Tile main-axis length (landscape = width, portrait = height) = ratio x usable length.
-        dashSplitFraction =
-            when {
-                splitVertical -> dashSplitFractionFor(appHeightPx, appWidth, portrait = true)
-                else -> dashSplitFractionFor(appWidth, appHeightPx, portrait = false)
-            }
+        split = splitFor(DisplayPrefs.mapShare(context))
         log(
             "LAUNCHER: dashboard layout canvas=${totalWidth}x$totalHeight layout=$layout scale=${"%.2f".format(DashMetrics.scale)} " +
                 "map ratio=${"%.2f".format(dashSplitFraction)}",
         )
-        if (splitVertical) {
-            // Top/bottom split: main axis = y, origin is the stream top edge (the dock is not above)
-            val geom = dashSplitGeom(appHeightPx, dashSplitFraction)
-            mapTileWidth = appWidth - CARD_MARGIN_PX * 2
-            mapTileHeight = geom.tileLen
-            dashSplitPos = geom.splitCenter
-        } else {
-            val geom = dashSplitGeom(appWidth, dashSplitFraction)
-            mapTileWidth = geom.tileLen
-            mapTileHeight = appHeightPx - CARD_MARGIN_PX * 2
-            // Side-by-side split: the app area starts at the dock's right edge; with the dock at the bottom the x origin is the stream
-            // origin
-            dashSplitPos = geom.splitCenter + if (dockAtBottom) 0 else dockWidthPx
-        }
         // Density choice for the landscape app display (calibrated by measurement 2026-10-11):
         // portrait-locked apps (e.g. Toutiao) are letterboxed into a narrow window on a landscape display; the window's logical width
         // = display height px / letterbox aspect ratio, then converted to dp by the display density. With high density the window is only
@@ -1577,6 +1577,9 @@ object VirtualLauncher {
 
         val composer = DualDisplayComposer(encoderSurface, totalWidth, totalHeight, dockAtBottom, splitVertical)
         composer.hiFullWidth = hiFullWidth
+        composer.flow =
+            io.github.ezn24.droidcar.SessionController.videoSender
+                ?.flow
         // The frame rate negotiated with the head unit for this session (SessionController.activeTargetFps)
         composer.targetFps =
             io.github.ezn24.droidcar.SessionController.activeTargetFps
@@ -2251,9 +2254,7 @@ object VirtualLauncher {
         synchronized(runningApps) { runningApps.clear() }
         notifyRunningAppsChanged()
         mapDisplayId = -1
-        mapTileWidth = 0
-        mapTileHeight = 0
-        dashSplitPos = -1f
+        split = DashboardSplit(DASH_SPLIT_DEFAULT_FRACTION, -1f, 0, 0)
         mapDisplayW = 0
         mapDisplayH = 0
         appDisplayW = 0
@@ -2615,12 +2616,89 @@ object VirtualLauncher {
         java.util.concurrent.Executors
             .newSingleThreadExecutor()
 
+    /** Keep the current tasks and surfaces. The same queue also serializes changes to map fullscreen. */
+    fun applyMapShare() {
+        val session = lastAttach ?: return
+        val renderer = composer ?: return
+        mapResizeExecutor.execute {
+            if (lastAttach !== session || composer !== renderer) return@execute
+            val percent = DisplayPrefs.mapShare(session.context)
+            applySplit(renderer, percent)
+        }
+    }
+
     @Synchronized
-    private fun resizeMapDisplay(fullscreen: Boolean) {
+    private fun applySplit(
+        renderer: DualDisplayComposer,
+        percent: Int,
+    ) {
+        if (composer !== renderer || lastAttach == null || appAreaWidth <= 0 || appAreaHeight <= 0) return
+        val next = splitFor(percent)
+        if (next == split) return
+        val previous = mediaAppBounds()
+        val pane =
+            io.github.ezn24.droidcar.render.mediaPaneBounds(
+                streamWidthPx,
+                appAreaHeight,
+                if (dockAtBottom) 0 else dockWidthPx,
+                next.center,
+                splitVertical,
+                dashboardPanesSwapped,
+            )
+        val factor = mediaSupersampleFor(pane.width)
+        val mediaId = mediaDisplayId
+
+        fun mediaResize(
+            width: Int,
+            height: Int,
+            scale: Int,
+        ): Boolean {
+            if (mediaId < 0) return true
+            if (lastAttach == null || composer !== renderer || mediaDisplayId != mediaId) return false
+            val w = width * scale
+            val h = height * scale
+            val dpi = MAP_DISPLAY_DPI * scale
+            return runCatching {
+                if (displaysViaService) {
+                    if (CarInputClient.service?.resizeDisplay(mediaId, w, h, dpi) != true) return false
+                } else {
+                    val display = mediaDisplay ?: return false
+                    display.resize(w, h, dpi)
+                }
+                renderer.resizeMediaInput(w, h)
+                true
+            }.getOrDefault(false)
+        }
+        if (!mediaResize(pane.width, pane.height, factor)) {
+            logSink?.invoke("LAUNCHER: media resize failed, keeping current split")
+            return
+        }
+        if (composer !== renderer || lastAttach == null) return
+        if (!mapFullscreen && mapDisplayId >= 0) {
+            resizeMapDisplay(false, next)
+            if (mapDisplayW != next.width || mapDisplayH != next.height) {
+                mediaResize(previous.width, previous.height, mediaSupersample)
+                logSink?.invoke("LAUNCHER: map resize failed, restoring previous split")
+                return
+            }
+        }
+        if (composer !== renderer || lastAttach == null) return
+        mediaSupersample = factor
+        split = next
+        notifyMapLayout()
+        renderer.requestDecoderRefresh()
+        logSink?.invoke("LAUNCHER: live split map=${next.width}x${next.height} media=${pane.width}x${pane.height} scale=$factor")
+    }
+
+    @Synchronized
+    private fun resizeMapDisplay(
+        fullscreen: Boolean,
+        target: DashboardSplit = split,
+    ) {
         val id = mapDisplayId
         if (id < 0) return
-        val w = if (fullscreen) appAreaWidth else mapTileWidth
-        val h = if (fullscreen) appAreaHeight else mapTileHeight
+        val w = if (fullscreen) appAreaWidth else target.width
+        val h = if (fullscreen) appAreaHeight else target.height
         if (w <= 0 || h <= 0 || (w == mapDisplayW && h == mapDisplayH)) return
         runCatching {
             val applied =
@@ -2645,7 +2723,42 @@ object VirtualLauncher {
                 logSink?.invoke(
                     "LAUNCHER: map display resize -> ${w}x$h@${MAP_DISPLAY_DPI}dpi (${if (fullscreen) "fullscreen" else "split"})",
                 )
+                if (activeMapComponent?.packageName in NEEDS_RESIZE_NUDGE) nudgeResize(id, w, h)
             }
+        }
+    }
+
+    /**
+     * Resize-then-back "nudge": tries to make a survived (non-restarted) map activity's native
+     * renderer re-measure for the size it is already at, see [NEEDS_RESIZE_NUDGE]. Best-effort -
+     * swallows failures, since the display may already be gone by the time it fires.
+     */
+    private fun nudgeResize(
+        id: Int,
+        w: Int,
+        h: Int,
+    ) {
+        fun apply(
+            nw: Int,
+            nh: Int,
+        ) {
+            runCatching {
+                if (displaysViaService) {
+                    CarInputClient.service?.resizeDisplay(id, nw, nh, MAP_DISPLAY_DPI)
+                } else {
+                    mapDisplay?.resize(nw, nh, MAP_DISPLAY_DPI)
+                }
+            }
+            composer?.resizeMapInput(nw, nh)
+        }
+        nudgeExecutor.execute {
+            Thread.sleep(150)
+            if (mapDisplayId != id || mapDisplayW != w || mapDisplayH != h) return@execute
+            apply(w - 2, h)
+            Thread.sleep(80)
+            if (mapDisplayId != id || mapDisplayW != w || mapDisplayH != h) return@execute
+            apply(w, h)
+            logSink?.invoke("LAUNCHER: map display resize-nudge for ${activeMapComponent?.packageName} ($id)")
         }
     }
 
@@ -2839,6 +2952,22 @@ object VirtualLauncher {
      * (user report 2026-11-29; at 150 instead of 200 dpi its side panel went from ~465 to ~383 px wide on 1269x688).
      */
     private val SMALL_UI_MAPS = setOf("com.autonavi.amapauto")
+
+    /**
+     * Apps whose map activity survives a display move without restarting (handled via
+     * android:configChanges, e.g. our Amap patch): their native map renderer may have set up its
+     * camera/projection for the display it first drew on and not recompute it on a config-change
+     * resize alone (user report 2026-12-11: traffic-light icons and the location puck's ground
+     * halo rendered squashed after the phone->car handoff, while the host app's own layout -
+     * panels, dock - looked fine). [resizeMapDisplay] gives these a tiny resize-then-back "nudge"
+     * right after applying the real size, in case that is enough to make the renderer re-measure.
+     */
+    private val NEEDS_RESIZE_NUDGE = setOf("com.autonavi.minimap")
+
+    private val nudgeExecutor =
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "map-resize-nudge").apply { isDaemon = true }
+        }
 
     /**
      * Density override of the map display for [pkg], set before its launch: changing it under a running app

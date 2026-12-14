@@ -117,6 +117,8 @@ internal class LinkOrderPolicy(
     private var startedAt = now()
     private var publishedAt = Long.MAX_VALUE
 
+    fun unproven(address: String): Boolean = load(address.uppercase()) !in WORKED
+
     private fun peer(address: String) = peers.getOrPut(address.uppercase()) { Peer() }
 
     @Synchronized
@@ -242,6 +244,19 @@ internal class LinkOrderPolicy(
         if (now() - since < GRACE_MILLIS) return Step.Wait
         p.dialledLink = true
         return dial(p, LISTEN_CAR_FIRST_MILLIS)
+    }
+
+    /** Dual-mode boxes can spend the whole HFP inquiry deciding which service to offer.
+     * Keep the listener and HFP up. Never cycle the radio or disconnect a profile for an unproven box. */
+    @Synchronized
+    fun nextHeyincar(address: String): Step {
+        val p = peer(address)
+        val t = now()
+        if (publishedAt == Long.MAX_VALUE || p.pairing || p.pairFromCar || p.dialling || t < p.waitUntil) return Step.Wait
+        val since = maxOf(publishedAt, p.linkedAt ?: publishedAt, p.pairedAt, p.lastCarCall)
+        if (t - since < GRACE_MILLIS || t < p.nextDialAt || (p.lastDialEnd > 0 && t - p.lastDialEnd < REDIAL_MILLIS)) return Step.Wait
+        p.nextDialAt = t + REDIAL_MILLIS
+        return dial(p, LISTEN_DIAL_MILLIS)
     }
 
     @Synchronized

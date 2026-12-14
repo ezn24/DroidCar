@@ -74,6 +74,8 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
 ## Features
 
 - **Dashboard**: map + music split view; the map is directly usable, drag left for the app pages. The layout adapts to the screen (side by side on wide screens, Dock at the bottom on narrow ones).
+  - On the phone, open **Car → Dashboard → Map and media split**. Choose Auto or a fixed ratio from 60:40 to 80:20. The map comes first. The split updates immediately and each car remembers its choice.
+  - If Shizuku is authorized but touch is unavailable, tap **Shizuku** in the connection prerequisites to reconnect the input service.
 - **Maps**: any installed app; patched Google Maps and Waze show their Android Auto car screen ([details](#android-auto-car-screen-for-google-maps-and-waze)).
 - **Dock**: on the side or at the bottom, optionally floating; a media and volume card, and a clock and status icons you can size and place.
 - **Motion**: apps open out of their icon and close back into it, like CarPlay.

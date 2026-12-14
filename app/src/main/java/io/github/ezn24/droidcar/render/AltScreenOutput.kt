@@ -20,6 +20,7 @@ object AltScreenOutput {
         val width: Int,
         val height: Int,
         val fps: Int,
+        val blocked: ((Long) -> Boolean)? = null,
     )
 
     enum class Mode { MAP, CARD, CLUSTER }

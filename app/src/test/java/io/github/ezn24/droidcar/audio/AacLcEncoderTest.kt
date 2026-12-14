@@ -12,6 +12,12 @@ import org.junit.Test
  * of the ADTS header, so that during real-car trial and error a "wrong encapsulation" is not mistaken for "the head unit does not accept it".
  */
 class AacLcEncoderTest {
+    @Test
+    fun rawAacLcStereoDecoderConfig() {
+        assertTrue(AacLcEncoder.audioSpecificConfig(48_000, 2).contentEquals(byteArrayOf(0x11, 0x90.toByte())))
+        assertTrue(AacLcEncoder.audioSpecificConfig(44_100, 2).contentEquals(byteArrayOf(0x12, 0x10)))
+    }
+
     /** Parses the 13-bit frame length from the frame header. */
     private fun frameLength(header: ByteArray): Int =
         ((header[3].toInt() and 0x03) shl 11) or

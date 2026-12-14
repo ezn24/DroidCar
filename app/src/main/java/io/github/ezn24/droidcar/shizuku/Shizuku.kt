@@ -363,7 +363,45 @@ object CarInputClient {
             false
         }
 
-    private val conn =
+    @Volatile
+    private var conn = newConnection()
+
+    @Volatile private var hasRegistration = false
+    private val bindBusy =
+        java.util.concurrent.atomic
+            .AtomicBoolean()
+
+    @Volatile private var timeouts = 0
+
+    val waitingForInput: Boolean
+        get() {
+            val since = bindingSince
+            val overdue = binding && since > 0L && android.os.SystemClock.uptimeMillis() - since >= BIND_STUCK_TIMEOUT_MS
+            return service == null && (timeouts > 0 || overdue)
+        }
+
+    /** Coalesce touch bursts. Never queue a Binder call per MOVE. */
+    fun retryAsync(
+        context: Context,
+        manual: Boolean = false,
+    ) {
+        if (service != null || bindBusy.get()) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!manual && (now - lastBindAttemptAt < BIND_THROTTLE_MS || (binding && now - bindingSince < BIND_STUCK_TIMEOUT_MS))) return
+        val app = context.applicationContext
+        appContext = app
+        if (!bindBusy.compareAndSet(false, true)) return
+        Bg.run("input-recovery") {
+            try {
+                addBinderListeners()
+                ensureLocked(app, manual)
+            } finally {
+                bindBusy.set(false)
+            }
+        }
+    }
+
+    private fun newConnection(): ServiceConnection =
         object : ServiceConnection {
             override fun onServiceConnected(
                 name: ComponentName?,
@@ -375,7 +413,9 @@ object CarInputClient {
                 // (creating displays/injecting); once the main thread is blocked, all later callbacks queue up and
                 // binding stays true forever
                 // - the "injection always deadlocks" chain pinned down on a real K60E on 2026-10-22.
+                if (this !== conn || binder == null) return
                 val bound = ICarInput.Stub.asInterface(binder)
+                timeouts = 0
                 service = bound
                 binding = false
                 bindingSince = 0L
@@ -403,6 +443,7 @@ object CarInputClient {
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
+                if (this !== conn) return
                 diag("service disconnected", force = true)
                 service = null
                 binding = false
@@ -438,6 +479,7 @@ object CarInputClient {
         ensureInternal(app)
     }
 
+    @Synchronized
     private fun addBinderListeners() {
         if (binderListenerAdded) return
         binderListenerAdded = true
@@ -461,10 +503,22 @@ object CarInputClient {
     }
 
     private fun ensureInternal(app: Context) {
+        if (!bindBusy.compareAndSet(false, true)) return
+        try {
+            ensureLocked(app, false)
+        } finally {
+            bindBusy.set(false)
+        }
+    }
+
+    private fun ensureLocked(
+        app: Context,
+        manual: Boolean,
+    ) {
         if (service != null) return
         val now = android.os.SystemClock.uptimeMillis()
         // 1.5s throttle: while Shizuku is frozen by the system a bind fails silently and must be restored quickly after thaw
-        if (now - lastBindAttemptAt < BIND_THROTTLE_MS) return
+        if (!manual && now - lastBindAttemptAt < BIND_THROTTLE_MS) return
         // **Reissue only when we have waited too long.** The old code judged "stuck" at a fixed 1.5s and, before rebinding, called
         // unbindUserService(remove=true), which **kills the just-started service process**:
         //   Shizuku's connected callback is posted to the main thread -> a busy main thread delays it ->
@@ -475,10 +529,11 @@ object CarInputClient {
         // Shizuku calls back the binder of an already-running service again).
         if (binding) {
             val waited = if (bindingSince == 0L) 0L else now - bindingSince
-            if (!shouldRebind(binding = true, waitedMs = waited, stuckTimeoutMs = BIND_STUCK_TIMEOUT_MS)) {
+            if (!manual && !shouldRebind(binding = true, waitedMs = waited, stuckTimeoutMs = BIND_STUCK_TIMEOUT_MS)) {
                 // Still within the normal wait: no log, no interruption
                 return
             }
+            if (!manual) timeouts++
             binding = false
             diag(
                 "bind wait ${waited}ms still no callback - reissuing (service process not killed)",
@@ -507,9 +562,35 @@ object CarInputClient {
             // **Never unbindUserService(remove=true)**: that parameter kills the remote service process.
             // The old code called it before every retry -> killed the just-spawned process -> the callback never arrived
             // -> retry and kill again, self-sustaining flapping (one root cause of the 2026-10-22 K60E injection deadlock).
-            // bindUserService itself is idempotent: when the service is already running Shizuku calls the existing binder back
-            // to the same ServiceConnection (deduplicated by Set), so no prior unbind is needed.
-            rikka.shizuku.Shizuku.bindUserService(args, conn)
+            // #4: the SDK reuses a cached callback even after many silent retries. Detach only
+            // the registration (remove=false), never the shell process that owns our displays.
+            if (service != null) {
+                binding = false
+                bindingSince = 0L
+                return
+            }
+            if (refreshRegistration(timeouts, manual) && hasRegistration) {
+                val old = conn
+                conn = newConnection()
+                runCatching { rikka.shizuku.Shizuku.unbindUserService(args, old, false) }
+                    .onFailure { diag("callback detach failed: ${it.message}", force = true) }
+                diag("refreshing input callback after $timeouts timeouts manual=$manual", force = true)
+            }
+            val registration = conn
+            rikka.shizuku.Shizuku.bindUserService(args, registration)
+            hasRegistration = true
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (service == null &&
+                    conn === registration &&
+                    binding &&
+                    bindingSince == now &&
+                    timeouts < 3 &&
+                    io.github.ezn24.droidcar.SessionController
+                        .isSessionRunning()
+                ) {
+                    retryAsync(app)
+                }
+            }, BIND_STUCK_TIMEOUT_MS + 100L)
             diag("bindUserService requested (waiting for callback, timeout ${BIND_STUCK_TIMEOUT_MS}ms)")
         } catch (e: Throwable) {
             binding = false
@@ -576,3 +657,8 @@ internal fun shouldRebind(
     waitedMs: Long,
     stuckTimeoutMs: Long,
 ): Boolean = !binding || waitedMs >= stuckTimeoutMs
+
+internal fun refreshRegistration(
+    timeouts: Int,
+    manual: Boolean,
+): Boolean = manual || (timeouts > 0 && timeouts % 3 == 0)

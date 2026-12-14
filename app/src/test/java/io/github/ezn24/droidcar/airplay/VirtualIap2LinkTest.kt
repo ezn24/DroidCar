@@ -41,7 +41,9 @@ private fun splitLinkFrames(chunk: ByteArray): List<ByteArray> {
 }
 
 class VirtualIap2LinkTest {
-    private class Harness {
+    private class Harness(
+        bmwMgu35: Boolean = false,
+    ) {
         val controlSent = ArrayList<ByteArray>()
         val allControl = ArrayList<ByteArray>()
         val eventSent = ArrayList<ByteArray>()
@@ -61,6 +63,8 @@ class VirtualIap2LinkTest {
                 // Shut down the tick thread: drive deterministically inside the test (no retransmission interference)
                 alive = { false },
                 nowMillis = { clock },
+                bmwMgu35 = bmwMgu35,
+                bluetoothSessionUuid = "3C7F657A-B0DC-4776-B5AA-0081CCF1FF11",
             )
         var clock = 0L
         var now = 1L
@@ -138,6 +142,141 @@ class VirtualIap2LinkTest {
                         .first()
                         .value.size
                 }
+    }
+
+    private fun mguHandshake(
+        version: Int,
+        zeroAck: Boolean,
+        mgu: Boolean = true,
+    ): Harness {
+        val h = Harness(bmwMgu35 = mgu)
+        h.link.armMib3()
+        h.car.start(0)
+        val bytes = h.car.takeOutput()
+        val payload = Iap2LinkEngine.MARKER.size + 9
+        if (zeroAck) bytes.fill(0, payload + 4, payload + 10)
+        bytes[payload + 12] = version.toByte()
+        bytes[bytes.lastIndex] = (-bytes.slice(payload until bytes.lastIndex).sum()).toByte()
+        h.link.onCarBytes(bytes)
+        h.linkToCar()
+        h.exchangeUntilNormal()
+        return h
+    }
+
+    @Test
+    fun mguOnlySuppressesBareAckOnZeroAckWifi() {
+        for (mgu in listOf(true, false)) {
+            val h = mguHandshake(2, zeroAck = true, mgu = mgu)
+            val before = h.allControl.size
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, Iap2Csm.string(1, "MGU-35-P")))
+            assertEquals(if (mgu) listOf(16, 16) else listOf(41), h.allControl.drop(before).map { it.size })
+        }
+    }
+
+    @Test
+    fun mguV1RequestsCertificateBeforeIdentification() {
+        val h = mguHandshake(1, zeroAck = false)
+        assertEquals(listOf(0xAA00), h.controlFrames().map { it.second })
+        assertEquals(listOf(0xAA02), h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642))))
+        assertEquals(listOf(0xAA05, 0x1D00), h.carSends(0xAA03, Iap2Csm.param(0, ByteArray(64))))
+        val accepted = h.carSends(0x1D01, Iap2Csm.string(1, "MGU-35-P"))
+        assertEquals(0x1D02, accepted.first())
+        assertTrue(0xAA00 !in accepted)
+        assertTrue(requireNotNull(h.lastRawFrameOf(0x4E0C)).decodeToString().contains("3C7F657A-B0DC-4776-B5AA-0081CCF1FF11"))
+        assertEquals(listOf(0x1D00), mguHandshake(1, false, false).controlFrames().map { it.second })
+    }
+
+    @Test
+    fun mguControlCommandRejectsEmptyMalformedAndOtherCommands() {
+        fun encode(
+            type: String,
+            data: ByteArray,
+        ) = BinaryPlist.encode(mapOf("type" to type, "params" to mapOf("data" to data)))
+        val raw = Iap2LinkEngine.MARKER
+        assertTrue(raw.contentEquals(mguCommandBytes(encode("iAPSendMessage", raw))))
+        assertEquals(null, mguCommandBytes(encode("other", raw)))
+        assertEquals(null, mguCommandBytes(encode("iAPSendMessage", ByteArray(0))))
+        assertEquals(null, mguCommandBytes(raw))
+    }
+
+    @Test
+    fun mguProfileRequiresBothInfoFields() {
+        assertTrue(TunnelPolicy.isBmwMgu35(" BMW Group ", "mgu-35-p"))
+        assertTrue(!TunnelPolicy.isBmwMgu35("BMW Group", "NBT-EVO"))
+        assertTrue(!TunnelPolicy.isBmwMgu35("BMW Group", "MGU-35-P2"))
+        assertTrue(!TunnelPolicy.isBmwMgu35("Audi", "MGU-35-P"))
+        assertTrue(!TunnelPolicy.isBmwMgu35(null, null))
+    }
+
+    @Test
+    fun mguWaitsForCarAndRequestsSerialOnlyWhenDeclared() {
+        val detect = TunnelPolicy.detect("BMW Group MGU-35-P", "365.10.3", workedBefore = true, bmwMgu35 = true)
+        assertEquals(TunnelPolicy.Detect.ANSWER_ONLY, detect)
+        assertEquals(TunnelPolicy.Detect.AT_ONCE, TunnelPolicy.detect("BMW NBT", "365.10.3", workedBefore = true))
+        val bare = Iap2Csm.encode(0xAA00, ByteArray(0))
+        for (mgu in listOf(true, false)) {
+            for (declared in listOf(true, false)) {
+                val h = Harness(bmwMgu35 = mgu)
+                h.link.armMib3(detect)
+                assertTrue(h.controlSent.isEmpty())
+                h.link.onCarBytes(Iap2LinkEngine.MARKER)
+                assertTrue(h.controlSent.single().contentEquals(Iap2LinkEngine.MARKER))
+                h.controlSent.clear()
+                h.car.start(0)
+                h.exchangeUntilNormal()
+                val sends = if (declared) byteArrayOf(0x50, 0, 0xAA.toByte(), 6) else byteArrayOf(0x50, 0)
+                val identity = Iap2Csm.string(1, "MGU-35-P") + Iap2Csm.param(6, sends)
+                assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+                val first = requireNotNull(h.lastRawFrameOf(0xAA00))
+                if (mgu && declared) {
+                    assertTrue(first.contentEquals(Iap2Csm.encode(0xAA00, byteArrayOf(0, 4, 0, 0))))
+                    assertEquals(listOf(0xAA00), h.carSends(0xAA06, Iap2Csm.string(0, "serial")))
+                    assertTrue(bare.contentEquals(h.lastRawFrameOf(0xAA00)))
+                    assertTrue(h.carSends(0xAA06, Iap2Csm.string(0, "serial")).isEmpty())
+                } else {
+                    assertTrue(first.contentEquals(bare))
+                }
+                assertEquals(listOf(0xAA02), h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642))))
+            }
+        }
+    }
+
+    @Test
+    fun mguNeedsBothControlAndDisplayInEitherOrderAndOnlyHandsOffOnce() {
+        for (displayFirst in listOf(true, false)) {
+            val startup = MguStartup()
+            assertTrue(!startup.claimHandoff(false, true, true))
+            assertTrue(!startup.claimHandoff(true, false, true))
+            assertTrue(!startup.claimHandoff(true, true, false))
+            assertTrue(startup.claimHandoff(true, true, true))
+            assertTrue(!startup.claimHandoff(true, true, true))
+            assertTrue(!startup.markReady(displayAttached = displayFirst, controlComplete = !displayFirst))
+            assertTrue(!startup.ready)
+            assertTrue(startup.markReady(displayAttached = !displayFirst, controlComplete = displayFirst))
+            assertTrue(startup.ready)
+            assertTrue(!startup.markReady(controlComplete = true))
+        }
+    }
+
+    @Test
+    fun onlyMguSeparatesIdentificationPacketsWithoutChangingMessageOrder() {
+        for (mgu in listOf(false, true)) {
+            val h = Harness(bmwMgu35 = mgu)
+            h.link.setGeneration(ReceiverProfile.LinkGeneration.EVENT_LINK)
+            h.link.armMib3()
+            h.car.start(0)
+            h.exchangeUntilNormal()
+            val before = h.allControl.size
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, Iap2Csm.string(1, "MGU-35-P")))
+            val posts = h.allControl.drop(before)
+            val sizes = posts.map { it.size }
+            if (mgu) {
+                assertEquals(listOf(9, 16, 16), sizes)
+            } else {
+                assertEquals(listOf(41), sizes)
+            }
+            assertEquals(listOf(0xAA00), h.carSends(0xAA06, Iap2Csm.string(0, "serial")))
+        }
     }
 
     @Test
@@ -433,6 +572,78 @@ class VirtualIap2LinkTest {
         h.controlSent.clear()
         h.link.onCarBytes(Iap2LinkEngine.MARKER)
         assertTrue(h.controlSent.isEmpty())
+    }
+
+    @Test
+    fun mguRetriesWithDirectRequestBeforeOrAfterSerialAndStopsAtCertificate() {
+        val identity = Iap2Csm.string(1, "MGU-35-P") + Iap2Csm.param(6, byteArrayOf(0xAA.toByte(), 6))
+        for (serialReceived in listOf(false, true)) {
+            val h = Harness(bmwMgu35 = true)
+            h.link.setGeneration(ReceiverProfile.LinkGeneration.EVENT_LINK)
+            h.link.armMib3(TunnelPolicy.Detect.ANSWER_ONLY)
+            repeat(3) { h.link.onCarBytes(Iap2LinkEngine.MARKER) }
+            h.car.start(0)
+            h.linkToCar()
+            h.exchangeUntilNormal()
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+            assertTrue(Iap2Csm.encode(0xAA00, Iap2Csm.param(0, ByteArray(0))).contentEquals(h.lastRawFrameOf(0xAA00)))
+            if (serialReceived) assertEquals(listOf(0xAA00), h.carSends(0xAA06, Iap2Csm.string(0, "serial")))
+            h.controlSent.clear()
+            h.clock = 50
+            h.link.onCarBytes(Iap2LinkEngine.MARKER)
+            assertTrue(h.controlSent.isEmpty())
+            h.clock = 1050
+            h.link.onCarBytes(Iap2LinkEngine.MARKER)
+            assertTrue(h.controlSent.isNotEmpty())
+            h.car = Iap2LinkEngine(initialSequence = 41)
+            h.car.start(h.now)
+            h.linkToCar()
+            h.exchangeUntilNormal()
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+            assertTrue(Iap2Csm.encode(0xAA00, ByteArray(0)).contentEquals(h.lastRawFrameOf(0xAA00)))
+            assertEquals(listOf(0xAA02), h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642))))
+        }
+    }
+
+    @Test
+    fun onlyMguRestartsOnceOnRepeatedDetectWhileWaitingForCertificate() {
+        val identity = Iap2Csm.string(1, "MGU-35-P")
+        for (mgu in listOf(false, true)) {
+            val h = Harness(bmwMgu35 = mgu)
+            h.link.setGeneration(ReceiverProfile.LinkGeneration.EVENT_LINK)
+            h.link.armMib3()
+            // The MGU sends DETECT twice and waits for the phone to send its SYN.
+            repeat(2) { h.link.onCarBytes(Iap2LinkEngine.MARKER) }
+            h.car.start(0)
+            h.linkToCar()
+            h.exchangeUntilNormal()
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+            h.controlSent.clear()
+
+            fun detect(at: Long) {
+                h.clock = at
+                h.link.onCarBytes(Iap2LinkEngine.MARKER)
+            }
+            detect(50)
+            detect(51)
+            detect(5000)
+            assertTrue(h.controlSent.isEmpty())
+            detect(6000)
+            assertEquals(mgu, h.controlSent.isNotEmpty())
+            if (!mgu) continue
+
+            val before = h.controlFrames().size
+            h.car = Iap2LinkEngine(initialSequence = 41)
+            h.car.start(h.now)
+            h.linkToCar()
+            h.exchangeUntilNormal()
+            assertEquals(listOf(0x1D00), h.controlFrames().drop(before).map { it.second })
+            assertEquals(listOf(0x1D02, 0xAA00), h.carSends(0x1D01, identity))
+            h.controlSent.clear()
+            repeat(6) { detect(7000L + 1000L * it) }
+            assertTrue(h.controlSent.isEmpty())
+            assertEquals(listOf(0xAA02), h.carSends(0xAA01, Iap2Csm.param(0, ByteArray(642))))
+        }
     }
 
     @Test

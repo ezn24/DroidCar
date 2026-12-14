@@ -10,6 +10,9 @@ class RePrimeGateTest {
     @Test
     fun onlyVw4211AvcOptsIntoTheExtraConfig() {
         assertTrue(RePrimeGate.needsVwConfig("VW4211", false))
+        assertTrue(RePrimeGate.needsVwConfig(" vw4211_ ", false))
+        assertFalse(RePrimeGate.needsVwConfig("VW4211_", true))
+        assertFalse(RePrimeGate.needsVwConfig("VW4211__", false))
         assertTrue(RePrimeGate.needsVwConfig("vw4211", false))
         assertFalse(RePrimeGate.needsVwConfig("VW4211", true))
         assertFalse(RePrimeGate.needsVwConfig("VW42110", false))

@@ -1,5 +1,7 @@
 package io.github.ezn24.droidcar.bt
 
+import io.github.ezn24.droidcar.HeadUnitProfile
+
 /**
  * Wireless CarPlay *adapter* mode (Carlinkit / "smartBox" style boxes that plug into the
  * car's wired CarPlay port and accept wireless CarPlay from the phone).
@@ -26,26 +28,15 @@ object AdapterMode {
     @Volatile
     var active: Boolean = false
 
-    private val heyincar = Regex("auto[\\s_-]*link|heyincar", RegexOption.IGNORE_CASE)
+    // The MI-0001 uses a generic Bluetooth name. Its paired hotspots share eight hex digits.
+    private val carLinkHotspot = Regex("CARLINK_[0-9A-F]{8}C", RegexOption.IGNORE_CASE)
 
-    // Dual-mode Heyincar boxes can wait for the phone to dial. Advertise CarPlay and
-    // record the real publication time while the passive adapter listener is running.
+    fun isCarLinkCarPlayHotspot(ssid: String): Boolean = carLinkHotspot.matches(ssid)
+
     fun needsPhoneServices(
         adapterMode: Boolean,
         name: String?,
-    ): Boolean = !adapterMode || (name != null && heyincar.containsMatchIn(name))
+    ): Boolean = !adapterMode || HeadUnitProfile.adapter(name) == HeadUnitProfile.HEYINCAR
 
-    private val NAME_PATTERNS =
-        listOf(
-            Regex("smart\\s*box", RegexOption.IGNORE_CASE),
-            Regex("car\\s*link", RegexOption.IGNORE_CASE),
-            Regex("carlinkit", RegexOption.IGNORE_CASE),
-            Regex("auto\\s*kit", RegexOption.IGNORE_CASE),
-            Regex("cpc200", RegexOption.IGNORE_CASE),
-            // Heyincar+ 1.0 names itself "Auto_Link-XXXX" on Bluetooth and Wi-Fi (issue #5)
-            heyincar,
-        )
-
-    /** Whether a Bluetooth device name looks like a Carlinkit-style wireless CarPlay adapter. */
-    fun looksLikeAdapter(name: String?): Boolean = name != null && NAME_PATTERNS.any { it.containsMatchIn(name) }
+    fun looksLikeAdapter(name: String?): Boolean = HeadUnitProfile.adapter(name) != HeadUnitProfile.GENERIC
 }

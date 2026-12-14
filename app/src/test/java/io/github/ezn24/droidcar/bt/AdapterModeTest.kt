@@ -13,6 +13,15 @@ class AdapterModeTest {
     }
 
     @Test
+    fun carLinkHotspotSeparatesCarPlayFromAndroidAuto() {
+        assertTrue(AdapterMode.isCarLinkCarPlayHotspot("CARLINK_1234ABCDC"))
+        assertTrue(AdapterMode.isCarLinkCarPlayHotspot("carlink_1234abcdc"))
+        for (ssid in listOf("CARLINK_1234ABCDA", "CARLINK_123C", "CARLINK_1234ZZZZC", "My CARLINK_1234ABCDC", "")) {
+            assertFalse(ssid, AdapterMode.isCarLinkCarPlayHotspot(ssid))
+        }
+    }
+
+    @Test
     fun headUnitsDoNotMatch() {
         for (name in listOf("BMW 12345", "CAR MULTIMEDIA", "MMI 3315", "Automobile", null)) {
             assertFalse(name.toString(), AdapterMode.looksLikeAdapter(name))

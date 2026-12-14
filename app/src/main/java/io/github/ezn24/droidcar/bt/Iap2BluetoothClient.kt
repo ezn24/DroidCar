@@ -8,6 +8,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import io.github.ezn24.droidcar.HeadUnitProfile
 import io.github.ezn24.droidcar.iap2.Iap2SenderSession
 import io.github.ezn24.droidcar.iap2.ReceiverProfile
 import io.github.ezn24.droidcar.transport.Iap2LinkChannel
@@ -96,6 +97,10 @@ class Iap2BluetoothClient internal constructor(
 
     /** Cache of the "provides an iAP2 service" verdict (address -> verdict): SDP queries are not cheap, do not redo every 3s. */
     private val iap2ServiceCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val heyMissAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val heyRefreshed =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<String>()
 
     /**
      * Whether the device provides the accessory-side iAP2 service (...caff): read the system uuids cache first, and if missing
@@ -106,7 +111,9 @@ class Iap2BluetoothClient internal constructor(
      */
     @SuppressLint("MissingPermission")
     private fun awaitIap2Service(device: BluetoothDevice): Boolean {
-        iap2ServiceCache[device.address]?.let { return it }
+        val profile = HeadUnitProfile.adapter(runCatching { device.name }.getOrNull())
+        val cached = iap2ServiceCache[device.address]
+        if (cached != null && (cached || profile != HeadUnitProfile.HEYINCAR)) return cached
 
         fun cachedHas(): Boolean =
             runCatching {
@@ -118,6 +125,15 @@ class Iap2BluetoothClient internal constructor(
         if (cachedHas()) {
             iap2ServiceCache[device.address] = true
             return true
+        }
+        if (cached == false) {
+            // A dual-mode box can publish its service only after bonding. One bounded refresh per connection.
+            if (!profile.retryService(heyMissAt[device.address], android.os.SystemClock.elapsedRealtime()) ||
+                !heyRefreshed.add(device.address)
+            ) {
+                return false
+            }
+            log("ADAPTER: refreshing Heyincar services after the initial miss")
         }
         val latch = java.util.concurrent.CountDownLatch(1)
         val receiver =
@@ -150,6 +166,9 @@ class Iap2BluetoothClient internal constructor(
         }
         runCatching { context.unregisterReceiver(receiver) }
         val has = cachedHas()
+        if (!has && profile == HeadUnitProfile.HEYINCAR) {
+            heyMissAt.putIfAbsent(device.address, android.os.SystemClock.elapsedRealtime())
+        }
         iap2ServiceCache[device.address] = has
         return has
     }
@@ -174,6 +193,26 @@ class Iap2BluetoothClient internal constructor(
         if (linkLookedUp.add(address) && BtProfiles.connectedNames(context, address).isNotEmpty()) linkOrder.linkSeen(address)
         if (LinkOrderPolicy.isCfMoto(name) || LinkOrderPolicy.isCfMoto(targetProvider()?.name)) {
             return linkOrder.nextCfMoto(address)
+        }
+        val target = targetProvider()?.takeIf { it.address.equals(address, true) }
+        if ((
+                HeadUnitProfile.adapter(
+                    name,
+                ) == HeadUnitProfile.HEYINCAR ||
+                    HeadUnitProfile.adapter(target?.name) == HeadUnitProfile.HEYINCAR
+            ) &&
+            linkOrder.unproven(address)
+        ) {
+            val gentle = linkOrder.nextHeyincar(address)
+            if (gentle is LinkOrderPolicy.Step.Dial) {
+                val present = awaitIap2Service(device)
+                log("ADAPTER: Heyincar iAP2 advertised=$present, keeping HFP and listener active")
+                if ((!present && target == null) || !running || generation.get() != myGeneration) {
+                    linkOrder.dialEnded(address)
+                    return LinkOrderPolicy.Step.Wait
+                }
+            }
+            return gentle
         }
         val step = linkOrder.next(address) { BluetoothRestart.possible(context) }
         linkOrder.takeAdvice(address)?.let {
@@ -280,6 +319,8 @@ class Iap2BluetoothClient internal constructor(
         }
         // Reset the SDP verdicts and skip logs every round (re-probe after a new pairing / firmware change)
         iap2ServiceCache.clear()
+        heyMissAt.clear()
+        heyRefreshed.clear()
         skippedNoService.clear()
         linkLookedUp.clear()
         linkOrder.started()

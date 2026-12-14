@@ -106,7 +106,7 @@ class CarBluetoothReceiver : BroadcastReceiver() {
                 )
             }
         } else {
-            DebugFileLog.append(app, "AUTO: car Bluetooth disconnected ${name ?: "?"} ($address), ending session")
+            DebugFileLog.append(app, "AUTO: car Bluetooth disconnected ${name ?: "?"} ($address), notifying session service")
             // While a session runs the service is the foreground process so startService is allowed; if not running there was no
             // session anyway
             runCatching {

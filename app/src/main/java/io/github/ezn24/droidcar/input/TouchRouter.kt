@@ -405,7 +405,7 @@ object TouchRouter {
             // **Must be in the background**: ensure internally makes a synchronous binder call (bindUserService), and this
             // touch comes from the iAP2 event thread; the main thread is even worse (the Shizuku callback also runs
             // on the main thread, self-lock).
-            Bg.run("touch-rebind") { CarInputClient.ensure(context) }
+            CarInputClient.retryAsync(context)
             svc = CarInputClient.service
         }
         if (svc == null) {

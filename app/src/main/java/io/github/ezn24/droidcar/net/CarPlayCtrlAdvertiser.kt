@@ -120,6 +120,10 @@ class CarPlayCtrlAdvertiser(
 
     /** elapsedRealtime of the latest invitation and of the moment our registration became visible; 0 = none. */
     @Volatile
+    var lastInviteNetwork: android.net.Network? = null
+        private set
+
+    @Volatile
     var lastInviteAt: Long = 0L
         private set
 
@@ -131,6 +135,7 @@ class CarPlayCtrlAdvertiser(
     fun resetInviteCount() {
         inviteCount = 0
         lastInviteAt = 0L
+        lastInviteNetwork = null
     }
 
     /**
@@ -163,6 +168,7 @@ class CarPlayCtrlAdvertiser(
     private var registeredWithMac: String? = null
 
     /** Network the process was on at this registration (to decide "whether to re-register after binding"). */
+    @Volatile
     private var registeredNetwork: android.net.Network? = null
 
     val port: Int get() = serverSocket?.localPort ?: -1
@@ -369,6 +375,7 @@ class CarPlayCtrlAdvertiser(
                         }?.substringAfter(':')
                         ?.trim()
                 inviteCount++
+                lastInviteNetwork = registeredNetwork
                 lastInviteAt = SystemClock.elapsedRealtime()
                 log("$TAG: OK head unit ctrl invitation (#$inviteCount, receiver=${receiverId ?: "?"}); AirPlay window opened")
             }

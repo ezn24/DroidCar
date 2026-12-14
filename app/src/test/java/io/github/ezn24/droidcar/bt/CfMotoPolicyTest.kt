@@ -5,6 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CfMotoPolicyTest {
+    @Test
+    fun bikeNetworkNeedsInterfaceAndRoutableLocalAddress() {
+        val v4 = java.net.InetAddress.getByName("192.168.0.1")
+        assertFalse(CfMotoPolicy.usableLink(null, listOf(v4)))
+        assertFalse(CfMotoPolicy.usableLink("wlan0", emptyList()))
+        assertFalse(CfMotoPolicy.usableLink("wlan0", listOf(java.net.InetAddress.getByName("127.0.0.1"))))
+        assertTrue(CfMotoPolicy.usableLink("wlan1", listOf(java.net.InetAddress.getByName("fe80::1"))))
+        assertTrue(CfMotoPolicy.usableLink("wlan0", listOf(v4)))
+    }
+
     private val bike = "CFMOTO-474862"
 
     @Test
@@ -31,6 +41,40 @@ class CfMotoPolicyTest {
         assertFalse(CfMotoPolicy.canReuse(bike) { false })
         assertTrue(CfMotoPolicy.canReuse(bike) { true })
         assertTrue(CfMotoPolicy.canReuse("CARLINK_12345678C") { error("unexpected probe") })
+    }
+
+    @Test
+    fun eventLossRequiresAnEncryptedBikeSessionAndNetworkEvidence() {
+        assertTrue(CfMotoPolicy.lostDuringEvent(bike, true, "socket failed: ENONET") { false })
+        assertTrue(CfMotoPolicy.lostDuringEvent(bike, true, "aborted") { true })
+        assertFalse(CfMotoPolicy.lostDuringEvent(bike, true, "ECONNREFUSED") { false })
+        assertFalse(CfMotoPolicy.lostDuringEvent(bike, true, null) { true })
+        assertFalse(CfMotoPolicy.lostDuringEvent(bike, false, "ENONET") { true })
+        for (other in listOf("BMW", "CARLINK_123", "smartBox", "FA85", "MyCFMOTO-1")) {
+            assertFalse(CfMotoPolicy.lostDuringEvent(other, true, "ENONET") { error("unexpected probe") })
+            assertFalse(CfMotoPolicy.retryEvent(other, other, true, false))
+        }
+    }
+
+    @Test
+    fun retryRequiresTheSameActiveBikeAndCannotRepeat() {
+        assertTrue(CfMotoPolicy.retryEvent(bike, bike, true, false))
+        assertFalse(CfMotoPolicy.retryEvent(bike, bike, true, true))
+        assertFalse(CfMotoPolicy.retryEvent(bike, bike, false, false))
+        assertFalse(CfMotoPolicy.retryEvent(bike, "CFMOTO-2", true, false))
+    }
+
+    @Test
+    fun parcelledLossClearsOnlyTheMatchingNetworkOnce() {
+        data class Handle(
+            val id: Int,
+        )
+        val bound =
+            java.util.concurrent.atomic
+                .AtomicReference<Handle?>(Handle(152))
+        assertFalse(CfMotoPolicy.claimLostNetwork(bound, Handle(151)))
+        assertTrue(CfMotoPolicy.claimLostNetwork(bound, Handle(152)))
+        assertFalse(CfMotoPolicy.claimLostNetwork(bound, Handle(152)))
     }
 
     @Test

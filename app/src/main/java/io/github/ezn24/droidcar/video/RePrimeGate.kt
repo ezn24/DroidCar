@@ -1,5 +1,7 @@
 package io.github.ezn24.droidcar.video
 
+import io.github.ezn24.droidcar.HeadUnitProfile
+
 /**
  * Re-prime state for a receiver whose decoder was torn down (wireless adapter re-entry).
  *
@@ -59,7 +61,7 @@ internal class RePrimeGate(
         fun needsVwConfig(
             model: String?,
             hevc: Boolean,
-        ): Boolean = !hevc && model.equals("VW4211", ignoreCase = true)
+        ): Boolean = !hevc && HeadUnitProfile.identify(null, model) == HeadUnitProfile.VW4211
 
         /** The encoder emits a periodic IDR every second anyway; 1.5 s means the request was lost. */
         const val DEFAULT_MAX_WAIT_MS = 1_500L

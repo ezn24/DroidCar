@@ -110,8 +110,8 @@ system's per-app language setting works too. A language change recreates the UI 
 held by the process-wide `SessionController`.
 
 The UI, media states, menus, connection hints and common dialogs use Android string resources; diagnostic logs are in
-English (converted 2026-11-21); third-party apps decide their own language. When adding a language, update
-`values/strings.xml`, `values-en/strings.xml`, `values-b+zh+Hant/strings.xml`, `xml/locales_config.xml` and the
+English (converted 2026-11-21); third-party apps decide their own language. Android falls back to English when no supported locale matches. When adding a language, update
+`values/strings.xml`, `values-zh/strings.xml`, `values-b+zh+Hant/strings.xml`, `xml/locales_config.xml` and the
 language list in settings.
 
 ### Maps

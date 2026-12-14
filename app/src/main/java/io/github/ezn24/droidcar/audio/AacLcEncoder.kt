@@ -96,63 +96,62 @@ class AacLcEncoder(
                 else -> 4
             }
 
-        /**
-         * Self-check: decode one raw AAC frame back to PCM with the platform decoder and
-         * return `(peak, sampleCount)`, or null if it cannot be decoded.
-         * Why (2026-10-20, third field test): when the car receives packets but stays silent,
-         * the easy mistake is blaming the wrong side - bad/silent encoder stream or the car
-         * not playing. Decoding locally settles it: peak > 0 means the bitstream is valid and
-         * non-silent so the fault is on the car; peak = 0 means the encoder emits silence.
-         * Never byte-swap the frame here: the old code swapped every payload as big-endian s16,
-         * AAC bitstreams included, and the car decoder rejected them as corrupt
-         * (the "packets but no sound" root cause).
-         */
+        // Raw access units carry no ADTS header. Supply the MPEG-4 AudioSpecificConfig to the decoder.
+        internal fun audioSpecificConfig(
+            sampleRate: Int,
+            channels: Int,
+        ): ByteArray {
+            val config = (AAC_PROFILE_LC shl 11) or (frequencyIndex(sampleRate) shl 7) or (channels shl 3)
+            return byteArrayOf((config shr 8).toByte(), config.toByte())
+        }
+
         fun decodePeak(
-            frame: ByteArray,
+            frames: List<ByteArray>,
             sampleRate: Int,
             channels: Int,
         ): Pair<Int, Int>? {
             var created: MediaCodec? = null
             try {
                 val format = MediaFormat.createAudioFormat(MIME, sampleRate, channels)
+                format.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(audioSpecificConfig(sampleRate, channels)))
                 val codec = MediaCodec.createDecoderByType(MIME)
                 created = codec
                 codec.configure(format, null, null, 0)
                 codec.start()
-                val inputIndex = codec.dequeueInputBuffer(200_000L)
-                if (inputIndex < 0) return null
-                val input = codec.getInputBuffer(inputIndex) ?: return null
-                input.clear()
-                input.put(frame)
-                codec.queueInputBuffer(inputIndex, 0, frame.size, 0L, 0)
                 val info = MediaCodec.BufferInfo()
-                val deadline = System.nanoTime() + 600_000_000L
+                val deadline = System.nanoTime() + 1_000_000_000L
+                var sent = 0
+                var peak = 0
+                var samples = 0
                 while (System.nanoTime() < deadline) {
-                    val outputIndex = codec.dequeueOutputBuffer(info, 60_000L)
-                    if (outputIndex == MediaCodec.INFO_TRY_AGAIN_LATER ||
-                        outputIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED ||
-                        outputIndex == MediaCodec.INFO_OUTPUT_BUFFERS_CHANGED
-                    ) {
-                        continue
+                    if (sent < frames.size) {
+                        val inputIndex = codec.dequeueInputBuffer(10_000L)
+                        if (inputIndex >= 0) {
+                            val input = codec.getInputBuffer(inputIndex) ?: return null
+                            val frame = frames[sent]
+                            input.clear()
+                            input.put(frame)
+                            val flags = if (sent == frames.lastIndex) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0
+                            codec.queueInputBuffer(inputIndex, 0, frame.size, sent * FRAME_SAMPLES * 1_000_000L / sampleRate, flags)
+                            sent++
+                        }
                     }
+                    val outputIndex = codec.dequeueOutputBuffer(info, 10_000L)
                     if (outputIndex < 0) continue
                     val output = codec.getOutputBuffer(outputIndex)
-                    var peak = 0
-                    var samples = 0
                     if (output != null && info.size > 0) {
+                        output.order(java.nio.ByteOrder.nativeOrder())
                         output.position(info.offset)
                         output.limit(info.offset + info.size)
                         while (output.remaining() >= 2) {
-                            val value = output.short.toInt()
-                            val magnitude = if (value < 0) -value else value
-                            if (magnitude > peak) peak = magnitude
+                            peak = maxOf(peak, kotlin.math.abs(output.short.toInt()))
                             samples++
                         }
                     }
                     codec.releaseOutputBuffer(outputIndex, false)
-                    if (samples > 0) return peak to samples
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
-                return null
+                return if (samples > 0) peak to samples else null
             } catch (_: Exception) {
                 return null
             } finally {

@@ -74,6 +74,7 @@ fun CarPreview(
     showWallpaper: Boolean = false,
     /** Changes when the wallpaper choice changes, so the picture is decoded again. */
     wallpaperKey: Any? = null,
+    mapShare: Int? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shift by androidx.compose.animation.core.animateFloatAsState(
@@ -138,7 +139,9 @@ fun CarPreview(
         val usable = main - margin * 2 - gap
         val mediaLen =
             (cross - margin * 2) * if (vertical) VirtualLauncher.MEDIA_CARD_ASPECT_PORTRAIT else VirtualLauncher.MEDIA_CARD_ASPECT_LANDSCAPE
-        val fraction = (1f - mediaLen / usable).coerceIn(VirtualLauncher.ADAPTIVE_SPLIT_MIN, VirtualLauncher.ADAPTIVE_SPLIT_MAX)
+        val fraction =
+            DisplayPrefs.fixedMapFraction(mapShare ?: DisplayPrefs.mapShare(context))
+                ?: (1f - mediaLen / usable).coerceIn(VirtualLauncher.ADAPTIVE_SPLIT_MIN, VirtualLauncher.ADAPTIVE_SPLIT_MAX)
         val mapLen = usable * fraction
         val cardLen = usable - mapLen
         val crossLen = cross - margin * 2

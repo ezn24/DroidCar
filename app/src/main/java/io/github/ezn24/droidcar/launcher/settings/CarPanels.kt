@@ -119,6 +119,20 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                 layoutValue.text = layoutNames[index]
             }
         }
+        val ratios = DisplayPrefs.shareLabels(getString(R.string.car_ui_scale_auto)).toTypedArray()
+        val ratioValue = Ios.valueAccessory(ctx, ratios[DisplayPrefs.mapShares.indexOf(DisplayPrefs.mapShare(ctx))])
+        Ios.row(
+            dash,
+            getString(R.string.dashboard_ratio),
+            icon = R.drawable.ic_dock_dashboard,
+            tile = R.color.ios_indigo,
+            accessory = ratioValue,
+        ) {
+            choose(getString(R.string.dashboard_ratio), ratios, DisplayPrefs.mapShares.indexOf(DisplayPrefs.mapShare(ctx))) { i ->
+                DisplayPrefs.setMapShare(ctx, DisplayPrefs.mapShares[i])
+                ratioValue.text = ratios[i]
+            }
+        }
         Ios.switchRow(
             dash,
             getString(R.string.swap_dashboard_panes),

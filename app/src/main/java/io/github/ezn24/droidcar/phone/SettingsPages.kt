@@ -204,7 +204,7 @@ private fun rememberApps(): List<VirtualLauncher.AppEntry>? {
 }
 
 @Composable
-private fun PageNote(text: String) {
+internal fun PageNote(text: String) {
     Text(
         io.github.ezn24.droidcar.phone.ui
             .descriptionText(text),
@@ -1148,6 +1148,9 @@ internal fun DashboardSettings(model: PhoneUiModel) {
     var dialog by remember { mutableStateOf(false) }
     val layoutKeys =
         listOf(io.github.ezn24.droidcar.render.DashLayout.PREF_SIDE, io.github.ezn24.droidcar.render.DashLayout.PREF_DOCK_BOTTOM)
+    var ratioDialog by remember { mutableStateOf(false) }
+    var share by remember { mutableIntStateOf(DisplayPrefs.mapShare(context)) }
+    val shares = DisplayPrefs.shareLabels(stringResource(R.string.car_ui_scale_auto))
     val layoutNames = listOf(stringResource(R.string.dash_layout_side), stringResource(R.string.dash_layout_dock_bottom))
     var layout by remember { mutableIntStateOf(layoutKeys.indexOf(DisplayPrefs.dashboardLayout(context)).coerceAtLeast(0)) }
     var swapped by remember { mutableStateOf(previewSwapped(context)) }
@@ -1158,6 +1161,7 @@ internal fun DashboardSettings(model: PhoneUiModel) {
             dockScrim = DockPrefs.scrimOpacity(context),
             dockBlur = DockPrefs.blur(context),
             layoutPref = layoutKeys[layout],
+            mapShare = share,
             swapped = swapped,
             dotPercent = AssistiveDot.sizePercent(context),
         )
@@ -1169,6 +1173,11 @@ internal fun DashboardSettings(model: PhoneUiModel) {
                     }, s, icon = R.drawable.ic_dock_dashboard, subtitle = stringResource(R.string.dash_layout_note))
                 },
                 { s ->
+                    SettingsValueItem(stringResource(R.string.dashboard_ratio), shares[DisplayPrefs.mapShares.indexOf(share)], {
+                        ratioDialog = true
+                    }, s, icon = R.drawable.ic_dock_dashboard, subtitle = stringResource(R.string.dashboard_ratio_note))
+                },
+                { s ->
                     SettingsSwitchItem(stringResource(R.string.swap_dashboard_panes), swapped, {
                         swapped = it
                         VirtualLauncher.setDashboardPanesSwapped(context, it)
@@ -1176,6 +1185,17 @@ internal fun DashboardSettings(model: PhoneUiModel) {
                 },
             ),
         )
+    }
+    if (ratioDialog) {
+        ChoiceDialog(
+            stringResource(R.string.dashboard_ratio),
+            shares,
+            DisplayPrefs.mapShares.indexOf(share),
+            { ratioDialog = false },
+        ) { i ->
+            share = DisplayPrefs.mapShares[i]
+            DisplayPrefs.setMapShare(context, share)
+        }
     }
     if (dialog) {
         ChoiceDialog(stringResource(R.string.dash_layout), layoutNames, layout, { dialog = false }) { i ->

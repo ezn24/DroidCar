@@ -143,7 +143,7 @@ class HciCapture(
         start: Int,
     ): String {
         val found = ArrayList<String>()
-        var cut = false
+        var cut = p.size - start < 240
         var i = start
         while (i < p.size) {
             val length = p[i].toInt() and 0xff
@@ -152,7 +152,7 @@ class HciCapture(
             if (i + 1 >= p.size) break
             val type = p[i + 1].toInt()
             if (type == 6 || type == 7) {
-                if (type == 6) cut = true
+                if (type == 6 || (length - 1) % 16 != 0) cut = true
                 var at = i + 2
                 while (at + 16 <= i + 1 + length && at + 16 <= p.size) {
                     found += serviceName(ByteArray(16) { k -> p[at + 15 - k] })
@@ -161,7 +161,19 @@ class HciCapture(
             }
             i += length + 1
         }
-        return found.joinToString().ifEmpty { "no 128-bit service" } + if (cut) " (not the whole list)" else ""
+
+        // This is the host's EIR write, not evidence that the receiver read it or queried SDP.
+        fun status(name: String) =
+            if (name in found) {
+                "present"
+            } else if (cut) {
+                "unknown"
+            } else {
+                "unlisted"
+            }
+        val services = found.joinToString().ifEmpty { "no 128-bit service" } + if (cut) " (not the whole list)" else ""
+        return "$services [local EIR: iAP2=${status("iAP2 on the phone")}, CarPlay=${status("CarPlay phone")}, " +
+            "v2=${status("iAP v2 on the phone")}]"
     }
 
     private fun event(p: ByteArray) {

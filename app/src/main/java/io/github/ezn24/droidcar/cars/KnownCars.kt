@@ -44,6 +44,7 @@ object KnownCars {
     internal val PER_CAR_KEYS =
         listOf(
             "dashboardLayout",
+            "dashboardMapShare",
             "display_scale_percent",
             "display_fps",
             "hevc",
@@ -164,6 +165,10 @@ object KnownCars {
     ) {
         synchronized(this) {
             val p = prefs(context)
+            if (protocol == ConnectProtocol.CARPLAY) {
+                io.github.ezn24.droidcar.CarCompatibility
+                    .forget(context, key)
+            }
             val cars = decode(p.getString(KEY_LIST, null)).filterNot { it.protocol == protocol && it.key == key }
             val edit = p.edit().putString(KEY_LIST, encode(cars))
             if (cars.none { it.key == key }) {

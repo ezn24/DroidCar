@@ -76,6 +76,9 @@ class VideoSender(
      */
     private val iphoneHevcView: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
     private val receiverModel: String? = null,
+    private val bmwMgu35: Boolean = false,
+    private val publishFrame: () -> Unit = {},
+    chairPlay: Boolean = false,
 ) {
     /** HEVC actually in use (becomes false when the encoder is unavailable and we fall back to H.264). */
     @Volatile
@@ -86,6 +89,7 @@ class VideoSender(
     private var socket: Socket? = null
     private var encoder: MediaCodec? = null
     private var inputSurface: Surface? = null
+    internal val flow = if (chairPlay) ChairPlayFlow() else null
     private val running = AtomicBoolean(false)
     private var frameCounter = 0L
     private var configSent = false
@@ -98,7 +102,9 @@ class VideoSender(
     private val iphoneHevc: Boolean get() = iphoneHevcView != null && useHevc
 
     /** Key-frame requests resend VideoConfig in front of the new IDR. */
-    private val vwAvc: Boolean get() = RePrimeGate.needsVwConfig(receiverModel, useHevc)
+    private val vwModel = RePrimeGate.needsVwConfig(receiverModel, false)
+    internal val avc: Boolean get() = !useHevc
+    private val vwAvc: Boolean get() = vwModel && avc
     private val resendsConfig: Boolean get() = adapterMode || iphoneHevc || vwAvc
 
     /** The next frame is the first one after a VideoConfig (marked in its header in the iPhone form). */
@@ -131,7 +137,10 @@ class VideoSender(
 
     @Volatile
     private var framesSent = 0L
-    private var keyFramesSent = 0L
+
+    @Volatile
+    var keyFramesSent = 0L
+        private set
 
     /** Whether streaming is active (used by the silent log-noise guard: stays false when start fails). */
     val isRunning: Boolean get() = running.get()
@@ -281,6 +290,8 @@ class VideoSender(
     @Volatile
     private var stopRequested = false
 
+    private var mguRefreshRequested = false
+
     fun stop() {
         stopRequested = true
         stopInternal()
@@ -332,6 +343,7 @@ class VideoSender(
             val params = android.os.Bundle()
             params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
             codec.setParameters(params)
+            if (vwAvc) publishFrame()
             log("VIDEO: re-prime requested ($reason) - next frames start at a fresh IDR after VideoConfig")
             true
         } catch (error: Exception) {
@@ -346,7 +358,8 @@ class VideoSender(
         val codec = encoder ?: return
         // Buffered wrapper: the 128B header and the frame body go out as one send (they used to be two TCP segments under tcpNoDelay);
         // every frame ends with a flush anyway, so no extra latency is added
-        val output = java.io.BufferedOutputStream(socket?.getOutputStream() ?: return, 64 * 1024)
+        val raw = socket?.getOutputStream() ?: return
+        val output = java.io.BufferedOutputStream(flow?.monitor(raw, log) ?: raw, 64 * 1024)
         val bufferInfo = MediaCodec.BufferInfo()
         try {
             while (running.get()) {
@@ -607,8 +620,18 @@ class VideoSender(
             }
             return
         }
+
+        fun payload(): ByteArray? {
+            val bytes = ByteArray(size)
+            buffer.get(bytes)
+            return annexBToLengthPrefixed(bytes, patchH264Level = !useHevc, hevcSlicesOnly = iphoneHevc)
+        }
+
+        // VW4211 needs a real IDR. Preserve the original early-drop path for all other receivers.
+        val inspected = if (vwAvc) payload() ?: return else null
+        val syncFrame = if (inspected != null) VwAvc.containsIdr(inspected) else keyFrame
         if (resendsConfig && rePrimeGate.pending) {
-            when (rePrimeGate.onFrame(keyFrame, android.os.SystemClock.uptimeMillis())) {
+            when (rePrimeGate.onFrame(syncFrame, android.os.SystemClock.uptimeMillis())) {
                 RePrimeGate.Decision.SEND -> Unit
                 RePrimeGate.Decision.DROP -> {
                     rePrimeDropped++
@@ -625,20 +648,14 @@ class VideoSender(
                     }
                     log(
                         "VIDEO: re-prime: VideoConfig resent before " +
-                            (if (keyFrame) "IDR" else "a non-key frame (no IDR within ${RePrimeGate.DEFAULT_MAX_WAIT_MS}ms)") +
+                            (if (syncFrame) "IDR" else "a non-key frame (no IDR within ${RePrimeGate.DEFAULT_MAX_WAIT_MS}ms)") +
                             ", $rePrimeDropped old-GOP frames held back",
                     )
                     rePrimeDropped = 0
                 }
             }
         }
-        val annexB = ByteArray(size)
-        buffer.get(annexB)
-        // Annex-B -> 4-byte length prefix, written into a fixed-size array in one scan; the SPS embedded in key frames gets the
-        // level patch too (the car updates decoder parameters from the in-frame SPS, so patching only csd would let the first
-        // key frame turn it back to a low level). The old code split NALs, copied each one and joined them via
-        // ByteArrayOutputStream, copying a ~550KB I-frame 4 times.
-        val plain = annexBToLengthPrefixed(annexB, patchH264Level = !useHevc, hevcSlicesOnly = iphoneHevc) ?: return
+        val plain = inspected ?: payload() ?: return
 
         // Encryption mode is chosen by the session's et (catplay ScreenFrameCodec):
         //  - ChaCha: header is the AAD, body length includes the 16B tag;
@@ -672,14 +689,19 @@ class VideoSender(
         framesSent++
         framesSinceKeepAlive++
         bytesSinceKeepAlive += plain.size.toLong()
-        if (keyFrame) keyFramesSent++
-        if (keyFrame && vwAvc && keyFramesSent <= 12) {
+        if (syncFrame) keyFramesSent++
+        // Both MGU traces had only a 285-byte startup IDR. Refresh once after substantial UI data arrives.
+        if (bmwMgu35 && !useHevc && !mguRefreshRequested && keyFramesSent == 1L && !keyFrame && plain.size >= 4096) {
+            mguRefreshRequested = true
+            log("VIDEO: BMW MGU-35-P content refresh after frame $framesSent requested=${requestKeyFrame()}")
+        }
+        if (syncFrame && vwAvc && keyFramesSent <= 12) {
             log("VIDEO: VW4211 H.264 key frame #$keyFramesSent sent (frame=$framesSent bytes=${plain.size})")
         }
         // Log throttling: every I-frame used to log a line (1 line/s, and logging was a synchronous disk write).
         // Now only the first few frames, once every 150 frames and once every 20 I-frames (enough to see bitrate and I-frame size).
-        if (framesSent <= 3 || framesSent % 150 == 0L || (keyFrame && keyFramesSent % 20 == 1L)) {
-            log("VIDEO: frame #$framesSent ${plain.size}B${if (keyFrame) " (key #$keyFramesSent)" else ""} sent")
+        if (framesSent <= 3 || framesSent % 150 == 0L || (syncFrame && keyFramesSent % 20 == 1L)) {
+            log("VIDEO: frame #$framesSent ${plain.size}B${if (syncFrame) " (key #$keyFramesSent)" else ""} sent")
         }
     }
 

@@ -262,6 +262,7 @@ class DualDisplayComposer(
      */
     @Volatile
     var targetFps: Int = 30
+    internal var flow: io.github.ezn24.droidcar.video.ChairPlayFlow? = null
 
     companion object {
         /** Solid dock colour before a wallpaper was read (#1C1C1F). */
@@ -402,6 +403,14 @@ class DualDisplayComposer(
 
     /** Wake signal for the composition loop: woken at once on new input frames / overlay changes / start of a layout animation. */
     private val frameSignal = Object()
+    private val decoderRefresh =
+        java.util.concurrent.atomic
+            .AtomicBoolean()
+
+    fun requestDecoderRefresh() {
+        decoderRefresh.set(true)
+        wake()
+    }
 
     private fun wake() {
         synchronized(frameSignal) { frameSignal.notifyAll() }
@@ -925,9 +934,16 @@ class DualDisplayComposer(
         width: Int,
         height: Int,
     ) {
-        mapInput?.surfaceTexture?.setDefaultBufferSize(width, height)
+        mapInput?.resize(width, height)
         mapBufferWidth = width
         mapBufferHeight = height
+    }
+
+    fun resizeMediaInput(
+        width: Int,
+        height: Int,
+    ) {
+        mediaInput?.resize(width, height)
     }
 
     /**
@@ -939,7 +955,7 @@ class DualDisplayComposer(
         height: Int,
         fullWidth: Boolean,
     ) {
-        appHi?.surfaceTexture?.setDefaultBufferSize(width, height)
+        appHi?.resize(width, height)
         hiFullWidth = fullWidth
         wake()
     }
@@ -974,7 +990,23 @@ class DualDisplayComposer(
         val texture: Int,
         val surfaceTexture: SurfaceTexture,
         val surface: Surface,
+        @Volatile var width: Int,
+        @Volatile var height: Int,
     ) {
+        fun resize(
+            w: Int,
+            h: Int,
+        ) {
+            surfaceTexture.setDefaultBufferSize(w, h)
+            width = w
+            height = h
+        }
+
+        fun filter(mode: Int) {
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, mode)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, mode)
+        }
+
         @Volatile
         var hasNewFrame = false
 
@@ -1064,7 +1096,7 @@ class DualDisplayComposer(
             GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
             val st = SurfaceTexture(tex[0])
             st.setDefaultBufferSize(width, height)
-            val input = Input(tex[0], st, Surface(st))
+            val input = Input(tex[0], st, Surface(st), width, height)
             st.setOnFrameAvailableListener {
                 input.hasNewFrame = true
                 wake()
@@ -1329,7 +1361,10 @@ class DualDisplayComposer(
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             }
+            val native = nativePixelGrid(input.width, input.height, x0, x1, y0, y1, u0, u1, matrix)
+            if (native) input.filter(GLES20.GL_NEAREST)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (native) input.filter(GLES20.GL_LINEAR)
             if (alpha < 1f) {
                 GLES20.glDisable(GLES20.GL_BLEND)
                 GLES20.glUniform1f(uAlpha, 1f)
@@ -1387,7 +1422,7 @@ class DualDisplayComposer(
             val target = altBound ?: return
             if (altSurface == EGL14.EGL_NO_SURFACE) return
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - altLastAt < 1000L / target.fps.coerceIn(1, 60)) return
+            if (now - altLastAt < 1000L / target.fps.coerceIn(1, 60) || target.blocked?.invoke(now) == true) return
             altLastAt = now
             if (!EGL14.eglMakeCurrent(display, altSurface, altSurface, context)) return
             val w = target.width
@@ -2147,7 +2182,10 @@ class DualDisplayComposer(
                 hi?.hasContent == true ||
                 map?.hasContent == true
             ) {
-                EGL14.eglSwapBuffers(display, outputSurface)
+                // Keep consuming app textures and servicing the cluster while the main socket is stalled.
+                if (flow?.blocked(android.os.SystemClock.uptimeMillis()) != true) {
+                    EGL14.eglSwapBuffers(display, outputSurface)
+                }
             }
             overlayDirty = false
             runCatching { renderAlt(map) }
@@ -2209,7 +2247,8 @@ class DualDisplayComposer(
                 // consumed in composeFrame (textures stay current, avoiding a backlogged SurfaceTexture queue that stalls background apps),
                 // but no GPU/bandwidth is burned on content nobody sees.
                 val mainNew =
-                    isLayoutTransitioning() ||
+                    decoderRefresh.get() ||
+                        isLayoutTransitioning() ||
                         floatMorphing(android.os.SystemClock.uptimeMillis()) ||
                         floatPending != null ||
                         transitionRunning(android.os.SystemClock.uptimeMillis()) ||
@@ -2229,12 +2268,12 @@ class DualDisplayComposer(
                 // Only the cluster needs the new map frame: compose at the cluster's rate, not the main stream's 60 fps
                 // (the main picture is unchanged then; it used to be re-encoded at full rate just to feed a 30 fps alt stream)
                 val paceFps = if (!mainNew && altNew) altTarget!!.fps.coerceIn(1, targetFps) else targetFps
-                val intervalMs = composeIntervalMs(hasNew, now - lastChangeAt, paceFps)
+                val intervalMs = composeIntervalMs(hasNew, now - lastChangeAt, flow?.pace(now, paceFps) ?: paceFps)
                 val waitMs = intervalMs - (now - lastComposeAt)
                 if (waitMs <= 0) {
                     statsComposed++
                     val started = System.nanoTime()
-                    composeFrame(fullRedraw = false)
+                    composeFrame(fullRedraw = decoderRefresh.getAndSet(false))
                     burst.frame(now, (System.nanoTime() - started) / 1_000_000f)
                     lastComposeAt = now
                 } else {

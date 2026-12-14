@@ -182,6 +182,19 @@ class HciCaptureTest {
     }
 
     @Test
+    fun distinguishesMissingServiceFromIncompleteEvidence() {
+        val uuid = hex("00000000decafadedecadeafdecacafe").reversedArray()
+        val eir = b(0, 17, 7) + uuid
+        command(0x0C52, eir + ByteArray(241 - eir.size))
+        command(0x0C52, eir)
+        command(0x0C52, b(0, 18, 7) + uuid + ByteArray(222))
+        val lines = read()
+        assertTrue(lines.first().contains("iAP2=present, CarPlay=unlisted"))
+        assertTrue(lines[1].contains("CarPlay=unknown"))
+        assertEquals(2, lines.size)
+    }
+
+    @Test
     fun whatThePhoneAnnounces() {
         val uuids = hex("00000000decafadedecadeafdecacafe").reversedArray() + hex("2d8d2466e14d451c88bc7301abea291a").reversedArray()
         val eir = b(0) + b(3, 9, 'S'.code, '2'.code) + b(1 + uuids.size, 6) + uuids
@@ -191,7 +204,8 @@ class HciCaptureTest {
         command(0x0C1A, b(3))
         assertEquals(
             listOf(
-                "phone: search reply lists iAP2 on the phone, CarPlay phone (not the whole list)",
+                "phone: search reply lists iAP2 on the phone, CarPlay phone (not the whole list) " +
+                    "[local EIR: iAP2=present, CarPlay=present, v2=unknown]",
                 "phone: class of device 0x5a020c",
                 "phone: visible to a search",
             ),

@@ -62,6 +62,8 @@ class AudioSender(
      * is sent every [SYNC_INTERVAL_MILLIS] to establish the RTP<->NTP anchor; 0 = car gave none (old cars), audio only.
      */
     private val controlPort: Int = 0,
+    private val guardVwCapture: Boolean = false,
+    private val onUnderrun: (() -> Unit)? = null,
 ) {
     companion object {
         const val CHANNELS = 2
@@ -186,6 +188,9 @@ class AudioSender(
     private val captureFedFrames =
         java.util.concurrent.atomic
             .AtomicLong(0)
+
+    @Volatile
+    private var promoteCapture = false
     private var silenceFilledPackets = 0
     private var queueDroppedPackets = 0
     private var resyncCount = 0
@@ -249,7 +254,6 @@ class AudioSender(
 
     /** First-audio-packet marker (cleared once sent); the AAC self-check runs only once. */
     private var markerPending = true
-    private var selfChecked = false
 
     /** PCM bytes per packet/frame (PCM path = one packet's payload; AAC path = one frame's input). */
     private val framePcmBytes: Int
@@ -640,6 +644,7 @@ class AudioSender(
     // ---- Capture loop -> packetize and send ----
 
     private fun runCaptureLoop() {
+        var promoted = false
         val recorder = record
         val systemInput = systemAudioInput
         if (recorder == null && systemInput == null) return
@@ -648,6 +653,8 @@ class AudioSender(
         // Diagnostic sampling cadence: PCM ~125 packets/s (every 20s); AAC ~47 frames/s
         val diagnosticStride = if (codec == AudioCodec.AAC_LC) 600L else 1875L
         var capturedFrames = 0L
+        val probeFrames = ArrayList<ByteArray>(8)
+        var probeStarted = false
         try {
             while (running.get()) {
                 val read =
@@ -700,6 +707,9 @@ class AudioSender(
                 // Dock volume panel, after the silence check so a muted car stream is not taken for a dead capture
                 // (little-endian s16 here, before the wire swap / AAC encoder)
                 AudioGain.applyMedia(pcm, 0, read)
+                if (codec == AudioCodec.AAC_LC && !probeStarted && !silent && !isFaint(pcm, read)) {
+                    probeStarted = true
+                }
                 if (!silent) {
                     silenceSince = 0L
                 } else if (silenceSince == 0L) {
@@ -737,7 +747,7 @@ class AudioSender(
                     }
                     val percent = nonZero * 100 / (read / 2).coerceAtLeast(1)
                     log(
-                        "AUDIO: capture sample frame=$capturedFrames non-zero $percent% peak=$peak" +
+                        "AUDIO: capture sample frame=$capturedFrames non-zero $percent% peak=$peak dockLevel=${AudioGain.mediaLevel}" +
                             if (peak == 0) {
                                 " (WARNING: all zero: nothing captured - " +
                                     "the app may forbid playback capture or audio goes via Bluetooth)"
@@ -757,13 +767,15 @@ class AudioSender(
                     }
                 if (payloads.isEmpty()) continue
 
-                // One-time self-check: decode our own encoder output to prove the bitstream is valid and non-silent.
-                // This is the key evidence for "car is silent": if the self-decoded peak is 0 the encoder is at fault;
-                // if self-decode has sound while the car is silent, the fault is on the car side (session/volume/routing).
-                // AAC only: on the PCM path it fed raw PCM into an AAC decoder and logged a misleading result
-                if (codec == AudioCodec.AAC_LC && !selfChecked) {
-                    selfChecked = true
-                    verifyEncodedFrame(payloads.first())
+                // Include encoder lookahead and skip connection-time silence. Payloads are immutable.
+                if (probeStarted && probeFrames.size < 8) {
+                    for (payload in payloads) {
+                        probeFrames.add(payload)
+                        if (probeFrames.size == 8) {
+                            verifyEncodedFrames(probeFrames)
+                            break
+                        }
+                    }
                 }
 
                 // Queue only; the pacer sends on wall-time ticks. A full queue drops the oldest (a content hole the
@@ -780,6 +792,17 @@ class AudioSender(
                     }
                     sendQueue.offer(queued)
                     captureFedFrames.incrementAndGet()
+                    if (promoteCapture && !promoted) {
+                        promoted = true
+                        val applied =
+                            runCatching {
+                                val pid = android.os.Process.myTid()
+                                if (android.os.Process.getThreadPriority(pid) > android.os.Process.THREAD_PRIORITY_AUDIO) {
+                                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
+                                }
+                            }.isSuccess
+                        log("AUDIO: VW3260 repeated capture underruns, audio thread priority applied=$applied")
+                    }
                 }
             }
         } catch (error: Throwable) {
@@ -826,6 +849,7 @@ class AudioSender(
         var calibStartNanos = 0L
         var calibFedFrames = 0L
         var sentInLogWindow = 0L
+        var lastSilenceCount = 0
         while (running.get()) {
             if (nextTick == -1L) {
                 // The schedule starts with the first packet that can be sent
@@ -893,6 +917,12 @@ class AudioSender(
             if (calibStartNanos > 0 && after - calibStartNanos >= TICK_CALIB_WINDOW_NANOS) {
                 val fedNow = captureFedFrames.get()
                 val fed = fedNow - calibFedFrames
+                if ((guardVwCapture || onUnderrun != null) && !promoteCapture) {
+                    if (VwCaptureGuard.starved(fed, silenceFilledPackets - lastSilenceCount)) {
+                        if (guardVwCapture) promoteCapture = true else onUnderrun?.invoke()
+                    }
+                    lastSilenceCount = silenceFilledPackets
+                }
                 if (fed > 0) {
                     val lo = tickNanos * (100 - TICK_ADJUST_PERCENT_MAX) / 100
                     val hi = tickNanos * (100 + TICK_ADJUST_PERCENT_MAX) / 100
@@ -936,29 +966,18 @@ class AudioSender(
         }
     }
 
-    /** Decode the first frame back to PCM with the platform decoder and record the peak (background thread, does not block streaming). */
-    private fun verifyEncodedFrame(frame: ByteArray) {
-        val payload = frame.copyOf()
+    /** Measures encoded content before encryption. Receiver playback must be checked separately. */
+    private fun verifyEncodedFrames(frames: List<ByteArray>) {
         Thread(
             {
                 try {
-                    val result = AacLcEncoder.decodePeak(payload, sampleRate, CHANNELS)
+                    val result = AacLcEncoder.decodePeak(frames, sampleRate, CHANNELS)
                     if (result == null) {
-                        log(
-                            "AUDIO: self-check = local decoder produced no samples (first frame ${payload.size}B) - " +
-                                "cannot refute, continuing to stream",
-                        )
-                        return@Thread
+                        log("AUDIO: AAC self-check inconclusive, no decoder output")
+                    } else {
+                        val (peak, samples) = result
+                        log("AUDIO: AAC self-check after active PCM, decoded samples=$samples peak=$peak")
                     }
-                    val (peak, samples) = result
-                    log(
-                        "AUDIO: self-check = first frame ${payload.size}B decoded locally to $samples samples, peak $peak " +
-                            if (peak > 0) {
-                                "(OK: bitstream valid and non-silent: if the car is silent the fault is not encoding/encryption)"
-                            } else {
-                                "(WARNING: decoded to all zeros: the AAC encoder is emitting silence)"
-                            },
-                    )
                 } catch (error: Exception) {
                     log("AUDIO: self-check decode error - ${error.message}")
                 }

@@ -839,7 +839,7 @@
         errorLine1="    &lt;string name=&quot;wifi_password_copied&quot;>Hotspot password copied (%1$d characters). Paste it into the password field.&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="251"
             column="5"/>
     </issue>
@@ -850,7 +850,7 @@
         errorLine1="    &lt;string name=&quot;logs_copied&quot;>Copied %1$d characters of logs&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="252"
             column="5"/>
     </issue>
@@ -861,7 +861,7 @@
         errorLine1="    &lt;string name=&quot;leftover_displays&quot;>%1$d leftover displays from the previous session&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="253"
             column="5"/>
     </issue>
@@ -872,7 +872,7 @@
         errorLine1="    &lt;string name=&quot;paired_devices_auto&quot;>%1$d paired devices · Try each in order&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="255"
             column="5"/>
     </issue>
@@ -883,7 +883,7 @@
         errorLine1="    &lt;string name=&quot;paired_devices&quot;>%1$d paired devices · Reconnect automatically&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="256"
             column="5"/>
     </issue>
@@ -894,7 +894,7 @@
         errorLine1="    &lt;string name=&quot;scanned_devices&quot;>Scanning… Found %1$d unpaired devices&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="258"
             column="5"/>
     </issue>
@@ -905,7 +905,7 @@
         errorLine1="    &lt;string name=&quot;displays_released&quot;>Released %1$d/%2$d leftover displays&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="261"
             column="5"/>
     </issue>
@@ -916,7 +916,7 @@
         errorLine1="    &lt;string name=&quot;byte_count&quot;>%1$d bytes&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="262"
             column="5"/>
     </issue>
@@ -927,7 +927,7 @@
         errorLine1="    &lt;string name=&quot;selected_apps&quot;>%1$d selected&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="264"
             column="5"/>
     </issue>
@@ -938,7 +938,7 @@
         errorLine1="    &lt;string name=&quot;overrides_cleared&quot;>Cleared %1$d/%2$d orientation overrides&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="268"
             column="5"/>
     </issue>
@@ -949,7 +949,7 @@
         errorLine1="    &lt;string name=&quot;notif_apps_count&quot;>%1$d selected&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="414"
             column="5"/>
     </issue>
@@ -960,7 +960,7 @@
         errorLine1="    &lt;string name=&quot;iccoa_msg_channel_closed&quot;>ICCOA channel %1$d closed (%2$s)&lt;/string>"
         errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values-en/strings.xml"
+            file="src/main/res/values/strings.xml"
             line="553"
             column="5"/>
     </issue>
@@ -2242,7 +2242,7 @@
         errorLine1="    &lt;string name=&quot;app_subtitle&quot; formatted=&quot;false&quot;>非官方实验性 CarPlay 兼容发送端&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="4"
             column="13"/>
     </issue>
@@ -2253,7 +2253,7 @@
         errorLine1="    &lt;string name=&quot;accessibility_description&quot; formatted=&quot;false&quot;>镜像模式：把车机触摸手势注入手机屏幕，不读取屏幕内容&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="6"
             column="13"/>
     </issue>
@@ -2264,7 +2264,7 @@
         errorLine1="    &lt;string name=&quot;ui_002&quot; formatted=&quot;false&quot;>设备检测中&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="8"
             column="13"/>
     </issue>
@@ -2275,7 +2275,7 @@
         errorLine1="    &lt;string name=&quot;ui_004&quot; formatted=&quot;false&quot;>车机&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="10"
             column="13"/>
     </issue>
@@ -2286,7 +2286,7 @@
         errorLine1="    &lt;string name=&quot;ui_008&quot; formatted=&quot;false&quot;>分辨率 100% · 30/30 fps&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="14"
             column="13"/>
     </issue>
@@ -2297,7 +2297,7 @@
         errorLine1="    &lt;string name=&quot;ui_009&quot; formatted=&quot;false&quot;>操作&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="15"
             column="13"/>
     </issue>
@@ -2308,7 +2308,7 @@
         errorLine1="    &lt;string name=&quot;ui_013&quot; formatted=&quot;false&quot;>检查中…&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="19"
             column="13"/>
     </issue>
@@ -2319,7 +2319,7 @@
         errorLine1="    &lt;string name=&quot;ui_015&quot; formatted=&quot;false&quot;>蓝牙&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="21"
             column="13"/>
     </issue>
@@ -2330,7 +2330,7 @@
         errorLine1="    &lt;string name=&quot;ui_017&quot; formatted=&quot;false&quot;>选择设备&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="23"
             column="13"/>
     </issue>
@@ -2341,7 +2341,7 @@
         errorLine1="    &lt;string name=&quot;ui_018&quot; formatted=&quot;false&quot;>与车机蓝牙配对后 · 连接自动回连&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="24"
             column="13"/>
     </issue>
@@ -2352,7 +2352,7 @@
         errorLine1="    &lt;string name=&quot;ui_019&quot; formatted=&quot;false&quot;>热点&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="25"
             column="13"/>
     </issue>
@@ -2363,7 +2363,7 @@
         errorLine1="    &lt;string name=&quot;ui_021&quot; formatted=&quot;false&quot;>接收端热点 SSID（0x5703 下发）&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="27"
             column="13"/>
     </issue>
@@ -2374,7 +2374,7 @@
         errorLine1="    &lt;string name=&quot;ui_023&quot; formatted=&quot;false&quot;>声音&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="29"
             column="13"/>
     </issue>
@@ -2385,7 +2385,7 @@
         errorLine1="    &lt;string name=&quot;ui_024&quot; formatted=&quot;false&quot;>车机侧声音&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="30"
             column="13"/>
     </issue>
@@ -2396,7 +2396,7 @@
         errorLine1="    &lt;string name=&quot;ui_028&quot; formatted=&quot;false&quot;>常亮&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="33"
             column="13"/>
     </issue>
@@ -2407,7 +2407,7 @@
         errorLine1="    &lt;string name=&quot;ui_031&quot; formatted=&quot;false&quot;>假息屏&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="36"
             column="13"/>
     </issue>
@@ -2418,7 +2418,7 @@
         errorLine1="    &lt;string name=&quot;ui_032&quot; formatted=&quot;false&quot;>立即假息屏&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="37"
             column="13"/>
     </issue>
@@ -2429,7 +2429,7 @@
         errorLine1="    &lt;string name=&quot;ui_033&quot; formatted=&quot;false&quot;>点击手机屏幕任意处恢复&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="38"
             column="13"/>
     </issue>
@@ -2440,7 +2440,7 @@
         errorLine1="    &lt;string name=&quot;ui_034&quot; formatted=&quot;false&quot;>进入&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="39"
             column="13"/>
     </issue>
@@ -2451,7 +2451,7 @@
         errorLine1="    &lt;string name=&quot;ui_035&quot; formatted=&quot;false&quot;>壁纸&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="40"
             column="13"/>
     </issue>
@@ -2462,7 +2462,7 @@
         errorLine1="    &lt;string name=&quot;ui_043&quot; formatted=&quot;false&quot;>终端&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="43"
             column="13"/>
     </issue>
@@ -2473,7 +2473,7 @@
         errorLine1="    &lt;string name=&quot;ui_046&quot; formatted=&quot;false&quot;>展开&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="46"
             column="13"/>
     </issue>
@@ -2484,7 +2484,7 @@
         errorLine1="    &lt;string name=&quot;ui_047&quot; formatted=&quot;false&quot;>(点「刷新」读取)&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="47"
             column="13"/>
     </issue>
@@ -2495,7 +2495,7 @@
         errorLine1="    &lt;string name=&quot;ui_049&quot; formatted=&quot;false&quot;>复位&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="49"
             column="13"/>
     </issue>
@@ -2506,7 +2506,7 @@
         errorLine1="    &lt;string name=&quot;ui_051&quot; formatted=&quot;false&quot;>日志&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="51"
             column="13"/>
     </issue>
@@ -2517,7 +2517,7 @@
         errorLine1="    &lt;string name=&quot;ui_111&quot; formatted=&quot;false&quot;>媒体&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="111"
             column="13"/>
     </issue>
@@ -2528,7 +2528,7 @@
         errorLine1="    &lt;string name=&quot;back_playback_controls&quot;>返回播放控制&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="338"
             column="13"/>
     </issue>
@@ -2539,7 +2539,7 @@
         errorLine1="    &lt;string name=&quot;md_car_settings&quot;>车机设置&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="364"
             column="13"/>
     </issue>
@@ -2550,7 +2550,7 @@
         errorLine1="    &lt;string name=&quot;md_car_audio&quot;>车机声音&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="458"
             column="13"/>
     </issue>
@@ -2561,7 +2561,7 @@
         errorLine1="    &lt;string name=&quot;md_car_audio_desc&quot;>连接时把手机声音推到车机（需投屏授权；关闭则只推画面）&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="459"
             column="13"/>
     </issue>
@@ -2572,7 +2572,7 @@
         errorLine1="    &lt;string name=&quot;setup_skip&quot;>跳过&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="476"
             column="13"/>
     </issue>
@@ -2583,7 +2583,7 @@
         errorLine1="    &lt;string name=&quot;setup_optional&quot;>可选&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="481"
             column="13"/>
     </issue>
@@ -2594,7 +2594,7 @@
         errorLine1="    &lt;string name=&quot;setup_required&quot;>必要&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="482"
             column="13"/>
     </issue>
@@ -2605,7 +2605,7 @@
         errorLine1="    &lt;string name=&quot;setup_disclaimer_accepted&quot;>已同意免责声明&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="490"
             column="13"/>
     </issue>
@@ -2616,7 +2616,7 @@
         errorLine1="    &lt;string name=&quot;hero_audio_car&quot;>车机播放中&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="621"
             column="13"/>
     </issue>
@@ -2627,7 +2627,7 @@
         errorLine1="    &lt;string name=&quot;hero_audio_phone&quot;>手机播放&lt;/string>"
         errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
         <location
-            file="src/main/res/values/strings.xml"
+            file="src/main/res/values-zh/strings.xml"
             line="622"
             column="13"/>
     </issue>

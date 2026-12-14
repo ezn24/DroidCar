@@ -20,6 +20,29 @@ class LinkOrderPolicyTest {
                 it.published()
             }
 
+    @Test
+    fun heyincarPreservesHfpAndWaitsForService() {
+        val p = policy()
+        p.linkUp(car)
+        assertTrue(p.unproven(car))
+        assertEquals(Step.Wait, p.nextHeyincar(car))
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertEquals(silent, p.nextHeyincar(car))
+        p.fails()
+        time += 15000
+        assertEquals(Step.Wait, p.nextHeyincar(car))
+        time += LinkOrderPolicy.REDIAL_MILLIS
+        assertEquals(silent, p.nextHeyincar(car))
+        p.fails()
+        p.unpublished()
+        time += 120000
+        assertEquals(Step.Wait, p.nextHeyincar(car))
+        for (order in listOf(LinkOrder.CAR_FIRST, LinkOrder.PHONE_FIRST, LinkOrder.PHONE_DIALS)) {
+            stored[car] = order
+            assertFalse(p.unproven(car))
+        }
+    }
+
     private fun LinkOrderPolicy.step() = next(car) { shizuku }
 
     private val oldWay = Step.Dial(0L, dropProfiles = true)

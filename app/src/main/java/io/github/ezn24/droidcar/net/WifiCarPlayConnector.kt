@@ -8,6 +8,8 @@ import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.SystemClock
 import io.github.ezn24.droidcar.bt.AdapterMode
+import io.github.ezn24.droidcar.bt.CfMotoPolicy
+import io.github.ezn24.droidcar.bt.LinkOrderPolicy
 import io.github.ezn24.droidcar.util.Bg
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -53,6 +55,7 @@ class WifiCarPlayConnector(
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private val callback = AtomicReference<ConnectivityManager.NetworkCallback?>(null)
+    private val bikeBindLock = Any()
 
     val currentNetwork: Network? get() = boundNetwork.get()
     private val boundNetwork = AtomicReference<Network?>(null)
@@ -163,6 +166,7 @@ class WifiCarPlayConnector(
          * saves time for the next round).
          */
         deepFallback: (() -> Network?)? = null,
+        requireReady: Boolean = false,
     ): JoinResult {
         val specifier =
             buildSpecifier(ssid, passphrase, securityType)
@@ -172,7 +176,9 @@ class WifiCarPlayConnector(
             NetworkRequest
                 .Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .setNetworkSpecifier(specifier)
+                .apply {
+                    if (LinkOrderPolicy.isCfMoto(ssid)) removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }.setNetworkSpecifier(specifier)
                 .build()
         // Wait pacing is designed around the "head unit window" (Audi 3315 real-car log ruling, 2026-10-23): after 0x4301 the
         // head unit tears BT down at ~15s and closes the AirPlay service window at ~21s (late arrival = ECONNREFUSED, and a healthy BT
@@ -193,10 +199,10 @@ class WifiCarPlayConnector(
         // Known cost: if the user holds the first-time system permission dialog for over 5s, this round's request is withdrawn and
         // resent and
         // the dialog shows again, a one-time UX cost far smaller than a failed car connection.
-        val firstWindowMs = minOf(timeoutMillis, 5_000L)
+        val firstWindowMs = if (requireReady) timeoutMillis else minOf(timeoutMillis, 5_000L)
         val secondWindowMs = minOf(timeoutMillis - firstWindowMs, 20_000L).coerceAtLeast(0)
         val unavailable = AtomicBoolean(false)
-        var network = requestAndAwait(ssid, request, firstWindowMs, isCancelled, unavailable)
+        var network = requestAndAwait(ssid, request, firstWindowMs, isCancelled, unavailable, requireReady)
         // After an explicit system refusal (onUnavailable: user declined the dialog / hotspot out of range) a resend is pointless and
         // would only be refused again; it must be distinguished from a hang (zero callbacks).
         if (network == null && !isCancelled() && !unavailable.get() && secondWindowMs > 0) {
@@ -217,7 +223,7 @@ class WifiCarPlayConnector(
                     "WiFi: first window ${firstWindowMs / 1000}s with zero callbacks; specifier may be hung, resending the network " +
                         "request (measured: a resend joins in 1.6s)",
                 )
-                network = requestAndAwait(ssid, request, secondWindowMs, isCancelled, unavailable)
+                network = requestAndAwait(ssid, request, secondWindowMs, isCancelled, unavailable, requireReady)
             }
             if (network == null && !isCancelled() && !unavailable.get()) {
                 release()
@@ -247,13 +253,47 @@ class WifiCarPlayConnector(
         timeoutMillis: Long,
         isCancelled: () -> Boolean,
         unavailable: AtomicBoolean,
+        requireReady: Boolean,
     ): Network? {
         val latch = CountDownLatch(1)
         val result = AtomicReference<Network?>(null)
         val newCallback =
             object : ConnectivityManager.NetworkCallback() {
+                private var candidate: Network? = null
+
                 override fun onAvailable(network: Network) {
+                    if (LinkOrderPolicy.isCfMoto(ssid) && callback.get() !== this) return
+                    candidate = network
+                    if (!requireReady) bind(network)
+                }
+
+                override fun onLinkPropertiesChanged(
+                    network: Network,
+                    linkProperties: android.net.LinkProperties,
+                ) {
+                    if (!requireReady || candidate != network || callback.get() !== this || result.get() == network) return
+                    if (!CfMotoPolicy.usableLink(linkProperties.interfaceName, linkProperties.linkAddresses.map { it.address })) return
+                    log("CFMOTO: network=$network ready interface=${linkProperties.interfaceName}")
+                    bind(network)
+                }
+
+                private fun bind(network: Network) {
+                    if (requireReady) {
+                        synchronized(bikeBindLock) {
+                            if (callback.get() === this && !isCancelled()) applyBinding(network)
+                        }
+                    } else {
+                        applyBinding(network)
+                    }
+                }
+
+                private fun applyBinding(network: Network) {
                     val bound = connectivityManager.bindProcessToNetwork(network)
+                    if (requireReady && !bound) {
+                        log("CFMOTO: failed to bind network=$network")
+                        latch.countDown()
+                        return
+                    }
                     boundNetwork.set(network)
                     result.set(network)
                     log(
@@ -270,8 +310,16 @@ class WifiCarPlayConnector(
                 }
 
                 override fun onLost(network: Network) {
-                    if (boundNetwork.compareAndSet(network, null)) {
-                        connectivityManager.bindProcessToNetwork(null)
+                    if (requireReady && candidate == network) {
+                        log("CFMOTO: scoped network lost network=$network")
+                        candidate = null
+                        CfMotoPolicy.claimLostNetwork(result, network)
+                    }
+                    val lost =
+                        synchronized(bikeBindLock) {
+                            claimLoss(ssid, network, this).also { if (it) connectivityManager.bindProcessToNetwork(null) }
+                        }
+                    if (lost) {
                         log("WiFi: app-specific network \"$ssid\" disconnected ($network)")
                         onNetworkLost?.invoke(ssid)
                     }
@@ -304,7 +352,7 @@ class WifiCarPlayConnector(
                 return null
             }
         }
-        return result.get()
+        return result.get()?.takeIf { !requireReady || (callback.get() === newCallback && it == currentNetwork && !isCancelled()) }
     }
 
     /** Build the specifier; returns null for WEP or invalid parameters (take the old path). */
@@ -378,6 +426,7 @@ class WifiCarPlayConnector(
         val newCallback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
+                    if (LinkOrderPolicy.isCfMoto(ssidHint) && callback.get() !== this) return
                     boundNetwork.set(network)
                     val bound = connectivityManager.bindProcessToNetwork(network)
                     log("WiFi: bound current WiFi network $network bindProcessToNetwork=$bound")
@@ -391,7 +440,7 @@ class WifiCarPlayConnector(
                 }
 
                 override fun onLost(network: Network) {
-                    if (boundNetwork.compareAndSet(network, null)) {
+                    if (claimLoss(ssidHint, network, this)) {
                         // Car switched off / out of range: unbind the process network, otherwise all sockets keep pointing at a
                         // dead network;
                         // and notify the session layer (the hero card must not stay on "connected").
@@ -436,12 +485,24 @@ class WifiCarPlayConnector(
         log("WiFi: adapter link dhcpServer=${dhcp ?: "none"} defaultGateway=${gateway ?: "none (router-less, expected)"}")
     }
 
+    private fun claimLoss(
+        ssid: String?,
+        network: Network,
+        owner: ConnectivityManager.NetworkCallback,
+    ): Boolean {
+        if (!LinkOrderPolicy.isCfMoto(ssid)) return boundNetwork.compareAndSet(network, null)
+        val claimed = callback.get() === owner && CfMotoPolicy.claimLostNetwork(boundNetwork, network)
+        log("CFMOTO: onLost network=$network current=${boundNetwork.get()} claimed=$claimed")
+        return claimed
+    }
+
     fun release() {
-        callback.getAndSet(null)?.let {
-            runCatching { connectivityManager.unregisterNetworkCallback(it) }
-        }
-        if (boundNetwork.getAndSet(null) != null) {
-            connectivityManager.bindProcessToNetwork(null)
-        }
+        val retiring =
+            synchronized(bikeBindLock) {
+                val previous = callback.getAndSet(null)
+                if (boundNetwork.getAndSet(null) != null) connectivityManager.bindProcessToNetwork(null)
+                previous
+            }
+        retiring?.let { runCatching { connectivityManager.unregisterNetworkCallback(it) } }
     }
 }

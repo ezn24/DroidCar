@@ -1,5 +1,6 @@
 package io.github.ezn24.droidcar.iap2
 
+import io.github.ezn24.droidcar.HeadUnitProfile
 import io.github.ezn24.droidcar.bt.CfMotoPolicy
 import io.github.ezn24.droidcar.media.CarNowPlaying
 import io.github.ezn24.droidcar.nav.CarRouteGuidance
@@ -146,6 +147,9 @@ class Iap2SenderSession(
      * ends in the "port 7000 ECONNREFUSED all the way" dead end (real-car log ruling, 2026-10-22).
      */
     private var cfMotoEarlyAvailability = false
+    private var vehicleProfile = HeadUnitProfile.GENERIC
+    private var carMaker: String? = null
+    private var carModel: String? = null
     private var wifiGen: ReceiverProfile.WifiGen = ReceiverProfile.WifiGen.UNKNOWN
 
     /**
@@ -1343,11 +1347,23 @@ class Iap2SenderSession(
         val passphrase: String,
         val channel: Int,
         val securityType: Int,
+        val bike: Boolean = false,
+        val mguUuid: String? = null,
+        val recheckWifi: Boolean = false,
+        val carMaker: String? = null,
+        val carModel: String? = null,
+        val candidateUuid: String? = null,
     )
 
     private fun parseWifiConfiguration(frame: Iap2Csm.Frame): WifiConfiguration {
         val params = Iap2Csm.parseParams(frame.body).associateBy { it.id }
         return WifiConfiguration(
+            bike = cfMotoEarlyAvailability,
+            carMaker = carMaker,
+            carModel = carModel,
+            candidateUuid = if (carModel?.startsWith("MGU", true) == true) deviceUuid() else null,
+            mguUuid = if (vehicleProfile == HeadUnitProfile.BMW_MGU_35_P) deviceUuid() else null,
+            recheckWifi = vehicleProfile.recheckHotspot(),
             ssid = params[1]?.value?.asStringOrEmpty() ?: "",
             passphrase = params[2]?.value?.asStringOrEmpty() ?: "",
             securityType =
@@ -1493,6 +1509,9 @@ class Iap2SenderSession(
         // Param 7 (it can receive) tells us directly whether it recognizes 0x4300; key evidence for real-car debugging.
         val sends = params[6]?.value?.asU16List()
         val receives = params[7]?.value?.asU16List()
+        carMaker = manufacturer
+        carModel = model
+        vehicleProfile = HeadUnitProfile.identify(manufacturer, model)
         cfMotoEarlyAvailability =
             CfMotoPolicy.earlyAvailability(
                 model,

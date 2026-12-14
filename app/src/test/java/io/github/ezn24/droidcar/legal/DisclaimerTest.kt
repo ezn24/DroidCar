@@ -94,7 +94,7 @@ class DisclaimerContentTest {
             .associate { it.groupValues[1] to it.groupValues[2] }
     }
 
-    private val locales = listOf("values", "values-b+zh+Hant", "values-en")
+    private val locales = listOf("values", "values-b+zh+Hant", "values-zh")
 
     @Test
     fun everyLocaleHasEverySection() {
@@ -105,7 +105,7 @@ class DisclaimerContentTest {
     @Test
     fun contentCoversMandatoryTopics() {
         // When shared it must make clear: test scope, driving risk, system permissions, unofficial status and trademarks
-        val hans = disclaimerText("values").values.joinToString(" ")
+        val hans = disclaimerText("values-zh").values.joinToString(" ")
         assertTrue(hans.contains("已经测试过的组合只有"))
         assertTrue(hans.contains("驾驶安全"))
         assertTrue(hans.contains("非官方"))

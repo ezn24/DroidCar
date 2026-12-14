@@ -147,6 +147,32 @@ object DisplayPrefs {
             .getString("dashboardLayout", io.github.ezn24.droidcar.render.DashLayout.PREF_DOCK_BOTTOM)
             ?: io.github.ezn24.droidcar.render.DashLayout.PREF_DOCK_BOTTOM
 
+    val mapShares = listOf(0, 80, 75, 70, 65, 60)
+
+    fun fixedMapFraction(percent: Int): Float? = percent.takeIf { it != 0 && it in mapShares }?.div(100f)
+
+    fun mapShare(context: Context): Int =
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getInt("dashboardMapShare", 0)
+            .takeIf { it in mapShares } ?: 0
+
+    fun shareLabels(auto: String) = mapShares.map { if (it == 0) auto else "$it : ${100 - it}" }
+
+    fun setMapShare(
+        context: Context,
+        percent: Int,
+    ) {
+        if (percent !in mapShares) return
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("dashboardMapShare", percent)
+            .apply()
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .applyMapShare()
+    }
+
     fun setDashboardLayout(
         context: Context,
         value: String,

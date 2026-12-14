@@ -118,7 +118,11 @@
     <string name="choose_other_map" formatted="false">選擇其他已安裝應用…</string>
     <string name="language" formatted="false">語言</string>
     <string name="follow_system" formatted="false">跟隨系統</string>
-    <string name="dashboard_layout_note" formatted="false">地圖與媒體維持 3:1 分屏比例。</string>
+    <string name="dashboard_ratio">地圖與媒體比例</string>
+    <string name="dashboard_ratio_note">第一個數字是地圖佔比。選好後立即套用</string>
+    <string name="dashboard_layout_note">對調地圖與媒體的位置</string>
+    <string name="input_wait">觸控服務未連線。點選此處重新連線</string>
+    <string name="input_retry">正在重新連接觸控服務</string>
     <string name="screen_001" formatted="false">藍芽 iAP2 握手 → 加入車機熱點 → 建立 CarPlay 會話</string>
     <string name="screen_002" formatted="false">桌布已更新</string>
     <string name="screen_003" formatted="false">儲存失敗</string>
@@ -680,7 +684,7 @@
     <string name="known_cars_title">連接過的車機</string>
     <string name="known_cars_desc">各協議成功連接過的車機，及每台車機記住的設定</string>
     <string name="known_cars_empty">還沒有成功連接過的車機</string>
-    <string name="known_cars_note">顯示與連線設定（儀表板版面、縮放、幀率、HEVC、清晰優先、車機音訊、等待重連、觸控節流）按車機分別記住：連上哪台就用哪台的設定。</string>
+    <string name="known_cars_note">每台車機分別記住顯示與連線設定。重新連線時自動套用</string>
     <string name="known_cars_last">上次連接 %1$s · 共 %2$d 次</string>
     <string name="known_cars_forget_title">忘記「%1$s」？</string>
     <string name="known_cars_forget_msg">從清單移除，也刪掉這台車機記住的設定。下次連接會用目前設定重新開始。</string>
@@ -761,4 +765,11 @@
     <string name="dock_bar_title">底部 Dock</string>
     <string name="dock_clock_place">時鐘位置</string>
     <string name="dock_icons_place">狀態圖標位置</string>
+    <string name="compat_title">CarPlay 車機相容性</string>
+    <string name="compat_auto">自動 · 依車機辨識</string>
+    <string name="compat_original">只用原有策略</string>
+    <string name="compat_next">下次連線 · %1$s</string>
+    <string name="compat_saved">自動 · 已記住 %1$s</string>
+    <string name="compat_reset">清除學習紀錄並恢復自動</string>
+    <string name="compat_hint">點選車機即可選擇同系列策略。下次連線時試用一次。若失敗會恢復上次成功的設定</string>
 </resources>

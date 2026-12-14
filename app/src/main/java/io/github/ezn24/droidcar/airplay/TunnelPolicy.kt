@@ -1,11 +1,19 @@
 package io.github.ezn24.droidcar.airplay
 
+import io.github.ezn24.droidcar.HeadUnitProfile
+
 /**
  * Whether the phone opens the iAP2 link over Wi-Fi itself, and whether it asks for stream type 130. A receiver with AirPlay
  * 475.8.2 rebooted 0.5-0.9 s after RECORD because of them; waiting for its own marker and leaving out type 130 fixed it on
  * the device (wangxso/mcarplay#223). The CFMOTO 1000MT-X (issue #1) has the same version and opens that link itself.
  */
 object TunnelPolicy {
+    // Limit the workaround to the /info pair from the two MGU resets. NBT Evo uses the normal path.
+    internal fun isBmwMgu35(
+        manufacturer: Any?,
+        model: Any?,
+    ): Boolean = HeadUnitProfile.identify(manufacturer, model) == HeadUnitProfile.BMW_MGU_35_P
+
     enum class Detect {
         /** The phone sends the detect marker right after the screen SETUP, as captured on an Audi. */
         AT_ONCE,
@@ -26,8 +34,11 @@ object TunnelPolicy {
         identity: String,
         sourceVersion: String?,
         workedBefore: Boolean,
+        bmwMgu35: Boolean = false,
     ): Detect =
         when {
+            // Old builds recorded a surface attachment as a success even if the MGU never left its connecting screen.
+            bmwMgu35 -> Detect.ANSWER_ONLY
             workedBefore || AUDI.any { identity.contains(it, ignoreCase = true) } -> Detect.AT_ONCE
             fragile(sourceVersion) -> Detect.ANSWER_ONLY
             isVw(identity) -> Detect.IF_SILENT

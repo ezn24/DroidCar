@@ -15,9 +15,13 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.github.ezn24.droidcar.CarCompatibility
+import io.github.ezn24.droidcar.HeadUnitProfile
 import io.github.ezn24.droidcar.R
+import io.github.ezn24.droidcar.bt.TargetDevicePrefs
 import io.github.ezn24.droidcar.cars.KnownCars
 import io.github.ezn24.droidcar.launcher.settings.ConnectProtocol
+import io.github.ezn24.droidcar.phone.ui.ChoiceDialog
 import io.github.ezn24.droidcar.phone.ui.DialogButton
 import io.github.ezn24.droidcar.phone.ui.PhoneDialog
 import io.github.ezn24.droidcar.phone.ui.SectionTitle
@@ -47,10 +51,30 @@ internal fun KnownCarsPage(onBack: () -> Unit) {
     }
     var forget by remember { mutableStateOf<KnownCars.Car?>(null) }
     SubpageScaffold(stringResource(R.string.known_cars_title), onBack) {
-        if (cars.isEmpty()) {
+        val targets =
+            cars
+                .filter {
+                    it.protocol == ConnectProtocol.CARPLAY && !it.key.startsWith("wifi:")
+                }.associate { it.key to it.name }
+                .toMutableMap()
+        TargetDevicePrefs.get(context)?.let { targets[it.address] = it.name }
+        if (targets.isNotEmpty()) {
+            item { SectionTitle(stringResource(R.string.compat_title)) }
+            item {
+                SettingsGroup(
+                    targets.map { (address, name) ->
+                        val row: @Composable (Shape) -> Unit = { shape ->
+                            androidx.compose.runtime.key(address) { CompatibilityRow(address, name, shape) }
+                        }
+                        row
+                    },
+                )
+            }
+            item { PageNote(stringResource(R.string.compat_hint)) }
+        }
+        if (cars.isEmpty() && targets.isEmpty()) {
             item { SectionTitle(stringResource(R.string.known_cars_empty)) }
         }
-        item { SectionTitle(stringResource(R.string.known_cars_note)) }
         for (protocol in ConnectProtocol.entries) {
             val group = cars.filter { it.protocol == protocol }
             if (group.isEmpty()) continue
@@ -81,6 +105,7 @@ internal fun KnownCarsPage(onBack: () -> Unit) {
                 )
             }
         }
+        if (cars.isNotEmpty()) item { PageNote(stringResource(R.string.known_cars_note)) }
     }
     forget?.let { car ->
         PhoneDialog(
@@ -94,6 +119,54 @@ internal fun KnownCarsPage(onBack: () -> Unit) {
                     KnownCars.forget(context, car.protocol, car.key)
                 }, danger = true)
             },
+        )
+    }
+}
+
+@Composable
+private fun CompatibilityRow(
+    address: String,
+    name: String,
+    shape: Shape,
+) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    var revision by remember(address) { mutableStateOf(0L) }
+    DisposableEffect(context, address) {
+        val release = CarCompatibility.observeChanges(context, address) { revision++ }
+        onDispose { release() }
+    }
+    val family = remember(revision, address) { CarCompatibility.family(context, address) }
+    val manual = CarCompatibility.manual(context, address)
+    val saved = CarCompatibility.saved(context, address)
+    val next = manual ?: CarCompatibility.pending(context, address)
+    val original = stringResource(R.string.compat_original)
+    val auto = stringResource(R.string.compat_auto)
+    val choices = listOf(null, HeadUnitProfile.GENERIC) + family.options()
+
+    fun label(profile: HeadUnitProfile?) =
+        when (profile) {
+            null -> auto
+            HeadUnitProfile.GENERIC -> original
+            HeadUnitProfile.BMW_MGU_35_P -> "BMW MGU-35-P"
+            HeadUnitProfile.CADILLAC_A2LL -> "Cadillac CT5 · A2LL"
+            else -> profile.name
+        }
+    val summary =
+        when {
+            manual == HeadUnitProfile.GENERIC -> original
+            next != null -> stringResource(R.string.compat_next, label(next))
+            saved != null -> stringResource(R.string.compat_saved, label(saved))
+            else -> auto
+        }
+    SettingsItem(title = name, subtitle = summary, icon = R.drawable.ic_car, onClick = { open = true }, shape = shape)
+    if (open) {
+        ChoiceDialog(
+            title = name,
+            options = choices.map { label(it) } + stringResource(R.string.compat_reset),
+            selected = choices.indexOf(manual),
+            onDismiss = { open = false },
+            onSelect = { index -> CarCompatibility.select(context, address, choices.getOrNull(index), reset = index == choices.size) },
         )
     }
 }

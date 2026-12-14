@@ -43,6 +43,15 @@ class AdapterIapLink(
     enum class Stage { IDLE, IDENTIFICATION, CERTIFICATE, CHALLENGE, NETWORK, COMPLETE }
 
     private val lock = Any()
+    private val diagnostics = TunnelDiagnostics()
+
+    internal fun tunnelSummary(): String =
+        synchronized(lock) {
+            val state = engine.state
+            val phase = diagnostics.summary(state == Iap2LinkEngine.State.NORMAL)
+            "$state $phase posts=$postsSent"
+        }
+
     private var engine = newEngine()
     private var csmParser = Iap2Csm.Parser()
 
@@ -126,6 +135,7 @@ class AdapterIapLink(
             if (frames.isNotEmpty()) detecting = false
             frames.lastOrNull { it.control and SYN != 0 && it.control and ACK == 0 }?.let { onPeerSynLocked(it.sequence) }
             if (frames.any { it.length > Iap2LinkEngine.HEADER_BYTES && it.control and SYN == 0 }) peerSentData = true
+            diagnostics.receive(bytes.contentEquals(Iap2LinkEngine.MARKER))
             if (frames.isEmpty() && isMarker(bytes)) onMarkerLocked(now)
             engine.feed(bytes, now)
             drainLocked()
