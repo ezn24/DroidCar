@@ -116,7 +116,7 @@ abstract class DockPopup(
                 top = area.bottom - h - gap
             } else {
                 val anchor = button?.centerY() ?: (area.top + area.height() / 2f)
-                left = area.left + gap
+                left = if (VirtualLauncher.dockOnRight) area.right - w - gap else area.left + gap
                 top = (anchor - h / 2f).coerceIn(area.top.toFloat(), area.bottom - h)
             }
             val card =
@@ -190,7 +190,12 @@ abstract class DockPopup(
         // card was seen travelling in from the screen edge (user report 2026-12-10): there it grows out of its button
         val grow = VirtualLauncher.dockFloatingNow()
         val button = origin
-        val hiddenLeft = if (bar) card.left else VirtualLauncher.dockWidthPx - w
+        val hiddenLeft =
+            when {
+                bar -> card.left
+                VirtualLauncher.dockOnRight -> VirtualLauncher.dockLeftPx.toFloat()
+                else -> VirtualLauncher.dockWidthPx - w
+            }
         val hiddenTop = if (bar) VirtualLauncher.appHeightPx.toFloat() else card.top
         val start = SystemClock.uptimeMillis()
         val spring = CarMotion.OPEN
@@ -296,7 +301,7 @@ abstract class DockPopup(
     private fun inDock(
         x: Float,
         y: Float,
-    ): Boolean = if (VirtualLauncher.dockAtBottom) y >= VirtualLauncher.appHeightPx else x < VirtualLauncher.dockWidthPx
+    ): Boolean = VirtualLauncher.inDock(x.toInt(), y.toInt())
 
     companion object {
         private const val FRAME_MS = 16L

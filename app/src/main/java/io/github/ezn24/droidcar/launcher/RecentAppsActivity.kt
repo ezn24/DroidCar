@@ -47,7 +47,7 @@ class RecentAppsActivity : AppCompatActivity() {
     private var cellsShown = false
 
     /** Left inset (window pixels) that keeps the content clear of the dock on the full-width desktop display. */
-    private var dockInset = 0
+    private var bodyHorizontalInsets = 0
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
@@ -103,12 +103,13 @@ class RecentAppsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The window spans the dock strip on the full-width desktop display, so the wallpaper (and the dark ground under the
-        // glass dock) must start at the window edge; only the content is inset. Padding the whole window instead (the old
-        // padForDock) showed black under the glass dock, and the wallpaper, still offset by the dock width, left a bar of
-        // that width on the right (2026-11-29).
+        // Only inset the interactive rows. The wallpaper spans the entire window.
         val displayId = display?.displayId ?: -1
-        dockInset = if (displayId >= 0 && displayId == VirtualLauncher.appHiDisplayId) VirtualLauncher.gridContentInsetPx() else 0
+        val onGrid = displayId >= 0 && displayId == VirtualLauncher.gridDisplayId
+        val bodyInsets = if (onGrid) VirtualLauncher.gridBand(above = dp(62)) else ControlInsets()
+        bodyHorizontalInsets = bodyInsets.left + bodyInsets.right
+        val usableHeight = resources.displayMetrics.heightPixels - bodyInsets.top - bodyInsets.bottom
+        val headerInsets = if (onGrid) VirtualLauncher.gridBand(dp(10), (usableHeight - dp(62)).coerceAtLeast(0)) else ControlInsets()
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF090B12.toInt()) }
         addWallpaper(root, displayId)
         // Dim the wallpaper so icons and text stay readable (matches the desktop look, a bit darker to mark the "manage state")
@@ -117,9 +118,15 @@ class RecentAppsActivity : AppCompatActivity() {
         column =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dockInset + dp(16), dp(10), dp(16), dp(8))
+                setPadding(dp(16), bodyInsets.top + dp(10), dp(16), bodyInsets.bottom + dp(8))
             }
-        column.addView(buildHeader(), LinearLayout.LayoutParams(-1, dp(52)))
+        column.addView(
+            buildHeader(),
+            LinearLayout.LayoutParams(-1, dp(52)).apply {
+                leftMargin = headerInsets.left
+                rightMargin = headerInsets.right
+            },
+        )
         status =
             TextView(this).apply {
                 textSize = 13f
@@ -144,7 +151,13 @@ class RecentAppsActivity : AppCompatActivity() {
                 visibility = View.GONE
             }
         body.addView(empty, FrameLayout.LayoutParams(-1, -1))
-        column.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        column.addView(
+            body,
+            LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                leftMargin = bodyInsets.left
+                rightMargin = bodyInsets.right
+            },
+        )
         root.addView(column, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         // Enter like an app opening (user request 2026-12-10, CarMotion): the content grows out of the button that opened it
@@ -395,8 +408,8 @@ class RecentAppsActivity : AppCompatActivity() {
         empty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
         empty.text = getString(R.string.recent_empty)
         if (entries.isEmpty()) return
-        val contentWidth = resources.displayMetrics.widthPixels - dockInset - dp(32)
-        val cellWidth = contentWidth / COLUMNS
+        val contentWidth = resources.displayMetrics.widthPixels - column.paddingLeft - column.paddingRight - bodyHorizontalInsets
+        val cellWidth = (contentWidth / COLUMNS).coerceAtLeast(1)
         val iconSize = (cellWidth * 0.46f).toInt().coerceIn(dp(48), dp(96))
         val badge = (iconSize * 0.30f).toInt().coerceAtLeast(dp(22))
         val stagger = !cellsShown

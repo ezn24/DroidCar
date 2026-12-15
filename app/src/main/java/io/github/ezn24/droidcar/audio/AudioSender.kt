@@ -456,6 +456,7 @@ class AudioSender(
                 record = recorder
             }
             running.set(true)
+            AssistantAudio.attach(this, sampleRate, log)
             if (systemAudioInput == null &&
                 context?.let {
                     io.github.ezn24.droidcar.launcher.settings.DisplayPrefs
@@ -538,6 +539,7 @@ class AudioSender(
     fun stop() {
         if (!stopped.compareAndSet(false, true)) return
         running.set(false)
+        AssistantAudio.detach(this)
         val systemCapture = systemAudioInput != null
         // While the capture still takes the sound off the speaker, and volumes are kept per output: put back the raised one
         if (systemCapture) restorePhoneMedia()
@@ -575,6 +577,7 @@ class AudioSender(
             AudioAttributes.USAGE_UNKNOWN,
             AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
             AudioAttributes.USAGE_ASSISTANCE_SONIFICATION,
+            AudioAttributes.USAGE_ASSISTANT,
         ).forEach { usage ->
             runCatching { builder.addMatchingUsage(usage) }
         }
@@ -716,6 +719,7 @@ class AudioSender(
                 // Dock volume panel, after the silence check so a muted car stream is not taken for a dead capture
                 // (little-endian s16 here, before the wire swap / AAC encoder)
                 AudioGain.applyMedia(pcm, 0, read)
+                if (AssistantAudio.mixMedia(this, pcm)) silent = false
                 if (codec == AudioCodec.AAC_LC && !probeStarted && !silent && !isFaint(pcm, read)) {
                     probeStarted = true
                 }

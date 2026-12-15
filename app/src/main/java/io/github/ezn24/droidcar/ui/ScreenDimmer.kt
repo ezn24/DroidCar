@@ -52,11 +52,13 @@ object ScreenDimmer {
     private fun applyRefreshFloor(
         params: WindowManager.LayoutParams,
         active: Boolean,
+        cover: Boolean,
     ) {
         val field = minRefreshField
         val applied = field != null && runCatching { field.setFloat(params, if (active) SESSION_MIN_REFRESH_HZ else 0f) }.isSuccess
-        // Hidden field unavailable: pin 60 Hz, but only for the session (0 = no preference)
-        if (!applied) params.preferredRefreshRate = if (active) SESSION_MIN_REFRESH_HZ else 0f
+        // On Samsung the hidden minimum is unavailable. A fixed vote on the 1px probe
+        // also limits foreground apps on a 120 Hz phone. Only the idle cover needs that fallback.
+        params.preferredRefreshRate = fallbackRefreshRate(active, cover, applied)
     }
 
     /** Re-applies the refresh floor to both session windows (session start / end). */
@@ -64,7 +66,7 @@ object ScreenDimmer {
         val wm = windowManager ?: return
         for (view in listOfNotNull(dimView, watchView)) {
             val params = view.layoutParams as? WindowManager.LayoutParams ?: continue
-            applyRefreshFloor(params, sessionActive)
+            applyRefreshFloor(params, sessionActive, cover = view === dimView)
             runCatching { wm.updateViewLayout(view, params) }
         }
     }
@@ -356,7 +358,7 @@ object ScreenDimmer {
                         WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.OPAQUE,
                 ).apply {
-                    applyRefreshFloor(this, sessionActive)
+                    applyRefreshFloor(this, sessionActive, cover = true)
                     screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
                 }
         runCatching { wm.addView(view, params) }
@@ -641,7 +643,7 @@ object ScreenDimmer {
                     gravity = Gravity.TOP or Gravity.START
                     x = 0
                     y = 0
-                    applyRefreshFloor(this, sessionActive)
+                    applyRefreshFloor(this, sessionActive, cover = false)
                 }
         runCatching { wm.addView(view, params) }
             .onSuccess { watchView = view }
@@ -815,3 +817,9 @@ object ScreenDimmer {
             if (result.ok) result.output.trim().toIntOrNull() else null
         }
 }
+
+internal fun fallbackRefreshRate(
+    active: Boolean,
+    cover: Boolean,
+    minimumApplied: Boolean,
+): Float = if (active && cover && !minimumApplied) 60f else 0f

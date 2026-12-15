@@ -173,8 +173,13 @@ object AssistiveDot {
         val w = bitmap.width.toFloat()
         val h = bitmap.height.toFloat()
         // Anchored on the dot center; the whole bitmap is clamped inside the picture
-        val left = (centerX - w / 2f).coerceIn(0f, (VirtualLauncher.streamWidthPx - w).coerceAtLeast(0f))
-        val top = (centerY - dotSize() / 2f).coerceIn(0f, (VirtualLauncher.streamHeightPx - h).coerceAtLeast(0f))
+        val controls = VirtualLauncher.controls
+        val edges = controls.arcs?.edges ?: controls
+        val minTop = edges.top.toFloat()
+        val top = (centerY - dotSize() / 2f).coerceIn(minTop, (VirtualLauncher.streamHeightPx - h - edges.bottom).coerceAtLeast(minTop))
+        val band = controls.band(top.toInt(), (VirtualLauncher.streamHeightPx - top - h).toInt(), VirtualLauncher.slopedEdge)
+        val minLeft = band.left.toFloat().coerceAtMost((VirtualLauncher.streamWidthPx - w).coerceAtLeast(0f))
+        val left = (centerX - w / 2f).coerceIn(minLeft, (VirtualLauncher.streamWidthPx - w - band.right).coerceAtLeast(minLeft))
         if (expanded) {
             val pad = 6f * s
             val button = (w - pad * 2) / 3f

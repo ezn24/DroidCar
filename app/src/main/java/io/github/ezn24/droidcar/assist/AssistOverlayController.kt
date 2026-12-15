@@ -3,6 +3,8 @@ package io.github.ezn24.droidcar.assist
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import io.github.ezn24.droidcar.audio.AssistantAudio
+import io.github.ezn24.droidcar.audio.CarMicController
 import io.github.ezn24.droidcar.launcher.VirtualLauncher
 import io.github.ezn24.droidcar.launcher.settings.DisplayPrefs
 import io.github.ezn24.droidcar.shizuku.CarInputClient
@@ -10,32 +12,163 @@ import io.github.ezn24.droidcar.shizuku.Shell
 import io.github.ezn24.droidcar.util.Bg
 
 /**
- * Voice assistant on the car (experimental): shows the Gemini **native overlay** (four-color glow + "Ask Gemini" bar) on the head unit.
- *
- * Findings from the 2026-11-15 S24 Ultra tests (these shaped the approach):
- * - The Gemini overlay is a plain Activity inside the Google app (`FloatyActivity`), opened on the **currently focused display**;
- * "Hey Google" usually lands on the phone's main display, but its task can be moved to the car display with
- * `am display move-stack`, after which it renders natively and is directly touchable, far better than mirror cropping (mirroring was
- * dropped);
- * - On the car display it is covered by the dashboard map/media cards (the compositor draws them above the app display), so the cards
- * must yield temporarily;
- * - App-side recording callbacks, and even shell-side recording configs, cannot see Gemini's HOTWORD recording;
- * the reliable signal is the Google app's RECORD_AUDIO / RECORD_AUDIO_HOTWORD AppOps (queried via shell).
- *
- * Flow: every [MIC_WATCH_MS] ask the shell "is the assistant listening?" (one binder call); once listening, every
- * [POLL_INTERVAL_MS] run `dumpsys window windows` to find the overlay; if it is on the phone display, move it to the car display hosting
- * the desktop;
- * if it is on a car display, yield the cards; restore after it disappears. All shell/binder calls run on [thread].
+ * A voice key or assistant mic activity starts bounded window discovery. Native mode presents
+ * the real task. Glow mode leaves phone windows alone and isolates car overlays from input.
  */
 object AssistOverlayController {
     private var thread: HandlerThread? = null
-    private var handler: Handler? = null
+
+    @Volatile private var handler: Handler? = null
     private var log: (String) -> Unit = {}
 
     /** The state below is read and written only on [thread]. */
-    private var polling = false
+    @Volatile private var polling = false
     private var misses = 0
-    private var micActive = false
+
+    @Volatile private var micActive = false
+
+    @Volatile private var mode = AssistantMode.OFF
+    private var windowVisible = false
+    private var lastActivity = 0L
+
+    @Volatile private var cancelled = false
+
+    @Volatile private var skipHandoffUntil = 0L
+    private var handoffChecked = false
+
+    private fun publish() {
+        val now = android.os.SystemClock.uptimeMillis()
+        val phase = if (cancelled) AssistantPhase.IDLE else assistantPhase(now < requestedUntil, micActive, windowVisible)
+        if (mode == AssistantMode.GLOW) VirtualLauncher.setAssistantPhase(phase)
+        VirtualLauncher.showAssistantCancel(!cancelled && (isOnCar() || (mode == AssistantMode.GLOW && phase != AssistantPhase.IDLE)))
+    }
+
+    private class MicRequest(
+        val hotword: Boolean,
+        val deadline: Long,
+    ) {
+        var idleChecks = 0
+        var scheduled = false
+        var task = -1
+    }
+
+    @Volatile private var pendingMic: MicRequest? = null
+
+    private fun hotwordActive(): Boolean? {
+        val result =
+            Shell.exec(
+                "dumpsys audio | grep -E 'rec (start|stop|update).*pack:com.google.android.googlequicksearchbox' | tail -n 16",
+                timeoutMs = 1500L,
+            )
+        return if (result.ok && result.output.isNotBlank()) googleHotwordOnly(result.output) else null
+    }
+
+    private fun tryHotwordHandoff() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (mode == AssistantMode.OFF || handoffChecked || cancelled || !micActive || now < skipHandoffUntil) return
+        if (!carMicReady() || io.github.ezn24.droidcar.call.CallState.current != null) return
+        handoffChecked = true
+        if (hotwordActive() != true || cancelled || handler?.looper != android.os.Looper.myLooper()) return
+        if (runCatching { CarInputClient.service?.isAssistantListening() }.getOrNull() != true) return
+        skipHandoffUntil = now + 6000L
+        pendingMic = MicRequest(true, now + 6000L)
+        beginPolling()
+    }
+
+    private fun validRequest(request: MicRequest) =
+        pendingMic === request &&
+            !cancelled &&
+            handler?.looper == android.os.Looper.myLooper() &&
+            android.os.SystemClock.uptimeMillis() < request.deadline &&
+            io.github.ezn24.droidcar.call.CallState.current == null &&
+            (!request.hotword || carMicReady())
+
+    private fun prepareMic(window: AssistWindow) {
+        val request = pendingMic ?: return
+        if (request.scheduled || !window.visible || !window.googleOverlay || window.taskId < 0 || !validRequest(request)) return
+        if (request.task >= 0 && request.task != window.taskId) return
+        request.task = window.taskId
+        val display = VirtualLauncher.ensureAssistDisplay()
+        if (display <= 0 || !validRequest(request)) return
+        if (window.displayId != display) {
+            val local = window.displayId == 0 || VirtualLauncher.isProjectionDisplay(window.displayId)
+            if (mode == AssistantMode.GLOW && local && moveTo(window.taskId, display)) {
+                scheduleMic(request, display)
+            }
+            return
+        }
+        if (mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = true)
+        scheduleMic(request, display)
+    }
+
+    private fun scheduleMic(
+        request: MicRequest,
+        display: Int,
+    ) {
+        request.scheduled = true
+        handler?.postDelayed({ tapMic(request, display, stopping = request.hotword) }, 450L)
+    }
+
+    private fun awaitIdle(
+        request: MicRequest,
+        display: Int,
+    ) {
+        if (!validRequest(request) || request.idleChecks >= 3) return
+        request.idleChecks++
+        handler?.postDelayed({ tapMic(request, display, stopping = false) }, 240L)
+    }
+
+    // HOTWORD cannot consume injected PCM. Stop it once, then locate the idle button again.
+    // Never reuse coordinates across layouts, tap on the phone, or toggle an existing recognition session.
+    private fun tapMic(
+        request: MicRequest,
+        display: Int,
+        stopping: Boolean,
+    ) {
+        if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) return
+        val tree =
+            Shell.exec(
+                "dumpsys activity FloatyActivity | grep -E 'ACTIVITY |mResumed=true mStopped=false mFinished=false|" +
+                    "View Hierarchy:|^ +[^ ]+\\{[0-9a-f]+ [VGI][^ ]* '",
+                timeoutMs = 1500L,
+            )
+        val button = geminiMic(tree.output, display)
+        val snapshot = Shell.exec("dumpsys window windows", timeoutMs = 2000L)
+        if (!tree.ok || !snapshot.ok) return
+        val window = parseAssistWindow(snapshot.output)
+        if (!window.visible || !window.googleOverlay || window.taskId != request.task || window.displayId != display) return
+        val service = CarInputClient.service ?: return
+        val hotword = if (request.hotword) hotwordActive() ?: return else false
+        val routes = runCatching { service.recorderRoutes() }.getOrNull() ?: return
+        if (button == null || !allowGeminiTap(routes, hotword, stopping, button.listening)) {
+            // Only wait for an idle layout. Never repeat the stop or tap a running recorder.
+            if (!stopping && request.hotword && routes.isBlank()) awaitIdle(request, display)
+            log("ASSIST: Gemini mic deferred stopping=$stopping hotword=$hotword visible=${button != null}")
+            return
+        }
+        if (!request.hotword && runCatching { service.isAssistantListening() }.getOrNull() != false) return
+        if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) return
+        val sent = runCatching { service.tap(display, button.x, button.y) }.getOrDefault(false)
+        log("ASSIST: Gemini mic stopping=$stopping sent=$sent")
+        if (!sent) return
+        if (stopping) {
+            awaitIdle(request, display)
+        } else {
+            handler?.postDelayed({
+                if (pendingMic === request) {
+                    val route = runCatching { service.recorderRoutes() }.getOrNull()
+                    val confirmed = route?.contains("com.google.android.googlequicksearchbox source=6 device=25") == true
+                    log("ASSIST: voice handoff confirmed=$confirmed")
+                }
+            }, 900L)
+        }
+    }
+
+    private fun carMicReady() =
+        CarMicController.micReady() ||
+            io.github.ezn24.droidcar.aa.AndroidAutoController
+                .micReady()
+
     private var watchState = ""
 
     /** Car display the overlay is currently on (-1 = not on the car). */
@@ -58,7 +191,14 @@ object AssistOverlayController {
     private val micWatch =
         object : Runnable {
             override fun run() {
+                if (handler?.looper != android.os.Looper.myLooper()) return
                 val svc = CarInputClient.service
+                if (svc == null && handler?.looper == android.os.Looper.myLooper()) {
+                    micActive = false
+                    publish()
+                    io.github.ezn24.droidcar.audio.MusicInterruption
+                        .voice(false)
+                }
                 if (svc != null) {
                     val listening =
                         try {
@@ -69,14 +209,29 @@ object AssistOverlayController {
                             watchState = "unavailable"
                             null
                         }
-                    if (listening != null) {
+                    if (handler?.looper != android.os.Looper.myLooper()) return
+                    io.github.ezn24.droidcar.audio.MusicInterruption
+                        .voice(listening == true)
+                    if (listening == null) {
+                        micActive = false
+                        publish()
+                    } else {
                         if (watchState != "ok") log("ASSIST: shell mic query ready (AppOps)")
                         watchState = "ok"
+                        val justStarted = listening && !micActive
                         if (listening != micActive) {
                             micActive = listening
                             log("ASSIST: assistant mic active=$listening")
                         }
-                        if (listening) beginPolling()
+                        if (!listening) cancelled = false
+                        if (listening && !cancelled) {
+                            if (justStarted) handoffChecked = false
+                            AssistantAudio.activity()
+                            lastActivity = android.os.SystemClock.uptimeMillis()
+                            if (justStarted) beginPolling()
+                            tryHotwordHandoff()
+                        }
+                        publish()
                     }
                 }
                 // Reschedule only on this session's thread (a leftover run of an old thread after stop->start must not leak into the new
@@ -89,9 +244,18 @@ object AssistOverlayController {
     private val pollTask =
         object : Runnable {
             override fun run() {
-                if (!polling) return
+                val owner = handler ?: return
+                if (owner.looper != android.os.Looper.myLooper() || !polling) return
                 poll()
-                if (polling) handler?.postDelayed(this, POLL_INTERVAL_MS)
+                if (handler !== owner) return
+                publish()
+                val delay =
+                    when {
+                        mode == AssistantMode.GLOW && windowVisible -> 900L
+                        mode == AssistantMode.GLOW && misses < 4 && requestedUntil > 0 -> 110L
+                        else -> POLL_INTERVAL_MS
+                    }
+                if (polling) owner.postDelayed(this, delay)
             }
         }
 
@@ -104,36 +268,54 @@ object AssistOverlayController {
         stop()
         log = logSink
         val app = context.applicationContext
-        if (!DisplayPrefs.showAssistOverlay(app)) return
+        mode = DisplayPrefs.assistMode(app)
+        // Display off still needs assistant reply routing and music interruption.
         val t = HandlerThread("assist-overlay").apply { start() }
         val h = Handler(t.looper)
         thread = t
         handler = h
-        log("ASSIST: enabled (waiting for the voice assistant to open the mic)")
+        log("ASSIST: enabled mode=$mode")
         h.post(micWatch)
     }
 
     /** Called on session detach: restore cards, stop the thread. */
     @Synchronized
     fun stop() {
-        val h = handler ?: return
-        val t = thread
+        io.github.ezn24.droidcar.audio.MusicInterruption
+            .voice(false)
+        handler?.removeCallbacksAndMessages(null)
         handler = null
+        thread?.quitSafely()
         thread = null
-        h.post {
-            polling = false
-            leaveCarDisplay()
-            t?.quitSafely()
-        }
+        polling = false
+        requestedUntil = 0L
+        lastActivity = 0L
+        windowVisible = false
+        micActive = false
+        movedTaskId = -1
+        movedTarget = -1
+        currentTaskId = -1
+        mode = AssistantMode.OFF
+        cancelled = false
+        handoffChecked = false
+        pendingMic = null
+        skipHandoffUntil = 0L
+        VirtualLauncher.showAssistantCancel(false)
+        leaveCarDisplay()
+        VirtualLauncher.setAssistantPhase(AssistantPhase.IDLE)
     }
 
     /** Settings panel toggle: takes effect immediately during a session. */
-    fun onPrefChanged(
-        context: Context,
-        enabled: Boolean,
-    ) {
-        if (enabled) {
-            if (VirtualLauncher.appContext() != null && handler == null) start(context, log)
+    fun onPrefChanged(context: Context) {
+        val rediscover = polling || carDisplayId >= 0
+        if (VirtualLauncher.appContext() != null) {
+            start(context, log)
+            if (rediscover) {
+                handler?.post {
+                    lastActivity = android.os.SystemClock.uptimeMillis()
+                    beginPolling()
+                }
+            }
         } else {
             stop()
         }
@@ -170,12 +352,69 @@ object AssistOverlayController {
      */
     fun onAssistRequested() {
         val h = handler ?: return
+        cancelled = false
+        skipHandoffUntil = android.os.SystemClock.uptimeMillis() + 12_000L
+        AssistantAudio.activity()
+        if (mode == AssistantMode.OFF) return
+        if (mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = false)
+        pendingMic = MicRequest(false, android.os.SystemClock.uptimeMillis() + 5000L)
         requestedUntil = android.os.SystemClock.uptimeMillis() + REQUEST_WATCH_MS
-        h.post { beginPolling() }
+        h.post {
+            if (handler !== h) return@post
+            lastActivity = android.os.SystemClock.uptimeMillis()
+            publish()
+            beginPolling()
+        }
+    }
+
+    internal fun voiceKeyDisplay(): Int {
+        if (mode != AssistantMode.GLOW) return -1
+        VirtualLauncher.setAssistLayerVisible(false)
+        return VirtualLauncher.ensureAssistDisplay()
+    }
+
+    fun cancelGlow(): Boolean {
+        if (mode != AssistantMode.GLOW || (!polling && !micActive && requestedUntil <= android.os.SystemClock.uptimeMillis())) return false
+        cancelFromCar()
+        return true
+    }
+
+    fun cancelFromCar() {
+        val h = handler ?: return
+        cancelled = true
+        pendingMic = null
+        CarMicController.cancelVoiceGrace()
+        requestedUntil = 0L
+        skipHandoffUntil = android.os.SystemClock.uptimeMillis() + 12_000L
+        VirtualLauncher.showAssistantCancel(false)
+        VirtualLauncher.setAssistantPhase(AssistantPhase.IDLE)
+        h.postAtFrontOfQueue {
+            if (handler !== h || !cancelled) return@postAtFrontOfQueue
+            polling = false
+            windowVisible = false
+            h.removeCallbacks(pollTask)
+            val task = currentTaskId
+            currentTaskId = -1
+            leaveCarDisplay()
+            Shell.exec("cmd voiceinteraction hide", timeoutMs = 1500L)
+            // Some versions of Gemini use a standalone FloatyActivity and reject hide.
+            // Revalidate the visible task before removing it. Never send a global BACK.
+            val window = parseAssistWindow(Shell.exec("dumpsys window windows", timeoutMs = 2000L).output)
+            if (handler === h &&
+                cancelled &&
+                window.visible &&
+                window.taskId >= 0 &&
+                (task < 0 || task == window.taskId) &&
+                window.googleOverlay
+            ) {
+                removeTask(window.taskId)
+            }
+            if (!micActive) cancelled = false
+        }
     }
 
     private fun beginPolling() {
-        if (polling) return
+        if (mode == AssistantMode.OFF || polling || cancelled) return
         polling = true
         misses = 0
         log("ASSIST: start checking assistant window")
@@ -184,7 +423,40 @@ object AssistOverlayController {
 
     private fun poll() {
         val result = Shell.exec("dumpsys window windows", timeoutMs = 2_000L)
+        if (handler?.looper != android.os.Looper.myLooper()) return
+        if (cancelled) return
         val window = if (result.ok) parseAssistWindow(result.output) else AssistWindow(false)
+        prepareMic(window)
+        if (mode == AssistantMode.GLOW) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (window.visible) {
+                misses = 0
+                windowVisible = true
+                requestedUntil = 0L
+                currentTaskId = window.taskId
+                // Do not show the assistant texture or take over car touches. Only move tasks
+                // that landed on one of our visible displays, never an unrelated external screen.
+                val id = window.displayId
+                if (id > 0 && window.taskId >= 0 && VirtualLauncher.isProjectionDisplay(id)) {
+                    val hidden = VirtualLauncher.ensureAssistDisplay()
+                    if (hidden >= 0 && handler?.looper == android.os.Looper.myLooper()) moveTo(window.taskId, hidden)
+                }
+            } else if (++misses >= HIDE_AFTER_MISSES) {
+                windowVisible = false
+                currentTaskId = -1
+                movedTaskId = -1
+            }
+            if (!micActive &&
+                now >= requestedUntil &&
+                ((!windowVisible && misses >= HIDE_AFTER_MISSES) || now - lastActivity > 20_000L)
+            ) {
+                windowVisible = false
+                polling = false
+            } else if (misses >= GIVE_UP_MISSES) {
+                polling = false
+            }
+            return
+        }
         if (window.visible) {
             misses = 0
             currentTaskId = window.taskId
@@ -201,7 +473,7 @@ object AssistOverlayController {
             }
             val target = targetDisplay()
             if (target >= 0 && window.displayId != target && moveTo(window.taskId, target)) return
-            if (window.displayId != 0) showOnCarDisplay(window.displayId)
+            if (handler?.looper == android.os.Looper.myLooper() && window.displayId != 0) showOnCarDisplay(window.displayId)
             return
         }
         misses++
@@ -247,6 +519,7 @@ object AssistOverlayController {
         movedTarget = target
         val r = Shell.exec("am display move-stack $task $target", timeoutMs = 3_000L)
         log("ASSIST: assistant overlay task=$task -> moved to car display $target ok=${r.ok} ${r.output.take(80)}")
+        if (r.ok && mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = true)
         return r.ok
     }
 

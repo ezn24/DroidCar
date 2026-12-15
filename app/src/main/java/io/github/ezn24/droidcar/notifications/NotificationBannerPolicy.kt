@@ -7,3 +7,8 @@ internal fun shouldShowNotificationBanner(
     media: Boolean,
     hasText: Boolean,
 ): Boolean = !self && !ongoing && !summary && !media && hasText
+
+internal fun redactBanner(
+    locked: Boolean,
+    appOnly: Boolean,
+): Boolean = locked || appOnly

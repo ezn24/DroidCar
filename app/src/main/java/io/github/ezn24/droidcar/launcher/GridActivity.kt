@@ -56,6 +56,36 @@ class GridActivity : AppCompatActivity() {
 
     private var pages: List<List<Cell>> = emptyList()
     private var pager: ViewPager2? = null
+    private var returnStart: android.view.MotionEvent? = null
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val page = pager
+        val down = returnStart
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                down?.recycle()
+                returnStart = if (page?.currentItem == 1) android.view.MotionEvent.obtain(event) else null
+            }
+            android.view.MotionEvent.ACTION_CANCEL, android.view.MotionEvent.ACTION_POINTER_DOWN,
+            android.view.MotionEvent.ACTION_UP,
+            -> {
+                returnStart = null
+                val goBack =
+                    down != null &&
+                        page != null &&
+                        event.actionMasked == android.view.MotionEvent.ACTION_UP &&
+                        page.scrollState == ViewPager2.SCROLL_STATE_DRAGGING &&
+                        page.currentItem == 1 &&
+                        dashboardReturn(page.width, page.height, event.x - down.x, event.y - down.y, event.eventTime - down.eventTime)
+                down?.recycle()
+                val handled = super.dispatchTouchEvent(event)
+                if (goBack) page?.setCurrentItem(0, true)
+                return handled
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
     private var dotsRow: LinearLayout? = null
     private var cellWidthPx = 0
     private var cellHeightPx = 0
@@ -540,7 +570,36 @@ class GridActivity : AppCompatActivity() {
         val panel = dashboardView ?: return
         val scale = VirtualLauncher.gridScale()
         val pane = VirtualLauncher.mediaPaneBounds()
-        val appLeft = if (VirtualLauncher.dockAtBottom) 0 else VirtualLauncher.dockWidthPx
+        val safe = VirtualLauncher.paneInsets(pane)
+        val edge = VirtualLauncher.slopedEdge
+        val c =
+            if (edge ==
+                null
+            ) {
+                safe
+            } else {
+                safe.copy(
+                    right =
+                        (
+                            edge.rightAt(pane.top.toInt() + pane.height / 3) -
+                                (VirtualLauncher.streamWidthPx - pane.left.toInt() - pane.width)
+                        ).coerceIn(0, safe.right),
+                )
+            }
+        // Keep the wallpaper and scrim flush with the rounded outline. Only move interactive content.
+        for (id in intArrayOf(R.id.dashMediaContent, R.id.dashCallContent)) {
+            val content = panel.findViewById<View>(id) ?: continue
+            val lp = content.layoutParams as android.widget.FrameLayout.LayoutParams
+            val l = (c.left * scale).toInt()
+            val t = (c.top * scale).toInt()
+            val r = (c.right * scale).toInt()
+            val b = (c.bottom * scale).toInt()
+            if (lp.leftMargin != l || lp.topMargin != t || lp.rightMargin != r || lp.bottomMargin != b) {
+                lp.setMargins(l, t, r, b)
+                content.layoutParams = lp
+            }
+        }
+        val appLeft = VirtualLauncher.appLeftPx
         panel.layoutParams =
             android.widget.FrameLayout
                 .LayoutParams(
@@ -650,7 +709,7 @@ class GridActivity : AppCompatActivity() {
                                     // Landscape head unit: dock on the left, desktop slice = right part of the canvas
                                     // Full-width desktop display (it spans the dock strip): the canvas starts at its own x = 0
                                     leftMargin =
-                                        if (VirtualLauncher.gridContentInsetPx() > 0) 0 else -(VirtualLauncher.dockWidthPx * scale).toInt()
+                                        if (VirtualLauncher.gridContentInsetPx() > 0) 0 else -(VirtualLauncher.appLeftPx * scale).toInt()
                                     topMargin = 0
                                 }
                             }
@@ -689,8 +748,8 @@ class GridActivity : AppCompatActivity() {
         // while paging the icons and the music card slide under it. Dots and spinner stay centred on the app area.
         val dockInset = VirtualLauncher.gridContentInsetPx()
         if (dockInset > 0) {
-            dotsRow?.translationX = dockInset / 2f
-            findViewById<View>(R.id.gridLoading)?.translationX = dockInset / 2f
+            dotsRow?.translationX = dockInset / (if (VirtualLauncher.dockOnRight) -2f else 2f)
+            findViewById<View>(R.id.gridLoading)?.translationX = dockInset / (if (VirtualLauncher.dockOnRight) -2f else 2f)
         }
         pager?.registerOnPageChangeCallback(
             object : ViewPager2.OnPageChangeCallback() {
@@ -890,8 +949,9 @@ class GridActivity : AppCompatActivity() {
         val chromeHorizontalPx = (2 * 10 * density).toInt() // item_grid_page left/right padding
         val chromeVerticalPx = ((8 + 26 + 16) * density).toInt() // top/bottom padding + page-dot area
         // The full-width desktop display includes the dock strip, which every page keeps as padding
-        val usableW = dm.widthPixels - chromeHorizontalPx - VirtualLauncher.gridContentInsetPx()
-        val usableH = dm.heightPixels - chromeVerticalPx
+        val padding = VirtualLauncher.gridInsets(desktop = true)
+        val usableW = dm.widthPixels - chromeHorizontalPx - padding.left - padding.right
+        val usableH = dm.heightPixels - chromeVerticalPx - padding.top - padding.bottom
         if (usableW <= 0 || usableH <= 0) {
             cellWidthPx = 0
             cellHeightPx = 0
@@ -904,6 +964,8 @@ class GridActivity : AppCompatActivity() {
         if (cellWidthPx > 0) {
             rowCount = (usableH / (cellWidthPx * CELL_HEIGHT_RATIO)).toInt().coerceIn(ROWS_MIN, ROWS_MAX)
         }
+        // Very short displays need fewer rows, otherwise the name consumes the icon's space.
+        rowCount = minOf(rowCount, (usableH / (48f * density)).toInt().coerceAtLeast(1))
         rows = rowCount
         cellHeightPx = usableH / rowCount
         iconSizePx =
@@ -993,18 +1055,20 @@ class GridActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
                 // Card margins stay relative to the app area: the dock strip is the page's own padding
-                container.setPadding(VirtualLauncher.gridContentInsetPx(), 0, 0, 0)
+                val inset = VirtualLauncher.gridContentInsetPx()
+                if (VirtualLauncher.dockOnRight) container.setPadding(0, 0, inset, 0) else container.setPadding(inset, 0, 0, 0)
                 val layout = if (VirtualLauncher.splitVertical) R.layout.view_dashboard_portrait else R.layout.view_dashboard
                 val panel = layoutInflater.inflate(layout, container, false)
                 container.addView(panel)
                 DashboardHolder(container, panel)
             } else {
                 val grid = layoutInflater.inflate(R.layout.item_grid_page, parent, false) as GridLayout
+                val padding = VirtualLauncher.gridInsets(desktop = true)
                 grid.setPadding(
-                    grid.paddingLeft + VirtualLauncher.gridContentInsetPx(),
-                    grid.paddingTop,
-                    grid.paddingRight,
-                    grid.paddingBottom,
+                    grid.paddingLeft + padding.left,
+                    grid.paddingTop + padding.top,
+                    grid.paddingRight + padding.right,
+                    grid.paddingBottom + padding.bottom,
                 )
                 grid.columnCount = COLUMNS
                 // Row count is decided by computeCellMetrics per orientation (landscape 3, portrait up to 6)
@@ -1114,13 +1178,28 @@ class GridActivity : AppCompatActivity() {
 
         fun bind(page: Int) {
             grid.removeAllViews()
-            pages[page].forEach { cell ->
+            pages[page].forEachIndexed { index, cell ->
                 val view = layoutInflater.inflate(R.layout.item_app_cell, grid, false)
-                val icon =
-                    view.findViewById<ImageView>(R.id.cellIcon).apply {
-                        layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx)
-                    }
+                val icon = view.findViewById<ImageView>(R.id.cellIcon)
                 val label = view.findViewById<TextView>(R.id.cellLabel)
+                val lp = label.layoutParams as LinearLayout.LayoutParams
+                val font = label.paint.fontMetricsInt
+                val labelHeight = font.bottom - font.top + label.paddingTop + label.paddingBottom
+                val fit = fitCell(cellHeightPx, labelHeight, iconSizePx, lp.topMargin, view.paddingTop)
+                lp.topMargin = fit.gap
+                label.layoutParams = lp
+                icon.layoutParams = LinearLayout.LayoutParams(fit.icon, fit.icon)
+                var extra = 0
+                val edge = VirtualLauncher.slopedEdge
+                if (edge != null && !VirtualLauncher.dockOnRight && index % COLUMNS == COLUMNS - 1) {
+                    val scale = VirtualLauncher.gridScale()
+                    val y = ((grid.paddingTop + index / COLUMNS * cellHeightPx) / scale).toInt()
+                    extra =
+                        ((edge.rightAt(y) - edge.rightAt(edge.height * 2 / 3)).coerceAtLeast(0) * scale)
+                            .toInt()
+                            .coerceIn(0, (cellWidthPx - fit.icon - view.paddingLeft - view.paddingRight).coerceAtLeast(0))
+                }
+                view.setPadding(view.paddingLeft, fit.padding, view.paddingRight + extra, fit.padding)
                 when (cell) {
                     is Cell.Dashboard -> Unit // The dashboard is its own page, not in the grid
                     is Cell.Pinned -> {

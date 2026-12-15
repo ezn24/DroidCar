@@ -598,6 +598,7 @@ class NavAccessibilityService : AccessibilityService() {
             maneuverType = NavText.maneuver(toward),
             afterRoad = street,
             currentRoad = current,
+            destination = byId("lblDestinationName").ifBlank { byId("navBarDestinationName") },
             remaining = NavText.distance(byId("lblDistanceToDestination")),
             timeRemainingSeconds = NavText.duration(byId("lblTimeToDestination")),
             etaEpochSeconds = NavText.clock(byId("lblArrivalTime"), now),

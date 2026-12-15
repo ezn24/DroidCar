@@ -253,6 +253,19 @@ object VirtualLauncher {
 
     /** Pixel width the dock occupies in the main composited picture (TouchRouter split threshold; landscape = width of the left strip). */
     @Volatile
+    var dockOnRight: Boolean = false
+        private set
+
+    val appLeftPx: Int get() = if (dockAtBottom || dockOnRight) 0 else dockWidthPx
+    val dockLeftPx: Int get() = if (dockOnRight) streamWidthPx - dockWidthPx else 0
+    val appRightPx: Int get() = if (dockOnRight) dockLeftPx else streamWidthPx
+
+    fun inDock(
+        x: Int,
+        y: Int,
+    ): Boolean = dockHit(x, y, dockAtBottom, dockOnRight, appHeightPx, streamWidthPx, dockWidthPx)
+
+    @Volatile
     var dockWidthPx: Int = 0
         private set
 
@@ -275,6 +288,8 @@ object VirtualLauncher {
         private set
 
     /** The head-unit canvas is portrait (basis for settings pages etc. to treat as "narrow screen", independent of dock position). */
+    internal fun outputSize() = lastAttach?.let { it.width to it.height }
+
     fun isPortraitCanvas(): Boolean = streamHeightPx > streamWidthPx
 
     /** Dock bar height (portrait; TouchRouter splits by y). */
@@ -386,14 +401,15 @@ object VirtualLauncher {
             .putBoolean("dashboardPanesSwapped", swapped)
             .apply()
         dashboardPanesSwapped = swapped
+        if (controls != ControlInsets()) requestRelayout("changed pane edges")
         notifyMapLayout()
     }
 
     fun mapPaneBounds(): io.github.ezn24.droidcar.render.PaneBounds =
         io.github.ezn24.droidcar.render.mapPaneBounds(
-            streamWidthPx,
+            appRightPx,
             appAreaHeight,
-            if (dockAtBottom) 0 else dockWidthPx,
+            appLeftPx,
             dashSplitPos,
             splitVertical,
             dashboardPanesSwapped,
@@ -426,9 +442,9 @@ object VirtualLauncher {
 
     fun mediaPaneBounds(): io.github.ezn24.droidcar.render.PaneBounds =
         io.github.ezn24.droidcar.render.mediaPaneBounds(
-            streamWidthPx,
+            appRightPx,
             appAreaHeight,
-            if (dockAtBottom) 0 else dockWidthPx,
+            appLeftPx,
             dashSplitPos,
             splitVertical,
             dashboardPanesSwapped,
@@ -661,8 +677,17 @@ object VirtualLauncher {
     fun isLayoutTransitioning(): Boolean =
         suppressTouchDuringLayout(dashboardPageAnimating, dashboardUserDragging, composer?.isLayoutTransitioning() == true)
 
+    val streamFps: Int? get() = composer?.targetFps
+
     fun setStreamFps(fps: Int) {
-        composer?.targetFps = fps
+        val args = lastAttach ?: return
+        composer?.targetFps = projectionFps(args.receiverFps, fps)
+    }
+
+    fun receiverFrameRateChanged(fps: Int) {
+        val args = lastAttach ?: return
+        args.receiverFps = fps
+        setStreamFps(DisplayPrefs.fps(args.context))
     }
 
     internal data class DashboardSplit(
@@ -698,8 +723,23 @@ object VirtualLauncher {
         }
     }
 
-    private fun splitFor(percent: Int) =
-        dashboardSplit(appAreaWidth, appAreaHeight, if (dockAtBottom) 0 else dockWidthPx, splitVertical, percent)
+    private fun splitFor(percent: Int): DashboardSplit {
+        val raw = dashboardSplit(appAreaWidth, appAreaHeight, appLeftPx, splitVertical, percent)
+        val c = appInsets()
+        val main = if (splitVertical) appAreaHeight else appAreaWidth
+        val start = if (splitVertical) c.top else c.left
+        val end = if (splitVertical) c.bottom else slopedEdge?.rightAt(appAreaHeight / 3)?.coerceAtMost(c.right) ?: c.right
+        if (start + end == 0) return raw
+        val mapEdge = if (dashboardPanesSwapped) end else start
+        val usable = (main - CARD_MARGIN_PX * 2 - DASH_GAP_PX.toInt()).coerceAtLeast(1)
+        val length = (mapEdge + raw.fraction * (usable - start - end)).toInt().coerceIn(1, usable)
+        val shift = length - if (splitVertical) raw.height else raw.width
+        return if (splitVertical) {
+            raw.copy(center = raw.center + shift, height = length)
+        } else {
+            raw.copy(center = raw.center + shift, width = length)
+        }
+    }
 
     /** App-area size (target size of the map display in fullscreen form). */
     @Volatile
@@ -1069,10 +1109,52 @@ object VirtualLauncher {
         when {
             dockAtBottom -> 0
             hiFullWidth && displayId >= 0 && displayId == appHiDisplayId -> 0
-            else -> dockWidthPx
+            else -> appLeftPx
         }
 
     /** Left padding (in the display's pixels) that keeps a CarDeck screen on the full-width display clear of the dock. */
+    @Volatile internal var slopedEdge: SlopedEdge? = null
+        private set
+
+    @Volatile internal var controls = ControlInsets()
+        private set
+
+    @Volatile internal var dockInsets = ControlInsets()
+        private set
+
+    internal fun appInsets() = controls.within(appLeftPx, 0, appAreaWidth, appAreaHeight, streamWidthPx, streamHeightPx)
+
+    internal fun paneInsets(pane: io.github.ezn24.droidcar.render.PaneBounds) =
+        controls.within(pane.left.toInt(), pane.top.toInt(), pane.width, pane.height, streamWidthPx, streamHeightPx)
+
+    internal fun gridInsets(desktop: Boolean = false): ControlInsets {
+        val full = appInsets()
+        // Corners already have horizontal clearance in the grid. Do not also push all rows down.
+        val straight =
+            if (desktop) {
+                controls.arcs?.edges?.within(
+                    appLeftPx,
+                    0,
+                    appAreaWidth,
+                    appAreaHeight,
+                    streamWidthPx,
+                    streamHeightPx,
+                )
+            } else {
+                null
+            }
+        val c = if (straight != null) full.copy(top = straight.top, bottom = straight.bottom) else full
+        val scale = gridScale()
+        val dock = gridContentInsetPx()
+        return ControlInsets(
+            (c.left * scale).toInt() + if (dockOnRight) 0 else dock,
+            (c.top * scale).toInt(),
+            ((if (desktop) slopedEdge?.rightAt(streamHeightPx * 2 / 3)?.coerceAtMost(c.right) ?: c.right else c.right) * scale).toInt() +
+                if (dockOnRight) dock else 0,
+            (c.bottom * scale).toInt(),
+        )
+    }
+
     fun gridContentInsetPx(): Int =
         if (hiFullWidth &&
             gridDisplayId >= 0 &&
@@ -1083,18 +1165,52 @@ object VirtualLauncher {
             0
         }
 
-    /** Settings / background apps on the desktop display: pad the whole window past the dock (only the desktop runs under it). */
-    fun padForDock(activity: android.app.Activity) {
-        val inset = gridContentInsetPx()
-        if (inset <= 0 || activity.display?.displayId != appHiDisplayId) return
-        // The strip under the dock is the window's padding: give it the page's own background, or the desktop wallpaper
-        // showed there beside the page (around a floating dock, user report 2026-12-10). Before the padding: setting a
-        // background resets the decor view's padding, and done after it put the page under the dock (2026-12-10)
-        val attrs = activity.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
-        val background = attrs.getColor(0, android.graphics.Color.BLACK)
-        attrs.recycle()
-        activity.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(background))
-        activity.window.decorView.setPadding(inset, 0, 0, 0)
+    // A rectangular host can only report one area. Prefer a sideways inset on wide
+    // displays so the opposite map toolbar stays at the top. Narrow panes keep the
+    // diagonal fit when the horizontal alternative would consume most of the map.
+    internal fun mapControlInsets(): ControlInsets {
+        val pane = if (mapFullscreen) null else mapPaneBounds()
+        val fallback = if (pane == null) appInsets() else paneInsets(pane)
+        val base = controls.arcs?.edges ?: return fallback
+        val x = pane?.left?.toInt() ?: appLeftPx
+        val y = pane?.top?.toInt() ?: 0
+        val w = pane?.width ?: appAreaWidth
+        val h = pane?.height ?: appAreaHeight
+        val band = controls.band(maxOf(y, base.top), maxOf(streamHeightPx - y - h, base.bottom))
+        val occupied = (band.left - x).coerceAtLeast(0) + (band.right - (streamWidthPx - x - w)).coerceAtLeast(0)
+        if (occupied > w / 2) return fallback
+        return band.within(x, y, w, h, streamWidthPx, streamHeightPx)
+    }
+
+    internal val curvedListEdge: Boolean get() =
+        !dockOnRight &&
+            (slopedEdge != null || controls.arcs?.delta?.let { it[1].radius > 0 || it[3].radius > 0 } == true)
+
+    /** Grid display pixels, including the dock only when it shares this display. */
+    internal fun gridBand(
+        above: Int = 0,
+        below: Int = 0,
+    ): ControlInsets {
+        if (controls.arcs == null && slopedEdge == null) return gridInsets()
+        val scale = gridScale().coerceAtLeast(0.01f)
+        val base = controls.arcs?.edges ?: controls
+        val band =
+            controls.band(
+                base.top + (above / scale).toInt(),
+                maxOf(base.bottom, streamHeightPx - appAreaHeight) + (below / scale).toInt(),
+                slopedEdge,
+            )
+        val left = (band.left - appLeftPx).coerceAtLeast(0)
+        val right = (band.right - (streamWidthPx - appRightPx)).coerceAtLeast(0)
+        if (left + right > appAreaWidth / 2) return gridInsets()
+        val c = band.within(appLeftPx, 0, appAreaWidth, appAreaHeight, streamWidthPx, streamHeightPx)
+        val dock = gridContentInsetPx()
+        return ControlInsets(
+            (c.left * scale).toInt() + if (dockOnRight) 0 else dock,
+            (c.top * scale).toInt(),
+            (c.right * scale).toInt() + if (dockOnRight) dock else 0,
+            (c.bottom * scale).toInt(),
+        )
     }
 
     fun gridScale(): Float = if (gridDisplayId >= 0 && gridDisplayId == appHiDisplayId) hiScale else 1f
@@ -1124,7 +1240,7 @@ object VirtualLauncher {
         return if (dockAtBottom) {
             RectF(0f, 0f, streamWidthPx.toFloat(), appHeightPx.toFloat())
         } else {
-            RectF(dockWidthPx.toFloat(), 0f, streamWidthPx.toFloat(), streamHeightPx.toFloat())
+            RectF(appLeftPx.toFloat(), 0f, appRightPx.toFloat(), streamHeightPx.toFloat())
         }
     }
 
@@ -1185,6 +1301,7 @@ object VirtualLauncher {
                 }.getOrNull()
             if (composer === c) {
                 c.backdropWallpaper = bitmap
+                if (bitmap != null) marginSurface?.wallpaper(bitmap)
                 c.dockSolidColor = bitmap?.let { dockToneOf(it) } ?: DualDisplayComposer.DEFAULT_DOCK_SOLID
             }
         }
@@ -1394,6 +1511,34 @@ object VirtualLauncher {
         return id
     }
 
+    internal fun isProjectionDisplay(id: Int): Boolean =
+        id > 0 && (id == appDisplayId || id == appHiDisplayId || id == dockDisplayId || id == mapDisplayId || id == mediaDisplayId)
+
+    internal fun assistantCancelAt(
+        x: Int,
+        y: Int,
+    ) = composer?.assistantCancel?.contains(x.toFloat(), y.toFloat()) == true
+
+    internal fun showAssistantCancel(show: Boolean) {
+        val target = composer ?: return
+        if (show == (target.assistantCancel != null)) return
+        target.assistantCancel =
+            if (show && appAreaWidth > 0 && appAreaHeight > 0) {
+                io.github.ezn24.droidcar.assist.AssistantCancel
+                    .card(appLeftPx, appRightPx, appAreaHeight, dockOnRight)
+            } else {
+                null
+            }
+    }
+
+    internal fun holdAssistantBackground(moved: Boolean) {
+        composer?.holdAssistantBackground(moved)
+    }
+
+    internal fun setAssistantPhase(phase: io.github.ezn24.droidcar.assist.AssistantPhase) {
+        composer?.setAssistantPhase(phase)
+    }
+
     /** Assistant layer visibility (overlay on / not on the assistant transparent display). */
     fun setAssistLayerVisible(visible: Boolean) {
         composer?.assistLayerVisible = visible
@@ -1408,18 +1553,68 @@ object VirtualLauncher {
      * [encoderSurface] is the encoder input Surface; returns whether everything succeeded.
      */
     @SuppressLint("WrongConstant")
+    @Volatile
+    internal var manualArea: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null
+        private set
+    private var marginSurface: io.github.ezn24.droidcar.render.InsetSurface? = null
+
     fun attach(
         context: Context,
         encoderSurface: Surface,
         totalWidth: Int,
         totalHeight: Int,
         densityDpi: Int,
+        receiverFps: Int,
         log: (String) -> Unit,
     ): Boolean {
         detach()
         stoppingComposer?.awaitStopped(3_000L)
         stoppingComposer = null
-        lastAttach = AttachArgs(context.applicationContext, encoderSurface, totalWidth, totalHeight, densityDpi, log)
+        lastAttach = AttachArgs(context.applicationContext, encoderSurface, totalWidth, totalHeight, densityDpi, receiverFps, log)
+
+        val router = io.github.ezn24.droidcar.input.TouchRouter
+        val safety = DisplayPrefs.safety(context)
+        val inner = safety.canvas(totalWidth, totalHeight, router.reportedArea)
+        slopedEdge = SlopedEdge.from(safety.mode, totalWidth, totalHeight, router.reportedArea, router.advisoryArea)
+        controls = safety.controls(totalWidth, totalHeight, router.reportedArea, router.advisoryArea)
+        log("DISPLAY: canvas=$inner controls=$controls")
+        if (inner.width < totalWidth || inner.height < totalHeight) {
+            log("DISPLAY: safety=$safety inner=$inner")
+            val layer =
+                io.github.ezn24.droidcar.render.InsetSurface(
+                    encoderSurface,
+                    totalWidth,
+                    totalHeight,
+                    inner.left,
+                    inner.top,
+                    inner.width,
+                    inner.height,
+                    log,
+                )
+            val input = layer.start()
+            if (input != null) {
+                marginSurface = layer
+                manualArea = inner
+                val density =
+                    (densityDpi * minOf(inner.width, inner.height).toFloat() / minOf(totalWidth, totalHeight))
+                        .toInt()
+                        .coerceIn(120, 1680)
+                return attachContent(context, input, inner.width, inner.height, density, receiverFps, log)
+            }
+            layer.release()
+        }
+        return attachContent(context, encoderSurface, totalWidth, totalHeight, densityDpi, receiverFps, log)
+    }
+
+    private fun attachContent(
+        context: Context,
+        encoderSurface: Surface,
+        totalWidth: Int,
+        totalHeight: Int,
+        densityDpi: Int,
+        receiverFps: Int,
+        log: (String) -> Unit,
+    ): Boolean {
         startMapWatch()
         // New session: user-level decisions such as "no more hints this session" are invalidated
         LetterboxHintController.resetSession()
@@ -1469,6 +1664,7 @@ object VirtualLauncher {
         val dockDensityDpi = (densityDpi * dockScale).toInt().coerceAtLeast(120)
         // Head-unit orientation decides dock position: landscape -> left vertical strip; portrait -> bottom bar (user request 2026-10-11)
         dockAtBottom = layout.dockAtBottom
+        dockOnRight = !dockAtBottom && DockPrefs.rightHandDrive(context)
         // Layout scale must precede all geometry derivation (margins / gap / corner radius all follow it)
         DashMetrics.configure(totalWidth, totalHeight)
         streamWidthPx = totalWidth
@@ -1481,16 +1677,19 @@ object VirtualLauncher {
             .putInt(KEY_LAST_CANVAS_H, totalHeight)
             .apply()
         val appWidth: Int
+        dockInsets = controls.dock(dockAtBottom, dockOnRight)
+        val side = if (dockOnRight) controls.right else controls.left
+        val dockExtent = thicknessPx + if (dockAtBottom) controls.bottom else side
         if (dockAtBottom) {
             dockWidthPx = totalWidth
-            dockHeightPx = thicknessPx
-            appHeightPx = (totalHeight - thicknessPx).coerceAtLeast(200)
+            dockHeightPx = dockExtent
+            appHeightPx = (totalHeight - dockExtent).coerceAtLeast(200)
             appWidth = totalWidth
         } else {
-            dockWidthPx = thicknessPx
+            dockWidthPx = dockExtent
             dockHeightPx = totalHeight
             appHeightPx = totalHeight
-            appWidth = (totalWidth - thicknessPx).coerceAtLeast(200)
+            appWidth = (totalWidth - dockExtent).coerceAtLeast(200)
         }
         appAreaWidth = appWidth
         appAreaHeight = appHeightPx
@@ -1580,10 +1779,7 @@ object VirtualLauncher {
         composer.flow =
             io.github.ezn24.droidcar.SessionController.videoSender
                 ?.flow
-        // The frame rate negotiated with the head unit for this session (SessionController.activeTargetFps)
-        composer.targetFps =
-            io.github.ezn24.droidcar.SessionController.activeTargetFps
-                .takeIf { it > 0 } ?: DisplayPrefs.fps(context)
+        composer.targetFps = projectionFps(receiverFps, DisplayPrefs.fps(context))
         // The map / media displays follow this frame rate (they were fixed at 30 Hz and capped the map screen at 30 fps)
         runCatching { svc?.setSlowDisplayRefreshRate(composer.targetFps.toFloat()) }
         this.composer = composer
@@ -2057,6 +2253,7 @@ object VirtualLauncher {
         val width: Int,
         val height: Int,
         val densityDpi: Int,
+        @Volatile var receiverFps: Int,
         val log: (String) -> Unit,
     )
 
@@ -2087,7 +2284,7 @@ object VirtualLauncher {
                 if (composer == null) return@run
                 val dimmerActive = ScreenDimmer.isSessionActive()
                 a.log("LAUNCHER: rebuilding the car screen live ($reason)")
-                val ok = attach(a.context, a.surface, a.width, a.height, a.densityDpi, a.log)
+                val ok = attach(a.context, a.surface, a.width, a.height, a.densityDpi, a.receiverFps, a.log)
                 if (ok && dimmerActive) ScreenDimmer.setSessionActive(true)
                 a.log("LAUNCHER: live rebuild ${if (ok) "done" else "FAILED - reconnect to recover"}")
             }
@@ -2235,6 +2432,12 @@ object VirtualLauncher {
         composer?.let { stoppingComposer = it }
         runCatching { composer?.stop() }
         composer = null
+        controls = ControlInsets()
+        slopedEdge = null
+        dockInsets = ControlInsets()
+        manualArea = null
+        marginSurface?.release()
+        marginSurface = null
         dockDisplay = null
         appDisplay = null
         appHiDisplay = null
@@ -2276,6 +2479,7 @@ object VirtualLauncher {
         dockHeightPx = 0
         appHeightPx = 0
         dockAtBottom = false
+        dockOnRight = false
         splitVertical = false
         dashLayout = DashLayout.SIDE_BY_SIDE
         hiScale = 1f
@@ -2418,9 +2622,9 @@ object VirtualLauncher {
         view.getLocationInWindow(at)
         val dy = if (dockAtBottom) appHeightPx.toFloat() else 0f
         return android.graphics.RectF(
-            at[0].toFloat(),
+            at[0] + dockLeftPx.toFloat(),
             at[1] + dy,
-            (at[0] + view.width).toFloat(),
+            (at[0] + dockLeftPx + view.width).toFloat(),
             at[1] + dy + view.height,
         )
     }
@@ -2638,9 +2842,9 @@ object VirtualLauncher {
         val previous = mediaAppBounds()
         val pane =
             io.github.ezn24.droidcar.render.mediaPaneBounds(
-                streamWidthPx,
+                appRightPx,
                 appAreaHeight,
-                if (dockAtBottom) 0 else dockWidthPx,
+                appLeftPx,
                 next.center,
                 splitVertical,
                 dashboardPanesSwapped,
@@ -3043,8 +3247,17 @@ object VirtualLauncher {
         val context = appContextRef ?: return false
         if (target !in setOf(mapDisplayId, appDisplayId, appHiDisplayId)) return false
         val pkg = component.packageName
+        val phoneRoute =
+            if (target == mapDisplayId &&
+                io.github.ezn24.droidcar.media.MediaListenerService
+                    .navigating(pkg)
+            ) {
+                readTaskSnapshot()?.let { phoneRouteTask(it, pkg, true) }
+            } else {
+                null
+            }
         // Car UI for the map: the app's Android Auto screen, hosted by DroidCar, instead of its phone activity
-        if (target == mapDisplayId) {
+        if (target == mapDisplayId && phoneRoute == null) {
             io.github.ezn24.droidcar.carapp.CarUiMaps
                 .serviceFor(context, pkg)
                 ?.let { return openCarAppMap(context, it, target) }
@@ -3058,6 +3271,7 @@ object VirtualLauncher {
             findMapTask(snapshot, pkg, target, listOf(mapDisplayId, appDisplayId, appHiDisplayId), saved)
                 // The parked task by its own number: the lookup missed it on a reconnect (issue #2, 2026-12-08)
                 ?: parked?.let { it.taskId to it.displayId }
+                ?: phoneRouteTask(snapshot, pkg, phoneRoute != null)?.takeIf { it == phoneRoute }?.let { it to 0 }
         if (existing != null) {
             val (id, display) = existing
             if (display != target &&
@@ -3072,7 +3286,7 @@ object VirtualLauncher {
             logSink?.invoke("MAP: resumed $pkg task #$id on display $target${if (display != target) " (from display $display)" else ""}")
             // A task moved over from another display (the phone) is not restarted for its bars: it may be navigating, and a
             // restart drops the route (Cadillac CT5, issue #4, 2026-12-10: Amap's guidance ended each time it came to the car)
-            if (target == mapDisplayId) reopenStuckSplash(component, target)
+            if (target == mapDisplayId && display != 0) reopenStuckSplash(component, target)
             return true
         }
 
@@ -4093,3 +4307,24 @@ internal fun dedupeLauncherPackages(
     val seen = HashSet<String>(candidates.size)
     return candidates.filter { pkg -> pkg != selfPackage && seen.add(pkg) }
 }
+
+internal fun dockHit(
+    x: Int,
+    y: Int,
+    bottom: Boolean,
+    right: Boolean,
+    appHeight: Int,
+    width: Int,
+    strip: Int,
+): Boolean =
+    when {
+        bottom -> y >= appHeight
+        right -> x >= width - strip
+        else -> x < strip
+    }
+
+/** Every transport supplies its own negotiated ceiling. The display preference can only lower it. */
+internal fun projectionFps(
+    receiverFps: Int,
+    preference: Int,
+): Int = minOf(receiverFps.coerceIn(1, 60), preference.coerceIn(1, 60))

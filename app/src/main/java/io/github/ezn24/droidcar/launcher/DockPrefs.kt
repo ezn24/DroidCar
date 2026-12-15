@@ -93,6 +93,17 @@ object DockPrefs {
     ) = putAndNotify(context) { putBoolean(KEY_SHOW_WIFI, show) }
 
     /** Floating dock: a rounded panel inside the strip like CarPlay's iOS 26 dock (off = the full strip). */
+    fun rightHandDrive(context: Context): Boolean = prefs(context).getBoolean("rightHandDrive", false)
+
+    fun setRightHandDrive(
+        context: Context,
+        right: Boolean,
+    ) {
+        if (right == rightHandDrive(context)) return
+        putAndNotify(context) { putBoolean("rightHandDrive", right) }
+        if (!VirtualLauncher.dockAtBottom) VirtualLauncher.requestRelayout("dock side")
+    }
+
     fun floating(context: Context): Boolean = prefs(context).getBoolean(KEY_FLOATING, false)
 
     fun setFloating(

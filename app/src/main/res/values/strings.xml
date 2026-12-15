@@ -341,7 +341,7 @@
     <string name="nav_accessibility_label">DroidCar navigation info</string>
     <string name="nav_accessibility_description">Shows Waze and Amap turn-by-turn prompts on the car\'s instrument cluster / HUD: only while connected to a car, it reads the distance, turn and arrival text on those two apps\' navigation screens. No other app is read, and nothing is logged or uploaded.</string>
     <string name="ui_nav_cluster_title">Cluster navigation info</string>
-    <string name="ui_nav_cluster_note">Show turns on supported instrument clusters. The accessibility service that reads Amap and Waze is on only while connected.</string>
+    <string name="ui_nav_cluster_note">Show turns and available destination names on supported clusters and HUDs. Accessibility for Amap and Waze runs only while connected.</string>
     <string name="phase_paired">Paired. Starting CarPlay…</string>
     <string name="phase_legacy">Starting a legacy session…</string>
     <string name="search_desktop_apps">Search app name or package</string>
@@ -351,8 +351,10 @@
     <string name="swap_dashboard_panes">Swap map and music positions</string>
     <string name="show_car_notifications">Show car notification banners</string>
     <string name="car_notifications_note">Requires notification access. Tap a banner to open the app; content is hidden while locked.</string>
-    <string name="show_assist_overlay">Voice assistant on car (experimental)</string>
-    <string name="assist_overlay_note">Shows Gemini on the car screen when you say \"Hey Google\". Tap empty space or the Dock to close. Requires Shizuku.</string>
+    <string name="show_assist_overlay">Voice assistant display</string>
+    <string name="assist_glow">Edge glow</string>
+    <string name="assist_native">Native</string>
+    <string name="assist_overlay_note">Edge glow keeps the map and music controls available.\nNative shows the assistant window when supported.</string>
     <string name="new_notification">New notification</string>
     <string name="recent_apps">Background apps</string>
     <string name="recent_back">Back</string>
@@ -420,7 +422,7 @@
     <string name="md_car_screenshot_desc">Saved as PNG to Download/DroidCar (while connected)</string>
     <string name="md_car_screenshot_failed">Capture failed: connect to a car first</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
-    <string name="notif_apps">Notification apps</string>
+    <string name="notif_apps">Notifications</string>
     <string name="notif_apps_all">All apps</string>
     <string name="notif_apps_count">%1$d selected</string>
     <string name="notif_apps_done">Done</string>
@@ -472,12 +474,12 @@
     <string name="clarity_first_note">Crisper text. A few head units show a black screen; turn it off if so. Applies next connection.</string>
     <string name="hevc_video">HEVC video (automatic when supported)</string>
     <string name="hevc_video_note">Uses H.265 when the head unit supports it, saving 30–50% data. Turn off if the car screen stays black. Applies next connection.</string>
-    <string name="covered_title">Edges the car covers</string>
+    <string name="covered_title">Screen safe area</string>
     <string name="covered_top">Top</string>
     <string name="covered_bottom">Bottom</string>
     <string name="covered_left">Left</string>
     <string name="covered_right">Right</string>
-    <string name="covered_note">Keeps the picture out of an edge where the car draws its instruments or status bar. Done automatically when the car reports it; add more here if that is not enough. CarPlay only, applies next connection, remembered per car.</string>
+    <string name="covered_note">Auto uses the reported safe area and known display profiles. Manual adds edges and rounded corners. Off uses the full picture. Changes rebuild the layout and may close apps.</string>
     <string name="call_incoming">Incoming call</string>
     <string name="call_active">On call</string>
     <string name="call_unknown">Unknown caller</string>
@@ -772,4 +774,24 @@
     <string name="compat_saved">Auto · saved %1$s</string>
     <string name="compat_reset">Clear learning and return to Auto</string>
     <string name="compat_hint">Select a car to try a compatible profile.\nThe next connection uses it once.\nIf it fails, the last working settings return.</string>
+    <string name="dock_right">Side Dock position</string>
+    <string name="dock_right_note">Only affects the side Dock. Changing sides reloads the car screen.</string>
+    <string name="banner_privacy">Notification privacy</string>
+    <string name="banner_full">Full content</string>
+    <string name="banner_app">App only</string>
+    <string name="banner_off">Off</string>
+    <string name="music_system">System</string>
+    <string name="music_duck">Lower</string>
+    <string name="music_pause">Pause</string>
+    <string name="music_call">During calls</string>
+    <string name="music_voice">While the assistant listens</string>
+    <string name="music_control">Automatic music control</string>
+    <string name="music_custom">Custom</string>
+    <string name="safety_fit">Fit screen</string>
+    <string name="safety_manual">Manual</string>
+    <string name="corner_tl">Top left radius</string>
+    <string name="corner_tr">Top right radius</string>
+    <string name="corner_bl">Bottom left radius</string>
+    <string name="corner_br">Bottom right radius</string>
+    <string name="corner_note">Corner radii use the shorter screen dimension.</string>
 </resources>

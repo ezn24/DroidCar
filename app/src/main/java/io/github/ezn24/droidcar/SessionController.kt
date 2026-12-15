@@ -331,10 +331,6 @@ object SessionController {
     @Volatile
     var activeScalePercent: Int = 100
 
-    /** Target frame rate for this session (upper bound of the compose cadence; "Display" settings changed mid-run take effect live). */
-    @Volatile
-    var activeTargetFps: Int = 30
-
     @Volatile
     var audioSender: AudioSender? = null
 
@@ -1341,6 +1337,22 @@ object SessionController {
      */
     private val screenPowerLock = Any()
 
+    internal fun projectionScreenStarted(context: Context) {
+        ScreenDimmer.setSessionActive(true)
+        if (DisplayPrefs.screenOffOnConnect(context)) enterPhoneScreenOff()
+    }
+
+    internal fun projectionScreenStopped() {
+        ScreenDimmer.setSessionActive(false)
+        restorePhoneScreen()
+    }
+
+    private fun projecting() =
+        isStreaming() ||
+            io.github.ezn24.droidcar.aa.AndroidAutoController.streaming ||
+            io.github.ezn24.droidcar.iccoa.IccoaController.streaming ||
+            io.github.ezn24.droidcar.carlife.CarLifeController.streaming
+
     /**
      * Session enters "real screen-off": hardware power-off of the physical main screen while the system stays awake and virtual displays keep producing frames.
      *
@@ -1353,12 +1365,12 @@ object SessionController {
     private fun enterPhoneScreenOff() {
         val ctx = appContext ?: return
         // No need to turn the screen off when not streaming (the settings panel toggling with no session also lands here)
-        if (videoSender?.isRunning != true) return
+        if (!projecting()) return
         Bg.run("screen-power-off") {
             synchronized(screenPowerLock) {
                 if (phoneScreenOff) return@synchronized
                 // A Bg task may run after the session already ended: once the session is gone the screen must never be turned off
-                if (videoSender?.isRunning != true) {
+                if (!projecting()) {
                     appendLog("SCREEN: session already ended - skipping physical screen-off")
                     return@synchronized
                 }
@@ -1368,6 +1380,7 @@ object SessionController {
                     runCatching {
                         (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
                     }.getOrDefault(true)
+                if (!interactive && !isStreaming()) return@synchronized
                 if (!interactive) {
                     appendLog(
                         "SCREEN: phone is asleep - waking first, then physical screen-off (avoids the framework relighting the panel)",
@@ -1377,6 +1390,7 @@ object SessionController {
                     // With no password / SmartLock, swipe away the keyguard as well; a secure lock will fail, which is fine
                     Shell.exec("wm dismiss-keyguard", 3_000L)
                 }
+                if (!projecting() || !DisplayPrefs.screenOffOnConnect(ctx)) return@synchronized
                 // Power-off is carried by the dim cover (on-device finding 2026-10-24: after the panel is powered off the touch IC still works,
                 // and tapping the cover wakes it; the cover is also the pocket-touch shield - without it, pocket touches would hit the foreground app).
                 // enterDimNow = put up the cover + cut panel power + bookkeeping (panelOffByUs), the same path as manual fake screen-off.
@@ -1462,50 +1476,17 @@ object SessionController {
         runCatching { client.close() }
     }
 
-    /** Places the launcher inside the part of the stream the car does not cover; null = the whole stream is visible. */
-    @Volatile
-    private var carPlayInset: io.github.ezn24.droidcar.render.InsetSurface? = null
-
     private fun visibleStreamArea(
         setup: AirPlayClient.SetupInfo,
         streamW: Int,
         streamH: Int,
     ): VisibleArea.Rect {
-        fun manual(side: String) = appContext?.let { DisplayPrefs.covered(it, side) } ?: 0
-        val insets =
-            VisibleArea.Insets(
-                left = manual(DisplayPrefs.COVERED_LEFT),
-                top = manual(DisplayPrefs.COVERED_TOP),
-                right = manual(DisplayPrefs.COVERED_RIGHT),
-                bottom = manual(DisplayPrefs.COVERED_BOTTOM),
-            )
+        val insets = VisibleArea.Insets()
         val rect = VisibleArea.inStream(setup.visibleArea, insets, setup.displayWidth, setup.displayHeight, streamW, streamH)
         if (rect.width < streamW || rect.height < streamH) {
             appendLog("DISPLAY: covered edges left out, picture $rect of ${streamW}x$streamH (car ${setup.visibleArea}, settings $insets)")
         }
         return rect
-    }
-
-    /** The surface the launcher draws into, or null to use [surface] itself (nothing covered, or GL setup failed). */
-    private fun insetFor(
-        surface: android.view.Surface,
-        width: Int,
-        height: Int,
-        inner: VisibleArea.Rect,
-    ): android.view.Surface? {
-        if (inner.width >= width && inner.height >= height) return null
-        val inset =
-            io.github.ezn24.droidcar.render
-                .InsetSurface(surface, width, height, inner.left, inner.top, inner.width, inner.height) { line -> appendLog(line) }
-        val input = inset.start()
-        if (input == null) {
-            appendLog("DISPLAY: could not leave out the covered edges - using the whole screen")
-            inset.release()
-            TouchRouter.clearVisible()
-            return null
-        }
-        carPlayInset = inset
-        return input
     }
 
     /** Encoder + data port of the alternate (cluster) screen stream; null = none this session. */
@@ -1584,17 +1565,13 @@ object SessionController {
         videoSender?.stop()
         videoSender = null
         // Dim cover / keep-awake are dropped with the session (this method also runs at the start of every pairing round; they are set again once the new round streams)
-        ScreenDimmer.setSessionActive(false)
-        // Physical-screen fallback restore: if a crash/abnormal path left the panel OFF, it will not be left rotting in a black screen here
-        restorePhoneScreen()
+        projectionScreenStopped()
         audioSender?.stop()
         audioSender = null
         currentSharedSecret = null
         currentAudioHost = null
         currentHiddenSource?.release()
         currentHiddenSource = null
-        carPlayInset?.release()
-        carPlayInset = null
         TouchRouter
             .reset()
         CarNetwork.resetSession()
@@ -3885,13 +3862,17 @@ object SessionController {
                             }
                             // Resource declaration (must): a real car answers a screen-stream SETUP with undeclared resources by 400 outright
                             client.assertModes()
+
                             // HID input mode arming: /info hidDevices (Audi strings "0"/"1", touch = "1").
                             // display features=0x08 (high-fidelity touch) is declared; without this step the head unit sends no hidSendReport.
-                            setup.hidDeviceUuids.forEach { uuid ->
-                                client.sendHidSetInputMode(uuid, mode = 0)
+                            fun armInput() {
+                                setup.hidDeviceUuids.forEach { uuid -> client.sendHidSetInputMode(uuid, mode = 0) }
                             }
+                            val deferInput = client.deferInputUntilScreen()
+                            if (!deferInput) armInput()
                             val screen = client.runScreenStream(sessionKey, setup.displayUuid)
                             if (screen != null) {
+                                if (deferInput) armInput()
                                 // Take the address the client actually connected through (it may have been refreshed by mDNS during pairing):
                                 // both the video data port and keepAlive build their sockets from it; an IPv6 endpoint also counts as a
                                 // usable address (EndpointHosts sorts uniformly: IPv4 -> global IPv6 -> link-local IPv6).
@@ -3928,7 +3909,6 @@ object SessionController {
                                 var pendingVideoW = 0
                                 var pendingVideoH = 0
                                 var pendingVideoDensity = 0
-                                var pendingVisible = VisibleArea.Rect(0, 0, 0, 0)
                                 var dataPortOk = true
                                 if (host != null) {
                                     // "Display" preference: the stream canvas / virtual display is generated as a percentage of the head-unit resolution.
@@ -3956,12 +3936,10 @@ object SessionController {
                                         )
                                     appendLog("VIDEO: frame rate $fps (head unit max ${setup.maxFps})")
                                     activeScalePercent = scalePct
-                                    activeTargetFps = fps
                                     // Head-unit touch is in the advertised view coordinate system (e.g. 1160x540) while the stream is scaled
                                     // proportionally (e.g. 1450x674) - it must be mapped before injection, otherwise taps drift
                                     // Edges the car covers with its own things stay black; the launcher gets the rest
                                     val visible = visibleStreamArea(setup, streamW, streamH)
-                                    pendingVisible = visible
                                     TouchRouter
                                         .setCoordinateScale(
                                             setup.displayWidth,
@@ -3969,6 +3947,16 @@ object SessionController {
                                             streamW,
                                             streamH,
                                             visible.takeIf { it.width < streamW || it.height < streamH },
+                                            setup.advisoryArea?.let {
+                                                VisibleArea.inStream(
+                                                    it,
+                                                    VisibleArea.Insets(),
+                                                    setup.displayWidth,
+                                                    setup.displayHeight,
+                                                    streamW,
+                                                    streamH,
+                                                )
+                                            },
                                         )
                                     appendLog(
                                         "DISPLAY: stream ${setup.displayWidth}x${setup.displayHeight} → " +
@@ -3982,7 +3970,7 @@ object SessionController {
                                     // - it used to be fixed at 420dpi, so the dock looked half-size relative to the canvas (2026-10-17).
                                     // Capped at 4x (4K-class canvas).
                                     pendingVideoDensity =
-                                        (420f * minOf(visible.width, visible.height) / 540f)
+                                        (420f * minOf(streamW, streamH) / 540f)
                                             .toInt()
                                             .coerceIn(120, 1680)
                                     videoSender =
@@ -4038,8 +4026,7 @@ object SessionController {
                                                 // This path does not go through retireSession (VirtualLauncher is still attached),
                                                 // and missing it produces "the session dropped long ago, then 45s later the phone screen suddenly goes black"
                                                 // (user-observed 2026-10-19).
-                                                ScreenDimmer.setSessionActive(false)
-                                                restorePhoneScreen()
+                                                projectionScreenStopped()
                                                 // Restore the landscape overrides the same way. This runs on the streaming wrap-up thread, not on the connect
                                                 // critical path, but goes through the async entry anyway to keep the "serial, non-reentrant" semantics.
                                                 restoreOrientationOnce()
@@ -4098,21 +4085,20 @@ object SessionController {
                                         val videoW = pendingVideoW
                                         val videoH = pendingVideoH
                                         val videoDensity = pendingVideoDensity
-                                        val inner = pendingVisible
                                         videoSender?.start { surface ->
                                             // The only mode: hidden display (dual-screen launcher: dock + app screen)
                                             val source =
                                                 HiddenDisplaySource(
                                                     context.applicationContext,
+                                                    receiverFps = setup.maxFps.coerceIn(24, 60),
                                                     log = { line -> appendLog(line) },
                                                 )
                                             currentHiddenSource = source
-                                            val inset = insetFor(surface, videoW, videoH, inner)
                                             val ok =
                                                 source.attach(
-                                                    inset ?: surface,
-                                                    if (inset != null) inner.width else videoW,
-                                                    if (inset != null) inner.height else videoH,
+                                                    surface,
+                                                    videoW,
+                                                    videoH,
                                                     videoDensity,
                                                 )
                                             appendLog(
@@ -4132,13 +4118,7 @@ object SessionController {
                                                 if (client.projectionStartup?.markReady(displayAttached = true) != false) {
                                                     carPlayConnected(context)
                                                 }
-                                                ScreenDimmer.setSessionActive(true)
-                                                // Virtual displays are built -> the "real screen-off on connect" switch decides whether to cut hardware power
-                                                if (DisplayPrefs.screenOffOnConnect(context)) {
-                                                    enterPhoneScreenOff()
-                                                } else {
-                                                    appendLog("SCREEN: \"real screen-off on connect\" is off - dim cover only this time")
-                                                }
+                                                projectionScreenStarted(context)
                                             }
                                         }
                                     }

@@ -56,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.SessionController
+import io.github.ezn24.droidcar.assist.AssistantMode
+import io.github.ezn24.droidcar.audio.MusicInterruption
 import io.github.ezn24.droidcar.bt.AutoConnectPrefs
 import io.github.ezn24.droidcar.input.TouchRouter
 import io.github.ezn24.droidcar.launcher.AssistiveDot
@@ -703,6 +705,7 @@ private fun DockSettings(model: PhoneUiModel) {
     val context = LocalContext.current
     var width by remember { mutableFloatStateOf(DockPrefs.widthPercent(context).toFloat()) }
     var scrim by remember { mutableFloatStateOf(DockPrefs.scrimOpacity(context).toFloat()) }
+    var right by remember { mutableStateOf(DockPrefs.rightHandDrive(context)) }
     // Follows the floating switch further down the page (DockFloatingSetting writes DockPrefs)
     var floating by remember { mutableStateOf(DockPrefs.floating(context)) }
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -716,11 +719,26 @@ private fun DockSettings(model: PhoneUiModel) {
         dockScrim = scrim.toInt(),
         dockBlur = DockPrefs.blur(context),
         dockFloating = floating,
+        rightHandDrive = right,
         swapped = previewSwapped(context),
         showWallpaper = true,
     )
     SettingsGroup(
         listOf(
+            { s ->
+                SettingsSegmentItem(
+                    stringResource(R.string.dock_right),
+                    listOf(stringResource(R.string.dock_status_left), stringResource(R.string.dock_status_right)),
+                    if (right) 1 else 0,
+                    { index ->
+                        right = index == 1
+                        DockPrefs.setRightHandDrive(context, right)
+                    },
+                    s,
+                    icon = R.drawable.ic_menu_dock,
+                    subtitle = stringResource(R.string.dock_right_note),
+                )
+            },
             { s ->
                 SettingsSliderItem(
                     title = stringResource(R.string.ui_101),
@@ -787,6 +805,7 @@ private fun GlassSlider(wallpaperKey: Any?) {
         dockWidthPercent = DockPrefs.widthPercent(context),
         dockScrim = DockPrefs.scrimOpacity(context),
         dockBlur = blur.toInt(),
+        dockFloating = DockPrefs.floating(context),
         swapped = previewSwapped(context),
         showWallpaper = true,
         wallpaperKey = wallpaperKey,
@@ -1049,7 +1068,13 @@ private fun DisplaySettings(model: PhoneUiModel) {
     Column {
         PictureSettings(model)
         DashboardSettings(model)
-        SettingsGroup(listOf({ sh -> AssistiveDotSizeRow(sh) }, { sh -> NotificationAppsRow(sh) }, { sh -> AssistOverlayRow(sh) }))
+        SettingsGroup(
+            listOf(
+                { sh -> AssistiveDotSizeRow(sh) },
+                { sh -> NotificationAppsRow(model, sh) },
+                { sh -> AssistOverlayRow(sh) },
+            ),
+        )
         AppLayoutSettings()
         SectionTitle(stringResource(R.string.car_sec_connection))
         ConnectionSettings(model)
@@ -1067,7 +1092,7 @@ internal fun PictureSettings(model: PhoneUiModel) {
     var clarity by remember { mutableStateOf(DisplayPrefs.clarityFirst(context)) }
     var hevc by remember { mutableStateOf(DisplayPrefs.hevc(context)) }
     var throttle by remember { mutableFloatStateOf(DisplayPrefs.moveThrottleMs(context).toFloat()) }
-    val live = SessionController.videoSender?.isRunning == true
+    val live = VirtualLauncher.streamFps != null
     Column {
         SettingsGroup(
             listOf(
@@ -1101,7 +1126,6 @@ internal fun PictureSettings(model: PhoneUiModel) {
                         fps = value
                         DisplayPrefs.setFps(context, value)
                         VirtualLauncher.setStreamFps(value)
-                        if (SessionController.videoSender?.isRunning == true) SessionController.activeTargetFps = value
                         model.snack(UiStrings.format(R.string.frame_rate_saved, value))
                     }, s, icon = R.drawable.ic_speed, subtitle = stringResource(R.string.ui_095))
                 },
@@ -1160,10 +1184,12 @@ internal fun DashboardSettings(model: PhoneUiModel) {
             dockWidthPercent = DockPrefs.widthPercent(context),
             dockScrim = DockPrefs.scrimOpacity(context),
             dockBlur = DockPrefs.blur(context),
+            dockFloating = DockPrefs.floating(context),
+            showWallpaper = true,
             layoutPref = layoutKeys[layout],
             mapShare = share,
             swapped = swapped,
-            dotPercent = AssistiveDot.sizePercent(context),
+            dotPercent = AssistiveDot.sizePercent(context).takeIf { AssistiveDot.enabled(context) },
         )
         SettingsGroup(
             listOf(
@@ -1227,19 +1253,70 @@ internal fun AssistiveDotSizeRow(shape: androidx.compose.ui.graphics.Shape) {
 
 /** Which apps may show a banner on the car (the banners' switch is in the quick settings). */
 @Composable
-internal fun NotificationAppsRow(shape: androidx.compose.ui.graphics.Shape) {
+private fun MusicControlRow(shape: androidx.compose.ui.graphics.Shape) {
     val context = LocalContext.current
     var dialog by remember { mutableStateOf(false) }
+    var calls by remember { mutableIntStateOf(MusicInterruption.preference(context, true)) }
+    var voice by remember { mutableIntStateOf(MusicInterruption.preference(context, false)) }
+    val choices = listOf(stringResource(R.string.music_system), stringResource(R.string.music_duck), stringResource(R.string.music_pause))
+    val title = stringResource(R.string.music_control)
+    val summary = if (calls == voice) choices[calls] else stringResource(R.string.music_custom)
+    SettingsValueItem(title, summary, { dialog = true }, shape, icon = R.drawable.ic_music)
+    if (dialog) {
+        PhoneDialog(
+            onDismiss = { dialog = false },
+            title = title,
+            actions = { DialogButton(stringResource(R.string.notif_apps_done), { dialog = false }, filled = true) },
+        ) {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                SectionTitle(stringResource(R.string.music_call))
+                SegmentedChoice(choices, calls, { index ->
+                    calls = index
+                    MusicInterruption.setPreference(context, true, index)
+                })
+                Spacer(Modifier.height(Defaults.SpaceLarge))
+                SectionTitle(stringResource(R.string.music_voice))
+                SegmentedChoice(choices, voice, { index ->
+                    voice = index
+                    MusicInterruption.setPreference(context, false, index)
+                })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun NotificationAppsRow(
+    model: PhoneUiModel,
+    shape: androidx.compose.ui.graphics.Shape,
+) {
+    val context = LocalContext.current
+    var dialog by remember { mutableStateOf(false) }
+    var hidden by remember { mutableStateOf(DisplayPrefs.hideNotificationText(context)) }
+    val mode =
+        if (!model.carNotifications.isChecked) {
+            2
+        } else if (hidden) {
+            1
+        } else {
+            0
+        }
+    val choices = listOf(stringResource(R.string.banner_full), stringResource(R.string.banner_app), stringResource(R.string.banner_off))
     var notifApps by remember { mutableStateOf(DisplayPrefs.notificationApps(context)) }
     SettingsValueItem(
         stringResource(R.string.notif_apps),
-        if (notifApps.isEmpty()) stringResource(R.string.notif_apps_all) else stringResource(R.string.notif_apps_count, notifApps.size),
+        choices[mode],
         { dialog = true },
         shape,
         icon = R.drawable.ic_bell,
     )
     if (dialog) {
-        NotificationAppsDialog(initial = notifApps, onDismiss = { dialog = false }) { chosen ->
+        NotificationAppsDialog(notifApps, choices, mode, onDismiss = { dialog = false }) { chosen, privacy ->
+            if (privacy != 2) {
+                hidden = privacy == 1
+                DisplayPrefs.setHideNotificationText(context, hidden)
+            }
+            model.carNotifications.toggle(privacy != 2)
             DisplayPrefs.setNotificationApps(context, chosen)
             notifApps = chosen
             dialog = false
@@ -1247,15 +1324,22 @@ internal fun NotificationAppsRow(shape: androidx.compose.ui.graphics.Shape) {
     }
 }
 
-/** Gemini on the car screen. */
 @Composable
 internal fun AssistOverlayRow(shape: androidx.compose.ui.graphics.Shape) {
     val context = LocalContext.current
-    var assist by remember { mutableStateOf(DisplayPrefs.showAssistOverlay(context)) }
-    SettingsSwitchItem(stringResource(R.string.show_assist_overlay), assist, {
-        assist = it
-        DisplayPrefs.setShowAssistOverlay(context, it)
-    }, shape = shape, icon = R.drawable.ic_sparkle, subtitle = stringResource(R.string.assist_overlay_note))
+    var mode by remember { mutableStateOf(DisplayPrefs.assistMode(context)) }
+    SettingsSegmentItem(
+        stringResource(R.string.show_assist_overlay),
+        listOf(stringResource(R.string.banner_off), stringResource(R.string.assist_glow), stringResource(R.string.assist_native)),
+        mode.ordinal,
+        {
+            mode = AssistantMode.entries[it]
+            DisplayPrefs.setAssistMode(context, mode)
+        },
+        shape,
+        icon = R.drawable.ic_sparkle,
+        subtitle = stringResource(R.string.assist_overlay_note),
+    )
 }
 
 /** App size per car and the tablet layout of chat apps. */
@@ -1300,6 +1384,7 @@ internal fun ConnectionSettings(model: PhoneUiModel) {
                     DisplayPrefs.setMutePhoneAudio(context, it)
                 }, shape = s, icon = R.drawable.ic_volume_off_small, subtitle = stringResource(R.string.mute_phone_audio_note))
             },
+            { s -> MusicControlRow(s) },
         ),
     )
 }
@@ -1376,12 +1461,18 @@ internal fun HidRawLogRow(
 @Composable
 private fun NotificationAppsDialog(
     initial: Set<String>,
+    choices: List<String>,
+    mode: Int,
     onDismiss: () -> Unit,
-    onSave: (Set<String>) -> Unit,
+    onSave: (Set<String>, Int) -> Unit,
 ) {
+    var privacy by remember { mutableIntStateOf(mode) }
     val apps = rememberApps()
     val chosen = remember { mutableStateMapOf<String, Boolean>().apply { initial.forEach { put(it, true) } } }
-    if (apps == null) return
+    if (apps == null) {
+        PhoneDialog(onDismiss, stringResource(R.string.notif_apps)) { Loading() }
+        return
+    }
     val sorted =
         remember(apps) {
             apps.distinctBy { it.component.packageName }.sortedWith(
@@ -1398,6 +1489,13 @@ private fun NotificationAppsDialog(
         }
     AppPickerDialog(
         title = stringResource(R.string.notif_apps),
+        header = {
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                SectionTitle(stringResource(R.string.banner_privacy))
+                SegmentedChoice(choices, privacy, { privacy = it })
+                Spacer(Modifier.height(Defaults.SpaceMedium))
+            }
+        },
         apps = sorted,
         isSelected = { chosen[it.component.packageName] == true },
         onPick = { e ->
@@ -1410,8 +1508,12 @@ private fun NotificationAppsDialog(
         matches = { q, e -> matchesAppSearch(q, e.label, e.component.packageName) },
         multi = true,
         actions = {
-            DialogButton(stringResource(R.string.notif_apps_all), { onSave(emptySet()) })
-            DialogButton(stringResource(R.string.notif_apps_done), { onSave(chosen.filterValues { it }.keys.toSet()) }, filled = true)
+            DialogButton(stringResource(R.string.notif_apps_all), { onSave(emptySet(), privacy) })
+            DialogButton(
+                stringResource(R.string.notif_apps_done),
+                { onSave(chosen.filterValues { it }.keys.toSet(), privacy) },
+                filled = true,
+            )
         },
     )
 }
@@ -1421,35 +1523,69 @@ private fun NotificationAppsDialog(
 private fun CoveredEdges() {
     val context = LocalContext.current
     val sides =
-        listOf(
-            DisplayPrefs.COVERED_TOP to R.string.covered_top,
-            DisplayPrefs.COVERED_BOTTOM to R.string.covered_bottom,
-            DisplayPrefs.COVERED_LEFT to R.string.covered_left,
-            DisplayPrefs.COVERED_RIGHT to R.string.covered_right,
+        DisplayPrefs.safetyKeys.zip(
+            listOf(
+                R.string.covered_top,
+                R.string.covered_bottom,
+                R.string.covered_left,
+                R.string.covered_right,
+                R.string.corner_tl,
+                R.string.corner_tr,
+                R.string.corner_bl,
+                R.string.corner_br,
+            ),
         )
+    var mode by remember { mutableIntStateOf(DisplayPrefs.safety(context).mode.ordinal) }
     val values = remember { sides.map { (side, _) -> mutableFloatStateOf(DisplayPrefs.covered(context, side).toFloat()) } }
     SectionTitle(stringResource(R.string.covered_title))
-    CoveredPreview(
-        top = values[0].floatValue,
-        bottom = values[1].floatValue,
-        left = values[2].floatValue,
-        right = values[3].floatValue,
-        modifier = Modifier.padding(bottom = Defaults.SpaceMedium),
+    SettingsGroup(
+        listOf { shape ->
+            SettingsSegmentItem(
+                title = stringResource(R.string.safety_fit),
+                options =
+                    listOf(
+                        stringResource(R.string.car_ui_scale_auto),
+                        stringResource(R.string.safety_manual),
+                        stringResource(R.string.banner_off),
+                    ),
+                selected = mode,
+                onSelect = {
+                    mode = it
+                    DisplayPrefs.safetyMode(context, it)
+                },
+                shape = shape,
+            )
+        },
     )
+    PageNote(stringResource(R.string.covered_note))
+    val safety =
+        DisplayPrefs.safety(context).copy(
+            mode = io.github.ezn24.droidcar.launcher.SafetyMode.entries[mode],
+            edges =
+                io.github.ezn24.droidcar.airplay.VisibleArea.Insets(
+                    values[2].floatValue.toInt(),
+                    values[0].floatValue.toInt(),
+                    values[3].floatValue.toInt(),
+                    values[1].floatValue.toInt(),
+                ),
+            corners = values.drop(4).map { it.floatValue.toInt() },
+        )
+    CoveredPreview(safety, Modifier.padding(bottom = Defaults.SpaceMedium))
+    if (mode != 1) return
     SettingsGroup(
         sides.mapIndexed { i, (side, label) ->
-            { s ->
+            { shape ->
                 SettingsSliderItem(
                     title = stringResource(label),
-                    subtitle = if (i == 0) stringResource(R.string.covered_note) else null,
+                    subtitle = if (i == 4) stringResource(R.string.corner_note) else null,
                     icon = R.drawable.ic_menu_display,
                     value = values[i].floatValue,
-                    range = 0f..DisplayPrefs.COVERED_MAX.toFloat(),
+                    range = 0f..DisplayPrefs.maxMargin(side).toFloat(),
                     steps = 0,
                     valueText = "${values[i].floatValue.toInt()}%",
                     onChange = { values[i].floatValue = it },
                     onFinished = { DisplayPrefs.setCovered(context, side, values[i].floatValue.toInt()) },
-                    shape = s,
+                    shape = shape,
                 )
             }
         },

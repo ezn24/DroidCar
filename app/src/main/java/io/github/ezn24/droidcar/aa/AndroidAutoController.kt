@@ -26,10 +26,8 @@ import io.github.ezn24.droidcar.audio.SystemAudioTap
 import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.input.TouchReports
 import io.github.ezn24.droidcar.input.TouchRouter
-import io.github.ezn24.droidcar.render.InsetSurface
 import io.github.ezn24.droidcar.shizuku.Shell
 import io.github.ezn24.droidcar.shizuku.ShizukuGate
-import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.SessionHooks
 import io.github.ezn24.droidcar.video.ProjectionEncoder
@@ -87,9 +85,6 @@ object AndroidAutoController {
     @Volatile var framesSent = 0L
         private set
 
-    @Volatile var targetFps = 0
-        private set
-
     @Volatile private var session: AapSession? = null
     private var server: TcpServer? = null
     private var wirelessThread: Thread? = null
@@ -104,6 +99,10 @@ object AndroidAutoController {
     @Volatile private var mic: MicrophoneChannel? = null
 
     /** Car microphone PCM goes into the Shizuku mic injection while an app records (null = phone mic in use). */
+    @Volatile private var micDataAt = 0L
+
+    internal fun micReady() = micOut != null && android.os.SystemClock.uptimeMillis() - micDataAt < 400L
+
     @Volatile private var micOut: java.io.OutputStream? = null
 
     @Volatile private var micWatch: Thread? = null
@@ -111,8 +110,6 @@ object AndroidAutoController {
     @Volatile private var media: AudioChannel? = null
 
     @Volatile private var encoder: ProjectionEncoder? = null
-
-    @Volatile private var inset: InsetSurface? = null
 
     @Volatile private var source: HiddenDisplaySource? = null
 
@@ -521,8 +518,6 @@ object AndroidAutoController {
         val marginH = config.heightMargin.coerceIn(0, h - 2)
         val visW = ((w - marginW) / 2) * 2
         val visH = ((h - marginH) / 2) * 2
-        val left = marginW / 2
-        val top = marginH / 2
         val bitrate = (w.toLong() * h * fps / 8).toInt().coerceIn(2_000_000, 12_000_000)
         val enc =
             ProjectionEncoder(
@@ -531,37 +526,28 @@ object AndroidAutoController {
                 fps,
                 bitrate,
                 log,
+                frameHeadroom = HEADROOM,
                 onConfig = { cfg -> ch.sendCodecConfig(cfg, 0, cfg.size) },
                 onFrame = { frame, key, pts ->
                     framesSent++
-                    // AAP needs 10 bytes of headroom in front of the frame (message id + timestamp)
-                    val buf = ByteArray(frame.size + HEADROOM)
-                    System.arraycopy(frame, 0, buf, HEADROOM, frame.size)
-                    ch.sendFrame(buf, HEADROOM, frame.size, pts, key) { }
+                    ch.sendFrame(frame, HEADROOM, frame.size - HEADROOM, pts, key) { }
                 },
             )
         val surface = enc.start() ?: return log("AA: no video encoder")
         encoder = enc
-        val target =
-            if (marginW > 0 || marginH > 0) {
-                InsetSurface(surface, w, h, left, top, visW, visH, log).also { inset = it }.start()
-                    ?: return log("AA: inset surface failed")
-            } else {
-                surface
-            }
-        mapTouch(visW, visH)
-        val density = (420f * minOf(visW, visH) / 540f).toInt().coerceIn(120, 1680)
-        val src = HiddenDisplaySource(ctx, log)
-        if (!src.attach(target, visW, visH, density)) {
+        val (touchW, touchH) = touchSize(visW, visH)
+        val src = HiddenDisplaySource(ctx, log, fps)
+        if (!src.attachFixed(surface, w, h, visW, visH, touchW, touchH)) {
             src.release()
+            enc.stop()
+            encoder = null
             log("AA: virtual displays failed (is Shizuku ready?)")
             return
         }
         source = src
-        targetFps = fps
         streaming = true
         publishExitToCar(ctx)
-        ScreenDimmer.setSessionActive(true)
+        SessionController.projectionScreenStarted(ctx)
         SessionHooks.onConnected(ctx)
         carAddress?.let {
             io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
@@ -580,18 +566,18 @@ object AndroidAutoController {
     }
 
     /** Head-unit touches cover the visible area, in the declared panel's units (AARE's TouchMapper rules). */
-    private fun mapTouch(
+    private fun touchSize(
         visW: Int,
         visH: Int,
-    ) {
+    ): Pair<Int, Int> {
         val panel = input?.touchScreen
         val pw = panel?.width ?: 0
         val ph = panel?.height ?: 0
         val visiblePixels = pw > visW && ph > visH && kotlin.math.abs(pw.toFloat() / ph - visW.toFloat() / visH) < 0.02f
         val srcX = if (visiblePixels || pw <= 0) visW else pw
         val srcY = if (visiblePixels || ph <= 0) visH else ph
-        TouchRouter.setCoordinateScale(srcX, srcY, visW, visH)
         log("AA: touch panel ${pw}x$ph -> mapped from ${srcX}x$srcY")
+        return srcX to srcY
     }
 
     private fun startAudio() {
@@ -829,7 +815,9 @@ object AndroidAutoController {
                 // Android Auto sends 16-bit little-endian PCM, which is what the injected AudioTrack plays
                 val out = micOut ?: return
                 micLevel.add(data, offset, length)
-                runCatching { out.write(data, offset, length) }
+                runCatching { out.write(data, offset, length) }.onSuccess {
+                    if (length > 0) micDataAt = android.os.SystemClock.uptimeMillis()
+                }
             }
         }
 
@@ -919,6 +907,7 @@ object AndroidAutoController {
     private fun closeCarMic(reason: String) {
         val out = micOut ?: return
         micOut = null
+        micDataAt = 0L
         runCatching { mic?.closeMic() }
         runCatching { out.close() }
         runCatching {
@@ -938,8 +927,6 @@ object AndroidAutoController {
         stopGuidance()
         source?.release()
         source = null
-        inset?.release()
-        inset = null
         encoder?.stop()
         encoder = null
         if (session == null) {
@@ -953,7 +940,7 @@ object AndroidAutoController {
             io.github.ezn24.droidcar.launcher.VirtualLauncher
                 .setOemBlock(null)
             TouchRouter.reset()
-            ScreenDimmer.setSessionActive(false)
+            SessionController.projectionScreenStopped()
             app?.let { SessionHooks.onDisconnected(it) }
             if (reason != null) log("AA: projection ended - $reason")
         }

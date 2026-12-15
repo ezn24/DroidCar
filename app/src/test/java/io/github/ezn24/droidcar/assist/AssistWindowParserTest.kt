@@ -64,6 +64,7 @@ class AssistWindowParserTest {
         val w = parseAssistWindow(dump)
         assertTrue(w.visible)
         assertEquals(43, w.displayId)
+        assertTrue(w.googleOverlay)
         assertEquals(18756, w.taskId)
         assertEquals(2628, w.right)
     }

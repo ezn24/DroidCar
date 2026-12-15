@@ -140,6 +140,12 @@ object AmapAutoSource {
                 junction = maneuver?.second,
                 afterRoad = extras.getString("NEXT_ROAD_NAME").orEmpty().trim(),
                 currentRoad = extras.getString("CUR_ROAD_NAME").orEmpty().trim(),
+                destination =
+                    extras
+                        .getString("DESTINATION_NAME")
+                        .orEmpty()
+                        .ifBlank { extras.getString("END_POI_NAME").orEmpty() }
+                        .trim(),
                 remaining = extras.intOrNull("ROUTE_REMAIN_DIS")?.let { distanceOf(it.toLong()) },
                 timeRemainingSeconds = remainSeconds,
                 etaEpochSeconds = remainSeconds?.let { System.currentTimeMillis() / 1000 + it },

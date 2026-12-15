@@ -27,6 +27,7 @@ class SystemAudioTap(
                 .onFailure { log("AUDIO: system audio capture unavailable: ${it.message}") }
                 .getOrNull() ?: return false
         running = true
+        AssistantAudio.attach(this, sampleRate, log)
         thread =
             Thread({
                 val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
@@ -35,13 +36,16 @@ class SystemAudioTap(
                 try {
                     while (running) {
                         if (readPcmFrame(input, frame) < 0) break
+                        AudioGain.applyMedia(frame, 0, frame.size)
+                        AssistantAudio.mixMedia(this, frame)
                         if (frame.any { it.toInt() != 0 }) {
-                            onPcm(frame.copyOf().also { AudioGain.applyMedia(it, 0, it.size) })
+                            onPcm(frame.copyOf())
                             if (++sent == 1L || sent % 3000 == 0L) log("AUDIO: system audio frames sent: $sent")
                         }
                     }
                 } catch (_: Throwable) {
                 } finally {
+                    AssistantAudio.detach(this)
                     runCatching { input.close() }
                 }
             }, "system-audio-tap").apply {
@@ -54,6 +58,7 @@ class SystemAudioTap(
     fun stop() {
         if (!running) return
         running = false
+        AssistantAudio.detach(this)
         runCatching {
             io.github.ezn24.droidcar.shizuku.CarInputClient.service
                 ?.stopAudioCapture()

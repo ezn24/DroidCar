@@ -525,11 +525,13 @@ fun AppPickerDialog(
     emptyText: String,
     matches: (String, VirtualLauncher.AppEntry) -> Boolean,
     multi: Boolean = false,
+    header: @Composable () -> Unit = {},
     actions: @Composable () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(query, apps) { apps.filter { matches(query, it) } }
     PhoneDialog(onDismiss = onDismiss, title = title, actions = actions) {
+        header()
         SearchField(query, { query = it }, searchPlaceholder, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(Defaults.SpaceSmall))
         if (filtered.isEmpty()) {

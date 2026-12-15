@@ -14,6 +14,23 @@ import java.util.Calendar
 
 class NavTextTest {
     @Test
+    fun destinationRequiresExplicitNameAndCanBeCleared() {
+        assertEquals("", NavText.destinationName(listOf("Turn onto Queen St", "Arrive at destination")))
+        assertEquals("Airport", NavText.destinationName(listOf("Destination: Airport")))
+        assertEquals("車站", NavText.destinationName(listOf("終點：車站")))
+
+        fun destination(route: RouteGuidanceUpdate.Route): String? {
+            val frame = RouteGuidanceUpdate.routeFrame(route, listOf(2))
+            return Iap2Csm.parseParams(frame.copyOfRange(6, frame.size)).find { it.id == 4 }?.asString()
+        }
+
+        val route = RouteGuidanceUpdate.Route(RouteGuidanceUpdate.ROUTE_SET)
+        assertNull(destination(route))
+        assertEquals("Airport", destination(route.copy(destination = "Airport")))
+        assertEquals("", destination(route.copy(clearDestination = true)))
+    }
+
+    @Test
     fun distancesInBothLanguages() {
         assertEquals(60L, NavText.distance("60 m")!!.meters)
         assertEquals(RouteGuidanceUpdate.UNIT_METERS, NavText.distance("60 m")!!.unit)

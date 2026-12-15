@@ -157,6 +157,13 @@ object CarAppGuidance {
             junction = RouteGuidanceUpdate.junctionFor(type),
             afterRoad = step?.road?.toString().orEmpty(),
             currentRoad = trip.currentRoad?.toString().orEmpty(),
+            destination =
+                trip.destinations
+                    .firstOrNull()
+                    ?.name
+                    ?.toString()
+                    .orEmpty()
+                    .trim(),
             remaining = destination?.remainingDistance?.let(::distanceOf),
             timeRemainingSeconds = remainingSeconds,
             etaEpochSeconds =

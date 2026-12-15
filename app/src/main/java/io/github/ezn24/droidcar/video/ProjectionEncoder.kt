@@ -21,6 +21,7 @@ class ProjectionEncoder(
     private val onConfig: (ByteArray) -> Unit,
     private val onFrame: (ByteArray, key: Boolean, ptsUs: Long) -> Unit,
     private val constantBitrate: Boolean = false,
+    private val frameHeadroom: Int = 0,
 ) {
     private var codec: MediaCodec? = null
     private val running = AtomicBoolean(false)
@@ -89,19 +90,24 @@ class ProjectionEncoder(
             while (running.get()) {
                 val index = c.dequeueOutputBuffer(info, 100_000)
                 if (index < 0) continue
-                val buf = c.getOutputBuffer(index)
-                if (buf != null && info.size > 0) {
-                    buf.position(info.offset)
-                    buf.limit(info.offset + info.size)
-                    val bytes = ByteArray(info.size)
-                    buf.get(bytes)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
-                        onConfig(bytes)
-                    } else {
-                        onFrame(bytes, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0, info.presentationTimeUs)
+                // A slow transport must not hold a hardware encoder buffer while sending.
+                val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
+                val offset = if (config) 0 else frameHeadroom
+                val bytes =
+                    try {
+                        val buf = c.getOutputBuffer(index) ?: continue
+                        if (info.size <= 0) continue
+                        buf.position(info.offset)
+                        buf.limit(info.offset + info.size)
+                        ByteArray(offset + info.size).also { buf.get(it, offset, info.size) }
+                    } finally {
+                        c.releaseOutputBuffer(index, false)
                     }
+                if (config) {
+                    onConfig(bytes)
+                } else {
+                    onFrame(bytes, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0, info.presentationTimeUs)
                 }
-                c.releaseOutputBuffer(index, false)
             }
         } catch (t: Throwable) {
             if (running.get()) log("PROJECTION: encoder drain ended: ${t.message}")

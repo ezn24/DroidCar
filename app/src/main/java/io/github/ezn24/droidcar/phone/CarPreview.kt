@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +64,7 @@ fun CarPreview(
     dockBlur: Int = 40,
     /** Floating dock (DockPrefs.floating): the pill over the desktop / dashboard, as DockPanel draws it on the car. */
     dockFloating: Boolean = false,
+    rightHandDrive: Boolean? = null,
     /** Dashboard layout preference to show; null = the saved one. */
     layoutPref: String? = null,
     swapped: Boolean = false,
@@ -86,11 +88,7 @@ fun CarPreview(
     val context = LocalContext.current
     val night = WallpaperStore.isNight(context)
     val density = LocalDensity.current
-    val (carW, carH) = remember { previewCanvas(context) }
-    // The layout choice only exists for narrow cars: where it is being set, a wide (or not yet known) car is shown as
-    // a 16:9 one, or the choice would never show (user report 2026-12-07)
-    val (canvasW, canvasH) =
-        if (layoutPref != null && !DashLayout.isNarrow(carW, carH) && carW > carH) 1280 to 720 else carW to carH
+    val (canvasW, canvasH) = remember { previewCanvas(context) }
     val layout = DashLayout.resolve(layoutPref ?: DisplayPrefs.dashboardLayout(context), canvasW, canvasH)
     var wallpaper by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(night, wallpaperKey, showWallpaper) {
@@ -130,7 +128,13 @@ fun CarPreview(
         if (showWallpaper) backdrop()
 
         // App area and the two dashboard cards
-        val areaX = if (dockBottom) 0.dp else thickness
+        val right =
+            !dockBottom &&
+                (
+                    rightHandDrive ?: io.github.ezn24.droidcar.launcher.DockPrefs
+                        .rightHandDrive(context)
+                )
+        val areaX = if (dockBottom || right) 0.dp else thickness
         val areaW = if (dockBottom) w else w - thickness
         val areaH = if (dockBottom) h - thickness else h
         val vertical = layout.splitVertical
@@ -173,9 +177,9 @@ fun CarPreview(
         val dockRect =
             when {
                 !dockFloating && dockBottom -> arrayOf(0.dp, h - thickness, w, thickness)
-                !dockFloating -> arrayOf(0.dp, 0.dp, thickness, h)
+                !dockFloating -> arrayOf(if (right) w - thickness else 0.dp, 0.dp, thickness, h)
                 dockBottom -> arrayOf(margin, h - thickness, w - margin * 2, thickness - margin)
-                else -> arrayOf(margin, margin, thickness - margin, h - margin * 2)
+                else -> arrayOf(if (right) w - thickness else margin, margin, thickness - margin, h - margin * 2)
             }
         val dockCorner = if (dockFloating) minOf(dockRect[2], dockRect[3]) / 2 else 0.dp
         val rim = if (dockFloating) Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(dockCorner)) else Modifier
@@ -208,23 +212,34 @@ fun CarPreview(
                 remember(dotPercent, heightPx, night) {
                     AssistiveDot.renderDot(night, (heightPx * AssistiveDot.dotFractionOfHeight(dotPercent)).toInt()).asImageBitmap()
                 }
-            Image(dot, contentDescription = null, modifier = Modifier.align(Alignment.CenterEnd).padding(end = margin))
+            Image(
+                dot,
+                contentDescription = null,
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = if (right) thickness + margin else margin),
+            )
         }
     }
 }
 
 /** The car screen with the edges the car covers (percent) left dark and the launcher in the rest. */
 @Composable
-fun CoveredPreview(
-    top: Float,
-    bottom: Float,
-    left: Float,
-    right: Float,
+internal fun CoveredPreview(
+    safety: io.github.ezn24.droidcar.launcher.ScreenSafety,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val (w, h) = remember { previewCanvas(context) }
+    val fallback = remember { previewCanvas(context) }
+    val (w, h) = VirtualLauncher.outputSize() ?: fallback
+    val router = io.github.ezn24.droidcar.input.TouchRouter
+    val edge =
+        io.github.ezn24.droidcar.launcher.SlopedEdge
+            .from(safety.mode, w, h, router.reportedArea, router.advisoryArea)
+    val inner = safety.copy(corners = emptyList()).resolve(w, h, router.reportedArea, router.advisoryArea)
+    val left = inner.left * 100f / w
+    val top = inner.top * 100f / h
+    val right = (w - inner.width - inner.left) * 100f / w
+    val bottom = (h - inner.height - inner.top) * 100f / h
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -234,18 +249,86 @@ fun CoveredPreview(
             .clip(RoundedCornerShape(Defaults.CornerLarge))
             .background(scheme.inverseSurface),
     ) {
-        Tile(
-            arrayOf(
-                maxWidth * (left / 100f),
-                maxHeight * (top / 100f),
-                maxWidth * (1f - (left + right) / 100f),
-                maxHeight * (1f - (top + bottom) / 100f),
-            ),
-            0.dp,
-            scheme.primaryContainer,
-            scheme.onPrimaryContainer,
-            R.drawable.ic_menu_map,
-        )
+        if (edge != null) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val outline =
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width * inner.left / w, size.height * inner.top / h)
+                        for (i in 0..64) {
+                            val y = inner.top + inner.height * i / 64
+                            lineTo(size.width * (w - edge.rightAt(y)) / w, size.height * y / h)
+                        }
+                        lineTo(size.width * inner.left / w, size.height * (inner.top + inner.height) / h)
+                        close()
+                    }
+                drawPath(outline, scheme.primaryContainer)
+            }
+        } else if (safety.mode == io.github.ezn24.droidcar.launcher.SafetyMode.MANUAL) {
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                val shade = scheme.inverseSurface
+                drawRect(scheme.primaryContainer)
+                safety.corners.take(4).forEachIndexed { index, value ->
+                    val radius = size.minDimension * value.coerceIn(0, 100) / 100f
+                    if (radius > 0f) {
+                        val path =
+                            androidx.compose.ui.graphics.Path().apply {
+                                moveTo(0f, 0f)
+                                lineTo(radius, 0f)
+                                arcTo(
+                                    androidx.compose.ui.geometry
+                                        .Rect(0f, 0f, radius * 2, radius * 2),
+                                    270f,
+                                    -90f,
+                                    false,
+                                )
+                                close()
+                            }
+                        scale(
+                            if (index % 2 == 0) 1f else -1f,
+                            if (index < 2) 1f else -1f,
+                            center,
+                        ) { drawPath(path, shade) }
+                    }
+                }
+                drawRect(
+                    shade,
+                    size =
+                        androidx.compose.ui.geometry
+                            .Size(size.width * left / 100f, size.height),
+                )
+                drawRect(
+                    shade,
+                    size =
+                        androidx.compose.ui.geometry
+                            .Size(size.width, size.height * top / 100f),
+                )
+                drawRect(
+                    shade,
+                    topLeft =
+                        androidx.compose.ui.geometry
+                            .Offset(size.width * (1 - right / 100f), 0f),
+                )
+                drawRect(
+                    shade,
+                    topLeft =
+                        androidx.compose.ui.geometry
+                            .Offset(0f, size.height * (1 - bottom / 100f)),
+                )
+            }
+        } else {
+            Tile(
+                arrayOf(
+                    maxWidth * (left / 100f),
+                    maxHeight * (top / 100f),
+                    maxWidth * (1f - (left + right) / 100f),
+                    maxHeight * (1f - (top + bottom) / 100f),
+                ),
+                0.dp,
+                scheme.primaryContainer,
+                scheme.onPrimaryContainer,
+                R.drawable.ic_menu_map,
+            )
+        }
     }
 }
 

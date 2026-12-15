@@ -92,7 +92,7 @@ object AudioGain {
         offset: Int,
         length: Int,
         bigEndian: Boolean = false,
-    ) = scale(pcm, offset, length, mediaQ15, bigEndian)
+    ) = scale(pcm, offset, length, if (MusicInterruption.duck) mediaQ15 / 4 else mediaQ15, bigEndian)
 
     fun applyGuidance(
         pcm: ByteArray,

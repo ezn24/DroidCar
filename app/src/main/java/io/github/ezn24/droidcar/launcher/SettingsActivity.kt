@@ -55,7 +55,8 @@ class SettingsActivity :
             return
         }
         setContentView(R.layout.activity_settings)
-        VirtualLauncher.padForDock(this)
+        // Keep the grouped background opaque all the way to the window edges.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(R.color.ios_bg_grouped)))
         toastView = findViewById(R.id.settingsToast)
         findViewById<TextView>(R.id.btnBack).setOnClickListener { close() }
 
@@ -108,6 +109,12 @@ class SettingsActivity :
         }
         currentMenu = index
         applyMenuStyle(index)
+        if (display?.displayId == VirtualLauncher.gridDisplayId) {
+            val p = VirtualLauncher.gridBand()
+            val listPage = index == SettingsMenus.DESKTOP || index == SettingsMenus.SUPERSAMPLE || index == SettingsMenus.ORIENTATION
+            val root = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+            root.setPadding(p.left, p.top, if (listPage && VirtualLauncher.curvedListEdge) 0 else p.right, p.bottom)
+        }
         val fragment = fragmentFor(index)
         supportFragmentManager
             .beginTransaction()

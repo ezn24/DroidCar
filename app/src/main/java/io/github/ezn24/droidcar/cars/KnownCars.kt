@@ -56,6 +56,11 @@ object KnownCars {
             "covered_bottom",
             "covered_left",
             "covered_right",
+            "corner_tl",
+            "corner_tr",
+            "corner_bl",
+            "corner_br",
+            "safety_mode",
         )
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

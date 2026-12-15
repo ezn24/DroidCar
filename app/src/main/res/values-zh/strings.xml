@@ -341,7 +341,7 @@
     <string name="nav_accessibility_label">DroidCar 导航资讯</string>
     <string name="nav_accessibility_description">让车机仪表盘/抬头显示显示 Waze、高德地图的转弯提示：只在连接车机时读取这两个 App 导航画面上的距离、转弯与到达时间文字，不读取其他 App，也不会记录或上传。</string>
     <string name="ui_nav_cluster_title">仪表盘导航资讯</string>
-    <string name="ui_nav_cluster_note">在支持的仪表盘显示转弯提示。高德和 Waze 要用无障碍服务，只在连接时开启。</string>
+    <string name="ui_nav_cluster_note">在支持的仪表或 HUD 显示转弯提示与地图提供的目的地名称\n高德和 Waze 的无障碍服务只在连接时开启</string>
     <string name="phase_paired">配对完成，建立 CarPlay 会话…</string>
     <string name="phase_legacy">建立明文会话…</string>
     <string name="search_desktop_apps">搜索应用名称或包名</string>
@@ -351,8 +351,10 @@
     <string name="swap_dashboard_panes">对调地图与音乐位置</string>
     <string name="show_car_notifications">显示车机通知横幅</string>
     <string name="car_notifications_note">需要通知使用权。点横幅打开应用，锁屏时隐藏内容。</string>
-    <string name="show_assist_overlay">车机语音助理（实验）</string>
-    <string name="assist_overlay_note">说「Hey Google」时，Gemini 显示在车机上；点空白处或 Dock 关闭。需要 Shizuku。</string>
+    <string name="show_assist_overlay">语音助手显示方式</string>
+    <string name="assist_glow">流光</string>
+    <string name="assist_native">原生</string>
+    <string name="assist_overlay_note">流光沿屏幕边缘显示，不遮挡地图和音乐控件\n原生模式显示助手自己的界面（需助手支持）</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">后台应用</string>
     <string name="recent_back">返回</string>
@@ -420,7 +422,7 @@
     <string name="md_car_screenshot_desc">存到「下载/DroidCar」，连接时才能用</string>
     <string name="md_car_screenshot_failed">截图失败：请先连接车机</string>
     <!-- 车机通知（2026-11-17：CarPlay 式横幅 + 独立 App 名单） -->
-    <string name="notif_apps">通知 App</string>
+    <string name="notif_apps">通知</string>
     <string name="notif_apps_all">全部 App</string>
     <string name="notif_apps_count">已选 %1$d 个</string>
     <string name="notif_apps_done">完成</string>
@@ -472,12 +474,12 @@
     <string name="clarity_first_note">文字更清晰；少数车机会黑屏，遇到请关闭。下次连接生效。</string>
     <string name="hevc_video">HEVC 编码（车机支持时自动）</string>
     <string name="hevc_video_note">车机支持时改用 H.265，省三到五成流量。车机黑屏请关闭。下次连接生效。</string>
-    <string name="covered_title">车机遮住的边缘</string>
+    <string name="covered_title">屏幕安全区</string>
     <string name="covered_top">顶部</string>
     <string name="covered_bottom">底部</string>
     <string name="covered_left">左侧</string>
     <string name="covered_right">右侧</string>
-    <string name="covered_note">车机的仪表或状态栏盖住画面时，把那一边让出来。车机有回报时会自动避开，不够再手动加。仅 CarPlay，下次连接生效，每台车分开记住。</string>
+    <string name="covered_note">自动采用车机报告的安全区和已知屏幕配置\n手动可调整边距和圆角\n关闭后使用完整画面\n调整后会重新布局并可能关闭已打开的应用</string>
     <string name="call_incoming">来电</string>
     <string name="call_active">通话中</string>
     <string name="call_unknown">未知来电</string>
@@ -772,4 +774,24 @@
     <string name="compat_saved">自动 · 已记住 %1$s</string>
     <string name="compat_reset">清除学习记录并恢复自动</string>
     <string name="compat_hint">点选车机即可选择同系列策略。下次连接时试用一次。若失败会恢复上次成功的设置</string>
+    <string name="dock_right">侧边 Dock 位置</string>
+    <string name="dock_right_note">只调整侧边 Dock\n底部 Dock 不受影响\n切换时会重新加载车机画面</string>
+    <string name="banner_privacy">通知隐私</string>
+    <string name="banner_full">完整内容</string>
+    <string name="banner_app">仅显示应用</string>
+    <string name="banner_off">关闭</string>
+    <string name="music_system">跟随系统</string>
+    <string name="music_duck">降低音量</string>
+    <string name="music_pause">暂停</string>
+    <string name="music_call">通话时</string>
+    <string name="music_voice">语音助手聆听时</string>
+    <string name="music_control">音乐自动控制</string>
+    <string name="music_custom">自定义</string>
+    <string name="safety_fit">屏幕适配</string>
+    <string name="safety_manual">手动</string>
+    <string name="corner_tl">左上圆角</string>
+    <string name="corner_tr">右上圆角</string>
+    <string name="corner_bl">左下圆角</string>
+    <string name="corner_br">右下圆角</string>
+    <string name="corner_note">圆角半径按屏幕短边的百分比计算</string>
 </resources>

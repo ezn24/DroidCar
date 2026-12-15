@@ -120,11 +120,20 @@ class DockActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         current = this
-        val dm = resources.displayMetrics
-        barForm = dm.widthPixels > dm.heightPixels
+        barForm = VirtualLauncher.dockAtBottom
         // Glass mode needs an alpha channel in the dock's surface (the compositor draws the live blurred backdrop under it)
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         setContentView(if (barForm) R.layout.activity_dock_bar else R.layout.activity_dock_sidebar)
+        val safe = VirtualLauncher.dockInsets
+        if (safe != ControlInsets()) {
+            val right = VirtualLauncher.dockOnRight
+            findViewById<View>(android.R.id.content).setPadding(
+                if (barForm || !right) safe.left else 0,
+                if (barForm) 0 else safe.top,
+                if (barForm || right) safe.right else 0,
+                safe.bottom,
+            )
+        }
 
         clockView = findViewById(R.id.dockClock)
         batteryView = findViewById(R.id.dockBattery)
@@ -311,7 +320,7 @@ class DockActivity : AppCompatActivity() {
             if (floating) null else android.graphics.drawable.ColorDrawable(android.graphics.Color.argb(scrimAlpha, 0, 0, 0))
         val panel =
             io.github.ezn24.droidcar.render.DockPanel
-                .rect(scrim.width, scrim.height, barForm, if (floating) 1f else 0f)
+                .rect(scrim.width, scrim.height, barForm, if (floating) 1f else 0f, VirtualLauncher.dockOnRight)
         contentRow()?.let { row ->
             val base =
                 contentPadding

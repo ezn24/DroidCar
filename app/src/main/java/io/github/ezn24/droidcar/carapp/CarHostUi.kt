@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -122,10 +123,6 @@ private val CarShapes =
         extraLarge = RoundedCornerShape(28.dp),
     )
 
-/**
- * Android Auto's current design (AARE's AndroidAutoTheme; not affiliated with Google): true black background in day
- * and night, white text at 88 % (day) / 96 % (night), secondary text at 72 %, Google's dark-theme greys and blue.
- */
 private fun autoScheme(text: Color) =
     darkColorScheme(
         primary = Color(0xFF8AB4F8),
@@ -155,7 +152,35 @@ private fun autoScheme(text: Color) =
     )
 
 private val NightScheme = autoScheme(text = Color(0xFFF5F5F5))
-private val DayScheme = autoScheme(text = Color(0xFFE0E0E0))
+private val DayScheme =
+    lightColorScheme(
+        primary = Color(0xFF1558B0),
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFD3E3FD),
+        onPrimaryContainer = Color(0xFF062E6F),
+        secondary = Color(0xFF414852),
+        secondaryContainer = Color(0xFFE8EEF6),
+        onSecondaryContainer = Color(0xFF202124),
+        background = Color(0xFFF7F9FC),
+        onBackground = Color(0xFF202124),
+        surface = Color.White,
+        onSurface = Color(0xFF202124),
+        surfaceVariant = Color(0xFFE9EEF5),
+        onSurfaceVariant = Color(0xFF414852),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Color(0xFFF7F9FC),
+        surfaceContainer = Color(0xFFF0F4F9),
+        surfaceContainerHigh = Color(0xFFE9EEF5),
+        surfaceContainerHighest = Color(0xFFDEE5EF),
+    )
+
+private val DayCarColors =
+    AutoCarColors.copy(
+        red = Color(0xFFB3261E),
+        green = Color(0xFF137333),
+        blue = Color(0xFF1558B0),
+        yellow = Color(0xFF855100),
+    )
 
 /** The car app host's theme: Android Auto's look (colours, corners) with AARE's car type scale. */
 @Composable
@@ -165,7 +190,7 @@ fun CarHostTheme(
 ) {
     MaterialTheme(colorScheme = if (night) NightScheme else DayScheme, typography = CarTypography, shapes = CarShapes) {
         CompositionLocalProvider(
-            LocalCarColors provides AutoCarColors,
+            LocalCarColors provides (if (night) AutoCarColors else DayCarColors),
             LocalCarDimens provides CarDimens(cardRadius = 24.dp),
             content = content,
         )

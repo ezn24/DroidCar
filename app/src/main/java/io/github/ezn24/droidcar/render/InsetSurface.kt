@@ -54,14 +54,17 @@ class InsetSurface(
                 position(0)
             }
 
-    /** The surface the launcher draws into (innerWidth x innerHeight); null when GL setup failed. */
+    /** The surface the launcher draws into (scaled to the visible area on output); null when GL setup failed. */
     @Volatile var input: Surface? = null
         private set
 
-    fun start(): Surface? {
+    fun start(
+        inputWidth: Int = innerWidth,
+        inputHeight: Int = innerHeight,
+    ): Surface? {
         val ready = CountDownLatch(1)
         handler.post {
-            runCatching { setUp() }.onFailure { log("INSET: GL setup failed - ${it.message}") }
+            runCatching { setUp(inputWidth, inputHeight) }.onFailure { log("INSET: GL setup failed - ${it.message}") }
             ready.countDown()
         }
         ready.await(3, TimeUnit.SECONDS)
@@ -85,7 +88,10 @@ class InsetSurface(
         }
     }
 
-    private fun setUp() {
+    private fun setUp(
+        inputWidth: Int,
+        inputHeight: Int,
+    ) {
         display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize" }
@@ -123,12 +129,42 @@ class InsetSurface(
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        val st = SurfaceTexture(textureId).apply { setDefaultBufferSize(innerWidth, innerHeight) }
+        val st = SurfaceTexture(textureId).apply { setDefaultBufferSize(inputWidth, inputHeight) }
         st.setOnFrameAvailableListener({ draw() }, handler)
         texture = st
         input = Surface(st)
         log("INSET: ${innerWidth}x$innerHeight placed at $left,$top in ${outWidth}x$outHeight")
     }
+
+    private var wallpaperProgram = 0
+    private var wallpaperTexture = 0
+
+    /** Reuse the launcher's small wallpaper bitmap. No bitmap uploads on ordinary video frames. */
+    fun wallpaper(bitmap: android.graphics.Bitmap) {
+        handler.post {
+            if (texture == null || bitmap.isRecycled) return@post
+            if (wallpaperTexture == 0) {
+                wallpaperProgram =
+                    link(
+                        VERTEX,
+                        "precision mediump float; varying vec2 vUv; uniform sampler2D uSrc;" +
+                            "void main(){gl_FragColor=texture2D(uSrc,vec2(vUv.x,1.0-vUv.y));}",
+                    )
+                val ids = IntArray(1)
+                GLES20.glGenTextures(1, ids, 0)
+                wallpaperTexture = ids[0]
+            }
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, wallpaperTexture)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            runCatching { android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0) }
+                .onFailure { log("INSET: wallpaper upload failed") }
+        }
+    }
+
+    private val identity = FloatArray(16).apply { android.opengl.Matrix.setIdentityM(this, 0) }
 
     private fun draw() {
         val st = texture ?: return
@@ -137,8 +173,22 @@ class InsetSurface(
         GLES20.glViewport(0, 0, outWidth, outHeight)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        if (wallpaperTexture != 0) {
+            drawQuad(wallpaperProgram, identity, GLES20.GL_TEXTURE_2D, wallpaperTexture)
+        }
         // GL's origin is bottom-left
         GLES20.glViewport(left, outHeight - top - innerHeight, innerWidth, innerHeight)
+        drawQuad(program, matrix, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        EGLExt.eglPresentationTimeANDROID(display, eglSurface, st.timestamp)
+        EGL14.eglSwapBuffers(display, eglSurface)
+    }
+
+    private fun drawQuad(
+        program: Int,
+        matrix: FloatArray,
+        target: Int,
+        id: Int,
+    ) {
         GLES20.glUseProgram(program)
         val pos = GLES20.glGetAttribLocation(program, "aPos")
         val uv = GLES20.glGetAttribLocation(program, "aUv")
@@ -150,10 +200,8 @@ class InsetSurface(
         GLES20.glEnableVertexAttribArray(uv)
         GLES20.glUniformMatrix4fv(GLES20.glGetUniformLocation(program, "uTex"), 1, false, matrix, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
+        GLES20.glBindTexture(target, id)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-        EGLExt.eglPresentationTimeANDROID(display, eglSurface, st.timestamp)
-        EGL14.eglSwapBuffers(display, eglSurface)
     }
 
     private fun link(

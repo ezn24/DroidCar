@@ -1,6 +1,11 @@
 package io.github.ezn24.droidcar.launcher.settings
 
 import android.content.Context
+import io.github.ezn24.droidcar.airplay.VisibleArea
+import io.github.ezn24.droidcar.assist.AssistantMode
+import io.github.ezn24.droidcar.assist.assistantMode
+import io.github.ezn24.droidcar.launcher.SafetyMode
+import io.github.ezn24.droidcar.launcher.ScreenSafety
 
 /**
  * "Display" panel preferences: resolution scale and target frame rate of the video stream / virtual displays.
@@ -11,8 +16,7 @@ import android.content.Context
  *   the encoder and all virtual displays are created with the size at session setup, so changing it at runtime is meaningless.
  * - Frame rate (30/60): upper bound of the compositor's output cadence, switchable live at runtime.
  *
- * The "effective values" are recorded by SessionController at session setup (activeScalePercent /
- * activeTargetFps); the hero card shows runtime values rather than preference values.
+ * Runtime stats use the active compositor target, limited by the current receiver.
  */
 object DisplayPrefs {
     const val SCALE_MIN = 30
@@ -20,17 +24,52 @@ object DisplayPrefs {
     const val SCALE_STEP = 5
     const val SCALE_DEFAULT = 100
 
-    /** Edges of the car screen the car itself covers, percent of the screen; CarPlay, next connection, per car. */
     const val COVERED_MAX = 30
     const val COVERED_TOP = "covered_top"
     const val COVERED_BOTTOM = "covered_bottom"
     const val COVERED_LEFT = "covered_left"
     const val COVERED_RIGHT = "covered_right"
 
+    internal val safetyKeys =
+        listOf(
+            COVERED_TOP,
+            COVERED_BOTTOM,
+            COVERED_LEFT,
+            COVERED_RIGHT,
+            "corner_tl",
+            "corner_tr",
+            "corner_bl",
+            "corner_br",
+        )
+
+    internal fun safety(context: Context): ScreenSafety {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val v = safetyKeys.map { covered(context, it) }
+        val fallback = if (v.any { it > 0 }) SafetyMode.MANUAL else SafetyMode.AUTO
+        val mode = SafetyMode.entries.getOrNull(prefs.getInt("safety_mode", fallback.ordinal)) ?: fallback
+        return ScreenSafety(mode, VisibleArea.Insets(v[2], v[0], v[3], v[1]), v.drop(4))
+    }
+
+    internal fun safetyMode(
+        context: Context,
+        index: Int,
+    ) {
+        if (index !in SafetyMode.entries.indices || safety(context).mode.ordinal == index) return
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("safety_mode", index)
+            .apply()
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .requestRelayout("screen safety")
+    }
+
+    internal fun maxMargin(side: String) = if (side.startsWith("corner_")) 100 else COVERED_MAX
+
     fun covered(
         context: Context,
         side: String,
-    ): Int = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(side, 0).coerceIn(0, COVERED_MAX)
+    ): Int = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(side, 0).coerceIn(0, maxMargin(side))
 
     fun setCovered(
         context: Context,
@@ -40,8 +79,11 @@ object DisplayPrefs {
         context
             .getSharedPreferences("settings", Context.MODE_PRIVATE)
             .edit()
-            .putInt(side, percent.coerceIn(0, COVERED_MAX))
+            .putInt("safety_mode", SafetyMode.MANUAL.ordinal)
+            .putInt(side, percent.coerceIn(0, maxMargin(side)))
             .apply()
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .requestRelayout("covered edges")
     }
 
     /** Upper limit; the session uses min(this, head unit /info maxFPS), so 60 = follow the head unit. */
@@ -115,6 +157,22 @@ object DisplayPrefs {
             .edit()
             .putBoolean("waitForReconnect", enabled)
             .apply()
+    }
+
+    fun hideNotificationText(context: Context): Boolean =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("hideNotificationText", false)
+
+    fun setHideNotificationText(
+        context: Context,
+        hidden: Boolean,
+    ) {
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("hideNotificationText", hidden)
+            .apply()
+        io.github.ezn24.droidcar.notifications.NotificationBannerController
+            .clear()
     }
 
     fun showCarNotifications(context: Context): Boolean =
@@ -242,26 +300,25 @@ object DisplayPrefs {
             .apply()
     }
 
-    /**
-     * Voice assistant in the car (experimental): default off - it needs an extra mirror of the phone main screen and is reliable only on
-     * ROMs verified on real devices.
-     */
-    fun showAssistOverlay(context: Context): Boolean =
-        context
-            .getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .getBoolean("showAssistOverlay", false)
+    internal fun assistMode(context: Context): AssistantMode {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        return assistantMode(
+            prefs.getString("assistMode", null),
+            if (prefs.contains("showAssistOverlay")) prefs.getBoolean("showAssistOverlay", false) else null,
+        )
+    }
 
-    fun setShowAssistOverlay(
+    internal fun setAssistMode(
         context: Context,
-        enabled: Boolean,
+        mode: AssistantMode,
     ) {
         context
             .getSharedPreferences("settings", Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("showAssistOverlay", enabled)
+            .putString("assistMode", mode.name)
             .apply()
         io.github.ezn24.droidcar.assist.AssistOverlayController
-            .onPrefChanged(context, enabled)
+            .onPrefChanged(context)
     }
 
     /** On some ROMs playback capture is affected by the media stream volume, so global muting is off by default. */

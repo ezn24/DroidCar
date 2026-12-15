@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,11 +73,33 @@ import androidx.compose.ui.unit.dp
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.carapp.LocalCarDimens
 import io.github.ezn24.droidcar.carapp.carClickable
+import io.github.ezn24.droidcar.launcher.VirtualLauncher
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- obstruction tracking
+
+private fun mapInsets() = VirtualLauncher.mapControlInsets()
+
+@Composable
+private fun rememberMapInsets(): io.github.ezn24.droidcar.launcher.ControlInsets {
+    var insets by remember { mutableStateOf(mapInsets()) }
+    DisposableEffect(Unit) {
+        val listener: (Boolean) -> Unit = { insets = mapInsets() }
+        VirtualLauncher.addMapLayoutListener(listener)
+        onDispose { VirtualLauncher.removeMapLayoutListener(listener) }
+    }
+    return insets
+}
+
+@Composable
+private fun Modifier.protectControls(): Modifier {
+    val c = rememberMapInsets()
+    return with(LocalDensity.current) {
+        absolutePadding(c.left.toDp(), c.top.toDp(), c.right.toDp(), c.bottom.toDp())
+    }
+}
 
 /** Bounds (in root px) of the map and of everything floating over it. */
 internal class ObstructionRegistry {
@@ -163,7 +186,7 @@ internal fun MapScaffold(
             LocalPanControl provides PanControl(panMode) { setPan(!panState.value) },
             LocalInCard provides true,
         ) {
-            BoxWithConstraints(Modifier.fillMaxSize().padding(gutter)) {
+            BoxWithConstraints(Modifier.fillMaxSize().protectControls().padding(gutter)) {
                 // obstructsMap() only for a strip that is drawn: its rect goes away with it (an empty strip draws
                 // nothing, so its old position would never be updated or removed).
                 if (!panMode) {
@@ -197,7 +220,7 @@ private fun CompactMapScaffold(
     Box(modifier.fillMaxSize().onGloballyPositioned { registry.map = it.boundsInRoot() }) {
         if (overlay != null) {
             CompositionLocalProvider(LocalObstructions provides registry, LocalInCard provides true) {
-                BoxWithConstraints(Modifier.fillMaxSize().padding(gutter)) { overlay() }
+                BoxWithConstraints(Modifier.fillMaxSize().protectControls().padding(gutter)) { overlay() }
             }
         }
     }
@@ -219,14 +242,17 @@ private fun ReportAreas(
     bottomInsetPx: Float = 0f,
 ) {
     val host = LocalTemplateHost.current
-    LaunchedEffect(registry, host, bottomInsetPx) {
+    val safe = rememberMapInsets()
+    LaunchedEffect(registry, host, bottomInsetPx, safe) {
         var lastVisible: List<Int>? = null
         var lastStable: List<Int>? = null
         snapshotFlow { Triple(registry.map, registry.rects.values.toList(), panState.value) }
             .distinctUntilChanged()
             .collect { (map, rects, pan) ->
                 if (map.width <= 0f || map.height <= 0f) return@collect
-                val whole = MapGeometry.unobstructed(map.toBox(), rects.map { it.toBox() })
+                val protected = Rect(map.left + safe.left, map.top + safe.top, map.right - safe.right, map.bottom - safe.bottom)
+                if (protected.width <= 0f || protected.height <= 0f) return@collect
+                val whole = MapGeometry.unobstructed(protected.toBox(), rects.map { it.toBox() })
                 // never more than a quarter of the free height, so a small card keeps a usable area
                 val inset = bottomInsetPx.coerceIn(0f, maxOf(0f, whole.height / 4f))
                 val free = MapGeometry.Box(whole.left, whole.top, whole.right, whole.bottom - inset)

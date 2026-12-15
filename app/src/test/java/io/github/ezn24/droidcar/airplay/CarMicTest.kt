@@ -29,6 +29,16 @@ class CarMicTest {
                 ),
         )
 
+    @Test fun callOnlyOpusPreservesEncodedBytes() {
+        val car = info(0x70000000, 0x70000000, "telephony")
+        assertNull(CarMic.pickFormat(car))
+        assertEquals(CarMic.TELEPHONY, CarMic.pickFormat(car, call = true)?.audioType)
+        val key = ByteArray(32)
+        val payload = byteArrayOf(1, 2, 3, 4, 5)
+        val wire = CarMic.sealDownlink(key, 1, 960, 2, payload)
+        assertArrayEquals(payload, CarMic.openPacket(key, wire, opus = true))
+    }
+
     @Test fun prefers24kMonoWhenBothDirectionsSupportIt() {
         // catplay issue #15 head unit: input PCM 8/16/24k mono
         val format = CarMic.pickFormat(info(input = 0x54, output = 0x54))
@@ -52,8 +62,8 @@ class CarMicTest {
     @Test fun noSpeechChannelOrNoPcmMonoMeansNoCarMic() {
         assertNull(CarMic.pickFormat(info(input = 0x54, output = 0x54, audioType = "telephony")))
         assertNull(CarMic.pickFormat(info(input = 0, output = 0x54)))
-        // Opus only (0x40000000): not supported yet
-        assertNull(CarMic.pickFormat(info(input = 0x40000000, output = 0x40000000)))
+        assertEquals(CarMic.OPUS_48, CarMic.pickFormat(info(input = 0x70000000, output = 0x70000000))?.bit)
+        assertNull(CarMic.pickFormat(info(input = 0x40000000, output = 0x20000000)))
         assertNull(CarMic.pickFormat(null))
     }
 

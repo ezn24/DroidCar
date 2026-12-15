@@ -70,7 +70,7 @@ object TouchRouter {
     private fun inDockArea(
         px: Int,
         py: Int,
-    ): Boolean = if (VirtualLauncher.dockAtBottom) py >= VirtualLauncher.appHeightPx else px < VirtualLauncher.dockWidthPx
+    ): Boolean = VirtualLauncher.inDock(px, py)
 
     private val dashboardSwipe = DashboardSwipeGesture()
     private val touchReleases = TouchReleaseTracker()
@@ -101,14 +101,11 @@ object TouchRouter {
     @Volatile
     private var coordScaleY = 1f
 
-    /** Our picture inside the stream when the car covers an edge (`airplay/VisibleArea`); null = all of it. */
-    @Volatile
-    private var visible: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null
+    @Volatile internal var reportedArea: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null
+        private set
 
-    /** The covered edges could not be left out after all: the picture fills the stream. */
-    fun clearVisible() {
-        visible = null
-    }
+    @Volatile internal var advisoryArea: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null
+        private set
 
     /** Set at session setup: view (the head unit's advertised display) size -> stream (encode/virtual display) size. */
 
@@ -127,8 +124,10 @@ object TouchRouter {
         streamW: Int,
         streamH: Int,
         visible: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
+        advisory: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
     ) {
-        this.visible = visible
+        reportedArea = visible
+        advisoryArea = advisory
         viewWidth = viewW
         viewHeight = viewH
         coordScaleX = if (viewW > 0) streamW.toFloat() / viewW else 1f
@@ -141,12 +140,18 @@ object TouchRouter {
     ) {
         val contact = touchReleases.accept(report) ?: return
         if (contact.down) KnobFocus.onTouch()
-        val area = visible
-        val streamX = (contact.xPixels * coordScaleX).toInt()
-        val streamY = (contact.yPixels * coordScaleY).toInt()
-        val px = if (area == null) streamX.coerceAtLeast(0) else (streamX - area.left).coerceIn(0, area.width - 1)
-        val py = if (area == null) streamY.coerceAtLeast(0) else (streamY - area.top).coerceIn(0, area.height - 1)
-
+        val baseX = (contact.xPixels * coordScaleX).toInt().coerceAtLeast(0)
+        val baseY = (contact.yPixels * coordScaleY).toInt().coerceAtLeast(0)
+        val manual = io.github.ezn24.droidcar.launcher.VirtualLauncher.manualArea
+        val px = if (manual == null) baseX else (baseX - manual.left).coerceIn(0, manual.width - 1)
+        val py = if (manual == null) baseY else (baseY - manual.top).coerceIn(0, manual.height - 1)
+        if (manual != null &&
+            contact.down &&
+            primarySlot < 0 &&
+            (baseX != px + manual.left || baseY != py + manual.top)
+        ) {
+            ignoredSlots.add(contact.slot)
+        }
         if (contact.slot in ignoredSlots) {
             if (!contact.down) ignoredSlots.remove(contact.slot)
             return
@@ -156,6 +161,14 @@ object TouchRouter {
             return
         }
         if (contact.down && primarySlot < 0) {
+            if (io.github.ezn24.droidcar.launcher.VirtualLauncher
+                    .assistantCancelAt(px, py)
+            ) {
+                ignoredSlots.add(contact.slot)
+                io.github.ezn24.droidcar.assist.AssistOverlayController
+                    .cancelFromCar()
+                return
+            }
             primarySlot = contact.slot
             // (The dock's volume panel used to close on any tap outside the dock here; the media card (DockPopup) closes
             // itself on a tap outside it, and closing it here also swallowed taps on the card, 2026-12-10)
@@ -241,7 +254,7 @@ object TouchRouter {
                 !launcher.mapFullscreen &&
                 !launcher.isLayoutTransitioning() &&
                 splitMapPane?.contains(px.toFloat(), py.toFloat()) != true &&
-                (if (launcher.dockAtBottom) py < launcher.appHeightPx else px >= launcher.dockWidthPx)
+                !launcher.inDock(px, py)
         val gesture =
             dashboardSwipe.update(
                 contact.slot,
@@ -466,14 +479,14 @@ object TouchRouter {
                 localY = if (inDock) py - appH else (py * scale).toInt()
             }
         } else {
-            inDock = px < dockW
+            inDock = launcher.inDock(px, py)
             if (!inDock &&
                 !launcher.assistCoversDashboard &&
                 launcher.mapDisplayId >= 0 &&
                 launcher.mapFullscreen &&
                 launcher.tileSlideFraction <= 0.01f
             ) {
-                val tileX = px - dockW
+                val tileX = px - launcher.appLeftPx
                 val tileVisibleW = if (launcher.mapFullscreen) Int.MAX_VALUE else launcher.mapTileWidth
                 if (tileX in 0 until tileVisibleW) {
                     inDock = false
@@ -490,7 +503,7 @@ object TouchRouter {
                 targetDisplay = if (inDock) launcher.dockDisplayId else launcher.activeAppDisplayId()
                 val scale = if (inDock) 1f else launcher.activeAppScale().coerceAtLeast(1f)
                 scaleOut = scale
-                localX = if (inDock) px else ((px - launcher.displayOriginX(targetDisplay)) * scale).toInt()
+                localX = if (inDock) px - launcher.dockLeftPx else ((px - launcher.displayOriginX(targetDisplay)) * scale).toInt()
                 localY = (py * scale).toInt()
             }
         }
@@ -530,7 +543,7 @@ object TouchRouter {
         if (!inDock && (assistLayer || (pressed && pressedDisplay == launcher.assistDisplayId)) && launcher.assistDisplayId >= 0) {
             targetDisplay = launcher.assistDisplayId
             scaleOut = 1f
-            localX = (if (launcher.dockAtBottom) px else px - dockW).coerceIn(0, launcher.appAreaWidth - 1)
+            localX = (px - launcher.appLeftPx).coerceIn(0, launcher.appAreaWidth - 1)
             localY = py.coerceIn(0, launcher.appAreaHeight - 1)
         }
         if (targetDisplay < 0) {
@@ -625,7 +638,8 @@ object TouchRouter {
             .reset()
         coordScaleX = 1f
         coordScaleY = 1f
-        visible = null
+        reportedArea = null
+        advisoryArea = null
         // The Shizuku service outlives the session: a finger that was down when it ended blocked all taps of the next ones
         // (RAV4, 2026-12-08). May run on the main thread
         Bg.run("touch-release") { releaseHeld() }

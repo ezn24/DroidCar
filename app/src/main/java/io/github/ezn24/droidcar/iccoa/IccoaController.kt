@@ -9,7 +9,6 @@ import io.github.ezn24.droidcar.audio.SystemAudioTap
 import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.input.TouchReports
 import io.github.ezn24.droidcar.input.TouchRouter
-import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.SessionHooks
 import io.github.ezn24.droidcar.video.ProjectionEncoder
@@ -54,9 +53,6 @@ object IccoaController {
         private set
 
     @Volatile var framesSent = 0L
-        private set
-
-    @Volatile var targetFps = 0
         private set
 
     private var missingLogged = false
@@ -239,10 +235,6 @@ object IccoaController {
                 )
             val surface = enc.start() ?: return endConnection("no video encoder")
             encoder = enc
-            targetFps = plan.fps
-            // UIBC touch is already scaled to the stream by the transport: identity mapping here
-            TouchRouter.setCoordinateScale(plan.streamWidth, plan.streamHeight, plan.streamWidth, plan.streamHeight)
-            val density = (420f * minOf(plan.streamWidth, plan.streamHeight) / 540f).toInt().coerceIn(120, 1680)
             val w = plan.streamWidth
             val h = plan.streamHeight
             Bg.run("iccoa-displays") {
@@ -250,8 +242,8 @@ object IccoaController {
                     io.github.ezn24.droidcar.cars.KnownCars
                         .selectCar(ctx, it.address, it.name)
                 }
-                val src = HiddenDisplaySource(ctx, log)
-                if (!src.attach(surface, w, h, density)) {
+                val src = HiddenDisplaySource(ctx, log, plan.fps)
+                if (!src.attachFixed(surface, w, h)) {
                     src.release()
                     main.post { endConnection("virtual displays failed (is Shizuku ready?)") }
                     return@run
@@ -263,7 +255,7 @@ object IccoaController {
                     }
                     source = src
                     streaming = true
-                    ScreenDimmer.setSessionActive(true)
+                    SessionController.projectionScreenStarted(ctx)
                     SessionHooks.onConnected(ctx)
                     connectingTo?.let {
                         io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
@@ -387,7 +379,7 @@ object IccoaController {
         }
         if (wasStreaming) {
             TouchRouter.reset()
-            ScreenDimmer.setSessionActive(false)
+            SessionController.projectionScreenStopped()
             app?.let { SessionHooks.onDisconnected(it) }
         }
         if (hadSession) log("ICCOA: connection ended - $reason")

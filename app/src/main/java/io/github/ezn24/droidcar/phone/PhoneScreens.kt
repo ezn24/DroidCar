@@ -739,7 +739,7 @@ private fun CarPage(
                     menuRow(model, SettingsMenus.DOCK),
                     menuRow(model, SettingsMenus.WALLPAPER),
                     { s -> AssistiveDotSizeRow(s) },
-                    { s -> NotificationAppsRow(s) },
+                    { s -> NotificationAppsRow(model, s) },
                     { s -> AssistOverlayRow(s) },
                 ),
             )

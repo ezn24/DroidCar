@@ -14,6 +14,9 @@ internal enum class HeadUnitProfile {
     CARLINKIT,
     ;
 
+    /** FA85 accepted 100 ms on the same bike and display UUID in issue #1. */
+    fun screenLatencyMs(alternate: Boolean): Long = if (!alternate && this == CFMOTO_FA85) 100L else 25L
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(

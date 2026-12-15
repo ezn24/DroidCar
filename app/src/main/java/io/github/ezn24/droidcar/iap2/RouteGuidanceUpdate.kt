@@ -123,6 +123,7 @@ object RouteGuidanceUpdate {
         val maneuverIndexes: List<Int> = emptyList(),
         val laneIndex: Int? = null,
         val laneGuidanceShowing: Boolean? = null,
+        val clearDestination: Boolean = false,
     )
 
     /** Display component IDs from 0x5200 param 0 (empty: the accessory named none, e.g. WinPlay). */
@@ -142,7 +143,7 @@ object RouteGuidanceUpdate {
         if (route.state == ROUTE_SET) {
             parts += Iap2Csm.u8(2, route.maneuverState)
             if (route.currentRoad.isNotEmpty()) parts += Iap2Csm.string(3, clean(route.currentRoad))
-            if (route.destination.isNotEmpty()) parts += Iap2Csm.string(4, clean(route.destination))
+            if (route.destination.isNotEmpty() || route.clearDestination) parts += Iap2Csm.string(4, clean(route.destination))
             route.etaEpochSeconds?.let { parts += Iap2Csm.param(5, u64(it)) }
             route.timeRemainingSeconds?.let { parts += Iap2Csm.param(6, u64(it)) }
             route.remaining?.let {

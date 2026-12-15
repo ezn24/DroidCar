@@ -101,6 +101,8 @@ object SessionHooks {
      */
     fun onConnected(context: Context) {
         connectedFired = true
+        io.github.ezn24.droidcar.audio.MusicInterruption
+            .start(context)
         val app = context.applicationContext
         io.github.ezn24.droidcar.bt.CarPlayRepair.restore(
             app,
@@ -138,6 +140,8 @@ object SessionHooks {
     fun onDisconnected(context: Context) {
         if (!connectedFired) return
         connectedFired = false
+        io.github.ezn24.droidcar.audio.MusicInterruption
+            .stop()
         // Music that played to the car must not carry on from the phone speaker (user request 2026-11-27)
         io.github.ezn24.droidcar.SessionController
             .pauseMusicAfterSession()

@@ -56,6 +56,28 @@ object VisibleArea {
         return if (usable(rect, width, height)) rect else Rect(0, 0, width, height)
     }
 
+    /** Some GM displays permit decorative content outside the safe area, including the curved CT5. */
+    internal fun advisory(
+        info: Map<*, *>?,
+        display: Map<*, *>?,
+        width: Int,
+        height: Int,
+    ): Rect? {
+        if (io.github.ezn24.droidcar.HeadUnitProfile
+                .identify(info?.get("manufacturer"), info?.get("model")) !=
+            io.github.ezn24.droidcar.HeadUnitProfile.CADILLAC_A2LL
+        ) {
+            return null
+        }
+        if (width != 1896 || height != 554 || number(display ?: return null, "type") != 110) return null
+        val area = maps(display["viewAreas"]).singleOrNull() ?: return null
+        if (rectOf(area) != Rect(0, 0, width, height)) return null
+        val safe = area["safeArea"] as? Map<*, *> ?: return null
+        if (safe["drawUIOutsideSafeArea"] != true) return null
+        val r = rectOf(safe) ?: return null
+        return r.takeIf { it == Rect(178, 74, 1344, 474) }
+    }
+
     /** [reported] with the manual [insets] applied, in the pixels of a [streamW] x [streamH] stream, all even. */
     fun inStream(
         reported: Rect,
@@ -81,6 +103,24 @@ object VisibleArea {
         val bottom = hidden(height - reported.top - reported.height, insets.bottom, height, streamH)
         val rect = Rect(left, top, (streamW - left - right) / 2 * 2, (streamH - top - bottom) / 2 * 2)
         return if (usable(rect, streamW, streamH)) rect else whole
+    }
+
+    /** The outer transport may already have removed reported edges. Subtract them exactly once. */
+    internal fun manualWithin(
+        visible: Rect?,
+        streamWidth: Int,
+        streamHeight: Int,
+        width: Int,
+        height: Int,
+        insets: Insets,
+    ): Rect {
+        val whole = Rect(0, 0, width, height)
+        val base =
+            visible?.takeIf { it.width == width && it.height == height }
+                ?: return inStream(whole, insets, width, height, width, height)
+        val rect = inStream(base, insets, streamWidth, streamHeight, streamWidth, streamHeight)
+        if (rect.width > width || rect.height > height || rect.left < base.left || rect.top < base.top) return whole
+        return rect.copy(left = rect.left - base.left, top = rect.top - base.top)
     }
 
     private fun evenUp(value: Float): Int = ((kotlin.math.ceil(value - 0.01f).toInt() + 1) / 2) * 2

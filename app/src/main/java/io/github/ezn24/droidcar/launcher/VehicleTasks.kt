@@ -56,3 +56,10 @@ internal fun findMapTask(
     }
     return null
 }
+
+/** Only hand over an unambiguous phone route for the selected navigation package. */
+internal fun phoneRouteTask(
+    snapshot: Map<Int, Map<String, List<String>>>,
+    pkg: String,
+    navigating: Boolean,
+): String? = if (navigating) snapshot[0]?.get(pkg)?.singleOrNull()?.takeIf { it.toIntOrNull() != null } else null

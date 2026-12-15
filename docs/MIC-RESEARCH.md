@@ -199,3 +199,19 @@ recording is empty"):
    4..12 and is unaffected); pinned by a unit test.
 5. Connection IDs are kept below 2^53 (a JS receiver reads plist integers as Number and rounds them, so the salt would
    not match). Not the cause here, kept as a precaution.
+
+## Google assistant on the S24 Ultra (2026-12-15)
+
+The recording history showed two Google HOTWORD sessions (00:40:23 and 00:40:46). Manual input at 00:41:31 used VOICE_RECOGNITION and briefly overlapped another HOTWORD session. Google requested assistant speech focus. This establishes different recording paths but does not establish the output usage of every synthesized reply.
+
+- With recent car microphone PCM on CarPlay or Android Auto, DroidCar can stop Google HOTWORD once and activate Gemini's native microphone on the dedicated assistant display. The car voice key activates the idle microphone directly. Both require a visible, recognized FloatyActivity and a matching task. If the layout is unknown the button is left alone. Check the ASSIST voice handoff log for source 6 on device 25. The wake phrase itself still uses the phone. No handoff while a normal recorder is visible for Google or a call is active.
+- All four media senders can take the separate USAGE_ASSISTANT loopback. CarPlay prefers the live speech downlink when available. Otherwise the mono reply is mixed into stereo after music ducking. Check for non-silent assistant PCM in the log and verify speaker output separately.
+- The cancel button closes the system assistant and checks for a remaining Google overlay before removing its task. Test with both Dock sides and check that the map underneath receives no tap.
+
+These changes need receiver validation. Android and assistant versions may handle the voice key differently.
+
+## EntryEVO and other Opus receivers (issue 8)
+
+CarPlay keeps existing speech PCM negotiation. If PCM is unavailable, both directions must advertise bit 30 for 48 kHz mono Opus. Calls can negotiate telephony on these receivers. The session uses raw 20 ms Opus packets with RTP timestamps advancing by 960. Android MediaCodec handles encoding and decoding. No PCM byte swap is applied to the compressed payload. A missing first decoded packet stops injection.
+
+Verify microphone and far-end voice separately. Check the negotiated type and format, packets, downlink and call frames. An active call notification alone does not prove cellular audio can be captured or injected. This path uses the existing Android communication audio policy, not a modem audio bridge. No EntryEVO hardware validation yet.

@@ -1633,18 +1633,9 @@ class MainActivity : AppCompatActivity() {
         if (sent < lastSentFrames) lastSentFrames = sent
         val fps = sent - lastSentFrames
         lastSentFrames = sent
-        heroStats.text =
-            if (onCarLife || onIccoa || onAa) {
-                val target =
-                    when {
-                        onCarLife -> carLife.targetFps
-                        onIccoa -> iccoa.targetFps
-                        else -> aa.targetFps
-                    }
-                UiStrings.format(R.string.stream_stats, 100, fps, target)
-            } else {
-                UiStrings.format(R.string.stream_stats, SessionController.activeScalePercent, fps, SessionController.activeTargetFps)
-            }
+        val scale = SessionController.activeScalePercent
+        val target = io.github.ezn24.droidcar.launcher.VirtualLauncher.streamFps ?: return
+        heroStats.text = UiStrings.format(R.string.stream_stats, scale, fps, target)
     }
 
     private fun applyHeroState(s: HeroState) {
@@ -3155,6 +3146,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        ui.carNotifications.isChecked = DisplayPrefs.showCarNotifications(this)
         uiResumed = true
         if (io.github.ezn24.droidcar.util.SessionHooks.isConnected) {
             io.github.ezn24.droidcar.util.SessionHooks

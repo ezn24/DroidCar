@@ -164,4 +164,8 @@ interface ICarInput {
     // Refresh rate the map and media displays request (appended last): the car's frame rate for this session, so a 60 fps
     // car gets a 60 Hz map (they were fixed at 30 Hz for heat and capped the map screen at 30 fps, user report 2026-12-10)
     void setSlowDisplayRefreshRate(float hz);
+
+    // Independent of navigation and telephony. Close the returned reader to restore local routing.
+    ParcelFileDescriptor startAssistantCapture(int sampleRate);
+    void stopAssistantCapture();
 }

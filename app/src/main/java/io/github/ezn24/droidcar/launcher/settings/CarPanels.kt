@@ -8,6 +8,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import io.github.ezn24.droidcar.R
 import io.github.ezn24.droidcar.SessionController
+import io.github.ezn24.droidcar.assist.AssistantMode
 import io.github.ezn24.droidcar.bt.AutoConnectPrefs
 import io.github.ezn24.droidcar.input.TouchRouter
 import io.github.ezn24.droidcar.launcher.AppIcons
@@ -30,6 +31,18 @@ class DockPanelFragment : SettingsPanelFragment() {
         val (scroll, page) = Ios.page(ctx)
         Ios.largeTitle(page, SettingsMenus.titleOf(SettingsMenus.DOCK))
         val size = Ios.group(page)
+        val sides = arrayOf(getString(R.string.dock_status_left), getString(R.string.dock_status_right))
+        val side = Ios.valueAccessory(ctx, sides[if (DockPrefs.rightHandDrive(ctx)) 1 else 0])
+        Ios.row(size, getString(R.string.dock_right), icon = R.drawable.ic_menu_dock, tile = R.color.ios_indigo, accessory = side) {
+            androidx.appcompat.app.AlertDialog
+                .Builder(ctx, R.style.DroidCarAppPicker)
+                .setTitle(R.string.dock_right)
+                .setSingleChoiceItems(sides, if (DockPrefs.rightHandDrive(ctx)) 1 else 0) { dialog, i ->
+                    dialog.dismiss()
+                    side.text = sides[i]
+                    DockPrefs.setRightHandDrive(ctx, i == 1)
+                }.show()
+        }
         // Bar width (50%-100%, step 5): the dock display is sized from it, so a running session rebuilds its car screen (VirtualLauncher.requestRelayout)
         Ios.sliderRow(
             size,
@@ -157,15 +170,12 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                 }
             }
         }
-        Ios.switchRow(
+        Ios.segmentedRow(
             dash,
             getString(R.string.show_assist_overlay),
-            DisplayPrefs.showAssistOverlay(ctx),
-            icon = R.drawable.ic_sparkle,
-            tile = R.color.ios_purple,
-        ) {
-            DisplayPrefs.setShowAssistOverlay(ctx, it)
-        }
+            listOf(getString(R.string.banner_off), getString(R.string.assist_glow), getString(R.string.assist_native)),
+            DisplayPrefs.assistMode(ctx).ordinal,
+        ) { DisplayPrefs.setAssistMode(ctx, AssistantMode.entries[it]) }
         Ios.sliderRow(
             dash,
             getString(R.string.assistive_dot_size),
@@ -176,6 +186,39 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         )
         Ios.footer(page, getString(R.string.dash_layout_note) + "\n" + getString(R.string.chat_mode_note))
 
+        Ios.header(page, getString(R.string.covered_title))
+        val safetyGroup = Ios.group(page)
+        val safety = DisplayPrefs.safety(ctx)
+        Ios.segmentedRow(
+            safetyGroup,
+            getString(R.string.safety_fit),
+            listOf(getString(R.string.car_ui_scale_auto), getString(R.string.safety_manual), getString(R.string.banner_off)),
+            safety.mode.ordinal,
+        ) { DisplayPrefs.safetyMode(ctx, it) }
+        if (safety.mode == io.github.ezn24.droidcar.launcher.SafetyMode.MANUAL) {
+            val labels =
+                listOf(
+                    R.string.covered_top,
+                    R.string.covered_bottom,
+                    R.string.covered_left,
+                    R.string.covered_right,
+                    R.string.corner_tl,
+                    R.string.corner_tr,
+                    R.string.corner_bl,
+                    R.string.corner_br,
+                )
+            DisplayPrefs.safetyKeys.zip(labels).forEach { (key, label) ->
+                Ios.sliderRow(
+                    safetyGroup,
+                    getString(label),
+                    DisplayPrefs.maxMargin(key),
+                    DisplayPrefs.covered(ctx, key),
+                    { "$it%" },
+                    onStop = { DisplayPrefs.setCovered(ctx, key, it) },
+                )
+            }
+        }
+        Ios.footer(page, getString(R.string.covered_note))
         // ---- Picture and encoding ----
         Ios.header(page, getString(R.string.sp_sec_video))
         val video = Ios.group(page)
@@ -195,7 +238,6 @@ class DisplayPanelFragment : SettingsPanelFragment() {
             val fps = if (index == 0) 30 else 60
             DisplayPrefs.setFps(ctx, fps)
             VirtualLauncher.setStreamFps(fps)
-            if (SessionController.videoSender?.isRunning == true) SessionController.activeTargetFps = fps
             hostToast(UiStrings.format(R.string.frame_rate_saved, fps))
         }
         Ios.switchRow(video, getString(R.string.clarity_first), DisplayPrefs.clarityFirst(ctx)) { DisplayPrefs.setClarityFirst(ctx, it) }
@@ -213,7 +255,7 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                 TouchRouter.moveThrottleMs = (it * 8).toLong()
             },
         )
-        val live = SessionController.videoSender?.isRunning == true
+        val live = VirtualLauncher.streamFps != null
         Ios.footer(
             page,
             (
@@ -318,6 +360,33 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         val search = body.findViewById<android.widget.EditText>(R.id.mapPickerSearch)
         val empty = body.findViewById<View>(R.id.mapPickerEmpty)
         val selected = DisplayPrefs.notificationApps(ctx).toMutableSet()
+        val privacy = android.widget.RadioGroup(ctx).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+        val labels = listOf(R.string.banner_full, R.string.banner_app, R.string.banner_off)
+        val current =
+            if (!DisplayPrefs.showCarNotifications(ctx)) {
+                2
+            } else if (DisplayPrefs.hideNotificationText(ctx)) {
+                1
+            } else {
+                0
+            }
+        labels.forEachIndexed { i, label ->
+            val button =
+                android.widget.RadioButton(ctx).apply {
+                    id = View.generateViewId()
+                    setText(label)
+                }
+            privacy.addView(button, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            if (i == current) privacy.check(button.id)
+        }
+        (body as android.widget.LinearLayout).addView(privacy, 0)
+
+        fun savePrivacy() {
+            val mode = privacy.indexOfChild(privacy.findViewById<View>(privacy.checkedRadioButtonId))
+            if (mode in 0..1) DisplayPrefs.setHideNotificationText(ctx, mode == 1)
+            DisplayPrefs.setShowCarNotifications(ctx, mode in 0..1)
+        }
+
         // Selected ones first, for easy checking
         val all = candidates.sortedBy { if (it.component.packageName in selected) 0 else 1 }
         var filtered = all
@@ -386,9 +455,11 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                 .setView(body)
                 .setPositiveButton(R.string.notif_apps_done) { _, _ ->
                     DisplayPrefs.setNotificationApps(ctx, selected)
+                    savePrivacy()
                     onSaved()
                 }.setNeutralButton(R.string.notif_apps_all) { _, _ ->
                     DisplayPrefs.setNotificationApps(ctx, emptySet())
+                    savePrivacy()
                     onSaved()
                 }.create()
         dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

@@ -80,4 +80,12 @@ class VisibleAreaTest {
         assertTrue(r.width in 560..582 && r.height in 260..270)
         assertTrue(listOf(r.left, r.top, r.width, r.height).all { it % 2 == 0 })
     }
+
+    @Test
+    fun manualMarginsOnlyRemoveSpaceBeyondReportedEdges() {
+        val bike = VisibleArea.Rect(0, 224, 800, 1056)
+        val insets = VisibleArea.Insets(left = 5, top = 10)
+        assertEquals(VisibleArea.Rect(40, 0, 760, 1056), VisibleArea.manualWithin(bike, 800, 1280, 800, 1056, insets))
+        assertEquals(VisibleArea.Rect(96, 72, 1824, 648), VisibleArea.manualWithin(null, 1920, 720, 1920, 720, insets))
+    }
 }

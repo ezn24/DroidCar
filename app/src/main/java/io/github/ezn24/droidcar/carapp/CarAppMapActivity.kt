@@ -96,7 +96,12 @@ class CarAppMapActivity : ComponentActivity() {
     private fun updateNight(initial: Boolean) {
         val loc = runtime.carLocation ?: lastKnownLocation()
         val night =
-            CarNight.isNight(loc?.latitude, loc?.longitude, System.currentTimeMillis(), if (initial) null else runtime.ui.night)
+            CarNight.isNight(
+                loc?.latitude,
+                loc?.longitude,
+                System.currentTimeMillis(),
+                if (initial) null else runtime.ui.night,
+            )
         if (!initial && night == runtime.ui.night) return
         runtime.ui.night = night
         SessionController.appendLog(

@@ -33,6 +33,7 @@ data class NavInfo(
     val lanes: List<RouteGuidanceUpdate.Lane> = emptyList(),
     val exitAngle: Int? = null,
     val junctionAngles: List<Int> = emptyList(),
+    val destination: String = "",
 )
 
 /**
@@ -41,6 +42,18 @@ data class NavInfo(
  * left null and simply not sent to the head unit.
  */
 object NavText {
+    private val destinationLabel = Regex("""^(?:destination|目的地|終點|终点)\s*[:：]\s*(.+)$""", RegexOption.IGNORE_CASE)
+
+    internal fun destinationName(texts: List<String>): String =
+        texts
+            .firstNotNullOfOrNull {
+                destinationLabel
+                    .matchEntire(it.trim())
+                    ?.groupValues
+                    ?.get(1)
+                    ?.trim()
+            }.orEmpty()
+
     private val distanceRegex =
         Regex(
             """(\d+(?:[.,]\d+)?)\s*(km|公里|千米|公尺|米|m|miles?|mi|ft|feet|yd|yards?)(?![a-zA-Z])""",
@@ -231,7 +244,7 @@ object NavText {
         var eta: Long? = null
         for (raw in texts) {
             val text = raw.trim()
-            if (text.isEmpty()) continue
+            if (text.isEmpty() || destinationLabel.matches(text)) continue
             val lower = text.lowercase()
             val summary = remainingWords.any { it in lower } || arrivalWords.any { it in lower }
             if (summary || (duration(text) != null && toManeuver != null)) {
@@ -256,6 +269,7 @@ object NavText {
             source = source,
             toManeuver = toManeuver,
             instruction = instruction,
+            destination = destinationName(texts),
             maneuverType = maneuver(instruction),
             afterRoad = afterRoad(instruction),
             remaining = remaining,
@@ -349,6 +363,7 @@ object NavText {
             source = source,
             toManeuver = toManeuver,
             instruction = afterRoad,
+            destination = destinationName(items.map { it.text }),
             maneuverType = null,
             afterRoad = afterRoad,
             currentRoad = currentRoad,

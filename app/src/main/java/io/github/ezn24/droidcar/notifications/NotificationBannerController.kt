@@ -82,7 +82,7 @@ object NotificationBannerController {
         }
         if (notification.visibility == Notification.VISIBILITY_SECRET) return
         val now = android.os.SystemClock.elapsedRealtime()
-        val nextSignature = "${sbn.key}|$title|$text"
+        val nextSignature = if (DisplayPrefs.hideNotificationText(context)) sbn.key else "${sbn.key}|$title|$text"
         if (signature == nextSignature && now - lastPost < 5000) return
         signature = nextSignature
         lastPost = now
@@ -92,7 +92,11 @@ object NotificationBannerController {
             if (token != generation.get()) return@run
             val area = VirtualLauncher.appAreaRect() ?: return@run
             val scale = (minOf(VirtualLauncher.streamWidthPx, VirtualLauncher.streamHeightPx) / 540f).coerceIn(0.5f, 3f)
-            val locked = app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            val redacted =
+                redactBanner(
+                    app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked,
+                    DisplayPrefs.hideNotificationText(app),
+                )
             val pm = app.packageManager
             val label =
                 runCatching { pm.getApplicationInfo(sbn.packageName, 0).loadLabel(pm).toString() }
@@ -106,8 +110,8 @@ object NotificationBannerController {
                     night = WallpaperStore.isNight(app),
                     icon = icon,
                     appName = label,
-                    title = if (locked) UiStrings.text(R.string.new_notification) else title,
-                    body = if (locked) "" else text,
+                    title = if (redacted) UiStrings.text(R.string.new_notification) else title,
+                    body = if (redacted) "" else text,
                     now = UiStrings.text(R.string.notif_now),
                 )
             val width = bitmap.width
@@ -121,6 +125,9 @@ object NotificationBannerController {
             val launch = app.packageManager.getLaunchIntentForPackage(sbn.packageName)?.component
             handler.post {
                 if (token != generation.get() || VirtualLauncher.appContext() == null) return@post
+                if (!DisplayPrefs.showCarNotifications(app)) return@post
+                val locked = app.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+                if (!redacted && redactBanner(locked, DisplayPrefs.hideNotificationText(app))) return@post
                 expiry?.let { handler.removeCallbacks(it) }
                 key = sbn.key
                 component = launch
@@ -268,6 +275,7 @@ object NotificationBannerController {
     }
 
     fun clear() {
+        signature = ""
         generation.incrementAndGet()
         expiry?.let { handler.removeCallbacks(it) }
         animation?.let { handler.removeCallbacks(it) }

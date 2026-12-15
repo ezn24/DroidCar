@@ -6,7 +6,6 @@ import io.github.ezn24.droidcar.SessionController
 import io.github.ezn24.droidcar.capture.HiddenDisplaySource
 import io.github.ezn24.droidcar.input.TouchReports
 import io.github.ezn24.droidcar.input.TouchRouter
-import io.github.ezn24.droidcar.ui.ScreenDimmer
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.SessionHooks
 
@@ -33,7 +32,7 @@ object CarLifeController : CarLifeSession.Events {
 
     @Volatile private var source: HiddenDisplaySource? = null
 
-    @Volatile private var audioThread: Thread? = null
+    @Volatile private var audio: io.github.ezn24.droidcar.audio.SystemAudioTap? = null
 
     @Volatile var enabled = false
         private set
@@ -42,9 +41,6 @@ object CarLifeController : CarLifeSession.Events {
 
     /** Encoded frames handed to the car (hero card frame rate) and the negotiated rate. */
     @Volatile var framesSent = 0L
-        private set
-
-    @Volatile var targetFps = 0
         private set
 
     /** A car is drawing DroidCar right now. */
@@ -171,15 +167,11 @@ object CarLifeController : CarLifeSession.Events {
                 )
             val surface = enc.start() ?: return@run
             encoder = enc
-            // Same density rule as CarPlay: the launcher design scales with the canvas short side (base 540 px = 420 dpi)
-            val density = (420f * minOf(streamWidth, streamHeight) / 540f).toInt().coerceIn(120, 1680)
-            // CarLife touch arrives in stream pixels: identity mapping
-            TouchRouter.setCoordinateScale(streamWidth, streamHeight, streamWidth, streamHeight)
             // CarLife reports no stable car id here: one entry, one settings set
             io.github.ezn24.droidcar.cars.KnownCars
                 .selectCar(ctx, "carlife", "CarLife")
-            val src = HiddenDisplaySource(ctx, log)
-            val ok = src.attach(surface, streamWidth, streamHeight, density)
+            val src = HiddenDisplaySource(ctx, log, fps)
+            val ok = src.attachFixed(surface, streamWidth, streamHeight)
             if (!ok) {
                 log("CARLIFE: virtual displays failed (is Shizuku ready?)")
                 src.release()
@@ -188,9 +180,8 @@ object CarLifeController : CarLifeSession.Events {
                 return@run
             }
             source = src
-            targetFps = fps
             streaming = true
-            ScreenDimmer.setSessionActive(true)
+            SessionController.projectionScreenStarted(ctx)
             SessionHooks.onConnected(ctx)
             io.github.ezn24.droidcar.cars.KnownCars.recordConnected(
                 ctx,
@@ -214,8 +205,9 @@ object CarLifeController : CarLifeSession.Events {
     }
 
     override fun onFrameRate(fps: Int) {
+        io.github.ezn24.droidcar.launcher.VirtualLauncher
+            .receiverFrameRateChanged(fps)
         encoder?.setFrameRate(fps)
-        targetFps = fps
         log("CARLIFE: car asked for $fps fps")
     }
 
@@ -309,7 +301,8 @@ object CarLifeController : CarLifeSession.Events {
     private fun endProjection(reason: String?) {
         val wasStreaming = streaming
         streaming = false
-        stopAudio()
+        audio?.stop()
+        audio = null
         source?.release()
         source = null
         encoder?.stop()
@@ -318,58 +311,20 @@ object CarLifeController : CarLifeSession.Events {
             .unlisten(NAV_LISTENER)
         if (wasStreaming) {
             TouchRouter.reset()
-            ScreenDimmer.setSessionActive(false)
+            SessionController.projectionScreenStopped()
             app?.let { SessionHooks.onDisconnected(it) }
             if (reason != null) log("CARLIFE: projection ended - $reason")
         }
     }
 
     private fun startAudio() {
-        val service =
-            io.github.ezn24.droidcar.shizuku.CarInputClient.service ?: run {
-                log("CARLIFE: no Shizuku service, music stays on the phone")
-                return
-            }
-        val pipe =
-            runCatching { service.startAudioCapture(CarLifeMediaStream.SAMPLE_RATE, CarLifeMediaStream.CHANNELS) }
-                .onFailure { log("CARLIFE: system audio capture unavailable: ${it.message}") }
-                .getOrNull() ?: return
-        audioThread =
-            Thread({
-                val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
-                // 20 ms of 48 kHz stereo 16-bit PCM per media packet
-                val frame = ByteArray(CarLifeMediaStream.SAMPLE_RATE / 50 * CarLifeMediaStream.CHANNELS * 2)
-                var sent = 0L
-                try {
-                    while (streaming && !Thread.currentThread().isInterrupted) {
-                        if (io.github.ezn24.droidcar.audio
-                                .readPcmFrame(input, frame) < 0
-                        ) {
-                            break
-                        }
-                        if (frame.any { it.toInt() != 0 }) {
-                            session?.sendAudio(frame.copyOf())
-                            if (++sent == 1L || sent % 3000 == 0L) log("CARLIFE: music packets sent to the car: $sent")
-                        }
-                    }
-                } catch (_: Throwable) {
-                } finally {
-                    runCatching { input.close() }
-                }
-            }, "carlife-audio").apply {
-                isDaemon = true
-                start()
-            }
-        log("CARLIFE: music goes to the car (system audio capture)")
-    }
-
-    private fun stopAudio() {
-        val t = audioThread ?: return
-        audioThread = null
-        runCatching {
-            io.github.ezn24.droidcar.shizuku.CarInputClient.service
-                ?.stopAudioCapture()
-        }
-        t.interrupt()
+        audio =
+            io.github.ezn24.droidcar.audio
+                .SystemAudioTap(
+                    CarLifeMediaStream.SAMPLE_RATE,
+                    CarLifeMediaStream.CHANNELS,
+                    log,
+                ) { pcm -> session?.sendAudio(pcm) }
+                .also { it.start() }
     }
 }

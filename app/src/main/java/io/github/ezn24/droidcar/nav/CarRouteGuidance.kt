@@ -198,6 +198,7 @@ object CarRouteGuidance {
             exitAngle = next.exitAngle ?: previous.exitAngle.takeIf { same },
             junctionAngles = next.junctionAngles.ifEmpty { previous.junctionAngles.takeIf { same }.orEmpty() },
             lanes = next.lanes,
+            destination = next.destination,
             toManeuver = next.toManeuver ?: previous.toManeuver.takeIf { same },
             instruction = next.instruction.ifEmpty { previous.instruction.takeIf { same }.orEmpty() },
             remaining = next.remaining ?: previous.remaining,
@@ -303,6 +304,10 @@ object CarRouteGuidance {
                 state = RouteGuidanceUpdate.ROUTE_SET,
                 maneuverState = maneuverStateOf(info),
                 currentRoad = info.currentRoad,
+                destination = info.destination,
+                clearDestination =
+                    subscription.lastRoute?.destination?.isNotEmpty() == true &&
+                        info.destination.isBlank(),
                 etaEpochSeconds = info.etaEpochSeconds,
                 timeRemainingSeconds = info.timeRemainingSeconds,
                 remaining = info.remaining,
@@ -333,7 +338,7 @@ object CarRouteGuidance {
             )
         }
         frames += RouteGuidanceUpdate.routeFrame(route, subscription.components)
-        subscription.lastRoute = route
+        subscription.lastRoute = if (route.clearDestination) route.copy(clearDestination = false) else route
         subscription.lastSentAt = now
         subscription.lastManeuver = maneuver
         subscription.lastLanes = info.lanes

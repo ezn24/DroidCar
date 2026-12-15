@@ -20,6 +20,18 @@ import io.github.ezn24.droidcar.launcher.VirtualLauncher
  */
 class MediaListenerService : NotificationListenerService() {
     companion object {
+        private val navigation = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        internal fun navigating(pkg: String) = navigation.containsValue(pkg)
+
+        private fun trackNavigation(sbn: android.service.notification.StatusBarNotification) {
+            if (sbn.isOngoing && sbn.notification.category == android.app.Notification.CATEGORY_NAVIGATION) {
+                navigation[sbn.key] = sbn.packageName
+            } else {
+                navigation.remove(sbn.key)
+            }
+        }
+
         fun componentName(context: android.content.Context): ComponentName = ComponentName(context, MediaListenerService::class.java)
 
         /** Safety re-read of a session's metadata for players that change it without a callback. */
@@ -27,6 +39,7 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) {
+        trackNavigation(sbn)
         io.github.ezn24.droidcar.notifications.NotificationBannerController
             .post(this, sbn)
         // Turn-by-turn for the head unit's cluster (no-op unless a car subscribed to route guidance)
@@ -44,6 +57,7 @@ class MediaListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification) {
         io.github.ezn24.droidcar.notifications.NotificationBannerController
             .remove(sbn.key)
+        navigation.remove(sbn.key)
         io.github.ezn24.droidcar.nav.MapsNotificationSource
             .onRemoved(sbn)
         io.github.ezn24.droidcar.call.CallState
@@ -70,7 +84,9 @@ class MediaListenerService : NotificationListenerService() {
                 .attach(this)
             // A call already in progress when the listener (re)binds
             runCatching {
+                navigation.clear()
                 activeNotifications?.forEach {
+                    trackNavigation(it)
                     io.github.ezn24.droidcar.call.CallState
                         .onPosted(it)
                 }
@@ -82,6 +98,7 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        navigation.clear()
         super.onListenerDisconnected()
         MediaSessionsState.accessGranted = false
         NotificationAccess.markDisconnected()
@@ -95,6 +112,7 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        navigation.clear()
         mainHandler.removeCallbacks(periodicRefresh)
         runCatching { manager.removeOnActiveSessionsChangedListener(sessionListener) }
         MediaSessionsState.publish(null)

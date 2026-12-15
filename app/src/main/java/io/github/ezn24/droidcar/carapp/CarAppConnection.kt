@@ -450,10 +450,24 @@ class CarAppConnection(
         y: Float,
     ) = surfaceCallback?.let { if (apiLevel >= CarAppApiLevels.LEVEL_5) runCatching { it.onClick(x, y) } }
 
+    private val nativeMaps: Boolean get() = info.service.className == "patches.maps.gearslip.NativeCarService"
+
     private fun sendSurface() {
         val cb = surfaceCallback ?: return
         val container = surface ?: return
-        call("onSurfaceAvailable") { cb.onSurfaceAvailable(Bundleable.create(container), it) }
+        if (nativeMaps) {
+            // The patched renderer creates its navigation controller when it receives a surface.
+            // A configuration sent before that can be cached without reaching the controller.
+            call("onSurfaceAvailable", onSuccess = {
+                if (surface === container && surfaceCallback === cb) {
+                    configurationChanged()
+                    io.github.ezn24.droidcar.SessionController
+                        .appendLog("CARAPP: Morphe surface ready, night=${env.night}")
+                }
+            }) { cb.onSurfaceAvailable(Bundleable.create(container), it) }
+        } else {
+            call("onSurfaceAvailable") { cb.onSurfaceAvailable(Bundleable.create(container), it) }
+        }
         if (sessionSurfaceSize == null) sessionSurfaceSize = SurfaceSize(container.width, container.height, container.dpi)
         visibleArea?.let { r -> call("onVisibleAreaChanged") { cb.onVisibleAreaChanged(r, it) } }
         stableArea?.let { r -> call("onStableAreaChanged") { cb.onStableAreaChanged(r, it) } }
@@ -638,6 +652,7 @@ class CarAppConnection(
             densityDpi = (env.densityDpi * densityScale).toInt()
             orientation =
                 if (screenWidthDp >= screenHeightDp) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+            if (nativeMaps) uiMode = (uiMode and Configuration.UI_MODE_TYPE_MASK.inv()) or Configuration.UI_MODE_TYPE_CAR
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                 (if (env.night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
         }

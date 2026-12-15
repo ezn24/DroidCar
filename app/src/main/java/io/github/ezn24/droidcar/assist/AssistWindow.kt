@@ -9,6 +9,7 @@ data class AssistWindow(
     val top: Int = 0,
     val right: Int = 0,
     val bottom: Int = 0,
+    val googleOverlay: Boolean = false,
 ) {
     val hasFrame: Boolean get() = right > left && bottom > top
 }
@@ -58,7 +59,12 @@ fun parseAssistWindow(dump: String): AssistWindow {
                 val (l, t, r, b) = frame.destructured
                 AssistWindow(visible, displayId, taskId, l.toInt(), t.toInt(), r.toInt(), b.toInt())
             }
-        if (visible) return window
+        if (visible) {
+            return window.copy(
+                googleOverlay =
+                    ASSIST_ACTIVITY.containsMatchIn(header) && ("Floaty" in header || "Overlay" in header),
+            )
+        }
         if (fallback == null) fallback = window
     }
     return fallback ?: AssistWindow(false)

@@ -43,9 +43,13 @@ object CarMicController {
          * Do not wind down for "nobody recording" before this time (the voice button just summoned the assistant, which
          * has not opened the mic yet).
          */
-        val graceUntil: Long,
+        @Volatile var graceUntil: Long,
         val reason: String,
     ) {
+        @Volatile var lastPcmAt = 0L
+
+        @Volatile var lastDownlinkAt = 0L
+
         @Volatile var packets = 0
 
         @Volatile var badPackets = 0
@@ -138,9 +142,9 @@ object CarMicController {
             log("CARMIC: plaintext session has no shared key, car microphone unavailable")
             return
         }
-        val format = client.carMicFormat()
+        val format = client.carMicFormat() ?: client.carMicFormat(call = true)
         if (format == null) {
-            log("CARMIC: car /info does not declare speechRecognition PCM mono input - car microphone unavailable")
+            log("CARMIC: car /info has no compatible mono voice format - car microphone unavailable")
             return
         }
         if (refusedBefore()) {
@@ -171,6 +175,9 @@ object CarMicController {
         val now = SystemClock.uptimeMillis()
         if (now - lastPressAt < PRESS_DEBOUNCE_MS) return
         lastPressAt = now
+        val overlay = io.github.ezn24.droidcar.assist.AssistOverlayController
+        val cancelled = overlay.cancelGlow()
+        if (cancelled) return
         if (active != null) {
             stop("voice button pressed again")
             Shell.exec("cmd voiceinteraction hide", timeoutMs = 3_000L)
@@ -179,6 +186,13 @@ object CarMicController {
         val bound = binding
         val started = bound != null && start(bound, "voice button", graceMs = VOICE_BUTTON_GRACE_MS)
         if (!started) log("CARMIC: car microphone unavailable - summoning the assistant anyway (using the phone microphone)")
+        val display = overlay.voiceKeyDisplay()
+        overlay.onAssistRequested()
+        if (display > 0) {
+            val key = Shell.exec("input -d $display keyevent KEYCODE_ASSIST", timeoutMs = 3000L)
+            log("CARMIC: assist key on hidden display=$display ok=${key.ok}")
+            if (key.ok) return
+        }
         val shown = Shell.exec("cmd voiceinteraction show", timeoutMs = 3_000L)
         log("CARMIC: assistant summoned ok=${shown.ok}${if (shown.ok) "" else " (${shown.output.take(80)})"}")
         if (!shown.ok) {
@@ -187,8 +201,6 @@ object CarMicController {
             val key = Shell.exec("input keyevent KEYCODE_ASSIST", timeoutMs = 3_000L)
             log("CARMIC: assistant via assist key ok=${key.ok}")
         }
-        io.github.ezn24.droidcar.assist.AssistOverlayController
-            .onAssistRequested()
     }
 
     private fun refusalPrefs() = SessionController.appContext?.getSharedPreferences("car_mic", android.content.Context.MODE_PRIVATE)
@@ -220,6 +232,10 @@ object CarMicController {
             .filter { it != bound.ownPackage && it != "com.android.shell" && it != "android" }
             .distinct()
     }
+
+    private fun activeCall() =
+        io.github.ezn24.droidcar.call.CallState.current
+            ?.phase == io.github.ezn24.droidcar.call.CallState.Phase.ACTIVE
 
     private fun watchLoop(bound: Binding) {
         var quietSince = 0L
@@ -258,7 +274,16 @@ object CarMicController {
                         log("CARMIC: recording: $logged${if (wanting.isEmpty()) " (map app, stays on the phone microphone)" else ""}")
                     }
                 }
-                if (wanting.isNotEmpty()) {
+                val call = activeCall() && bound.client.carMicFormat(call = true)?.audioType == CarMic.TELEPHONY
+                if (current != null && call && current.info.format.audioType != CarMic.TELEPHONY) {
+                    stop("switching to telephony", current)
+                    continue
+                }
+                if (current != null && current.info.format.audioType == CarMic.TELEPHONY && !call) {
+                    stop("call ended", current)
+                    continue
+                }
+                if (wanting.isNotEmpty() || call) {
                     quietSince = 0L
                     if (current == null && now >= retryAfter) {
                         if (!start(bound, "recording: ${wanting.joinToString()}", graceMs = 0L)) {
@@ -292,7 +317,7 @@ object CarMicController {
         synchronized(lock) { if (active != null) return true }
         val client = bound.client
         if (client.micStreamRefused || refusedBefore()) return false
-        val format = client.carMicFormat() ?: return false
+        val format = client.carMicFormat(call = activeCall()) ?: return false
         val service =
             CarInputClient.service ?: run {
                 log("CARMIC: Shizuku service unavailable, cannot inject microphone")
@@ -348,10 +373,6 @@ object CarMicController {
             isDaemon = true
             start()
         }
-        Thread({ callAudioLoop(session) }, "car-call-audio").apply {
-            isDaemon = true
-            start()
-        }
         val host = client.activeHost?.let { runCatching { InetAddress.getByName(it) }.getOrNull() }
         if (info.carDataPort > 0 && host != null) {
             Thread({ downlinkLoop(session, host) }, "car-mic-tx").apply {
@@ -364,7 +385,25 @@ object CarMicController {
                     "not sending silence keepalive",
             )
         }
-        val arrived = firstPacket.await(FIRST_PACKET_WAIT_MS, TimeUnit.MILLISECONDS)
+        val arrived =
+            try {
+                firstPacket.await(FIRST_PACKET_WAIT_MS, TimeUnit.MILLISECONDS) && session.packets > 0
+            } catch (_: InterruptedException) {
+                stop("microphone startup cancelled", session)
+                Thread.currentThread().interrupt()
+                return false
+            }
+        if (format.opus && !arrived) {
+            stop("no decoded Opus audio", session)
+            return false
+        }
+        if (active !== session) return false
+        if (info.carDataPort > 0 && host != null) {
+            Thread({ callAudioLoop(session) }, "car-call-audio").apply {
+                isDaemon = true
+                start()
+            }
+        }
         log(
             if (arrived) {
                 "CARMIC: OK car microphone arrived (${SystemClock.uptimeMillis() - session.startedAt}ms) - injecting"
@@ -379,6 +418,17 @@ object CarMicController {
      * Downlink silence: one packet every 20ms. The receiver (confirmed on WinPlay) opens the mic only on the first downlink
      * packet of this stream; a real iPhone also sends sound on it when Siri/a call starts.
      */
+    internal fun voiceDownlinkReady(): Boolean {
+        val session = active ?: return false
+        return session.callAudio == null && SystemClock.uptimeMillis() - session.lastDownlinkAt < 150
+    }
+
+    internal fun cancelVoiceGrace() {
+        active?.takeIf { it.reason == "voice button" }?.graceUntil = 0L
+    }
+
+    internal fun micReady() = active?.let { SystemClock.uptimeMillis() - it.lastPcmAt < 400 } == true
+
     private fun downlinkLoop(
         session: Active,
         host: InetAddress,
@@ -390,17 +440,28 @@ object CarMicController {
         var timestamp = 0L
         var counter = 0L
         var next = SystemClock.uptimeMillis()
+        var encoder: VoiceOpus? = null
         try {
+            if (session.info.format.opus) encoder = VoiceOpus(true)
             while (active === session) {
                 val frame =
                     if (session.callAudio?.takeBigEndian(voice) == true) {
                         session.callFrames++
                         voice
+                    } else if (session.callAudio == null && AssistantAudio.takeVoice(voice, session.info.format.sampleRate)) {
+                        voice
                     } else {
                         silence
                     }
-                val wire = CarMic.sealDownlink(session.info.outputKey, sequence, timestamp, counter, frame)
+                val payload = if (encoder == null) frame else encoder.process(frame)
+                if (payload == null) {
+                    next += 20
+                    Thread.sleep((next - SystemClock.uptimeMillis()).coerceAtLeast(1))
+                    continue
+                }
+                val wire = CarMic.sealDownlink(session.info.outputKey, sequence, timestamp, counter, payload)
                 session.socket.send(DatagramPacket(wire, wire.size, host, session.info.carDataPort))
+                session.lastDownlinkAt = SystemClock.uptimeMillis()
                 session.sent++
                 sequence = (sequence + 1) and 0xFFFF
                 timestamp += samples
@@ -410,7 +471,10 @@ object CarMicController {
                 if (wait > 0) Thread.sleep(wait)
             }
         } catch (error: Exception) {
-            if (active === session) log("CARMIC: downlink silence interrupted - ${error.message}")
+            if (active === session) log("CARMIC: downlink interrupted - $error")
+            if (session.info.format.opus) stop("Opus encoder failed", session)
+        } finally {
+            encoder?.close()
         }
     }
 
@@ -486,15 +550,18 @@ object CarMicController {
     ) {
         val buffer = ByteArray(2048)
         val packet = DatagramPacket(buffer, buffer.size)
+        var decoder: VoiceOpus? = null
         try {
+            if (session.info.format.opus) decoder = VoiceOpus(false)
             while (active === session) {
                 try {
+                    packet.length = buffer.size
                     session.socket.receive(packet)
                 } catch (_: SocketTimeoutException) {
                     continue
                 }
-                val pcm = CarMic.openPacket(session.info.inputKey, buffer, packet.length)
-                if (pcm == null) {
+                val payload = CarMic.openPacket(session.info.inputKey, buffer, packet.length, opus = decoder != null)
+                if (payload == null) {
                     session.badPackets++
                     if (session.badPackets <= 3) {
                         log("CARMIC: undecryptable packet len=${packet.length} from=${packet.address} (#${session.badPackets})")
@@ -502,14 +569,18 @@ object CarMicController {
                     if (session.badPackets == 1) diagnoseBadPacket(session, buffer.copyOf(packet.length))
                     continue
                 }
+                val pcm = if (decoder == null) payload else decoder.process(payload) ?: continue
+                session.output.write(pcm)
                 session.packets++
                 firstPacket.countDown()
-                session.output.write(pcm)
+                session.lastPcmAt = SystemClock.uptimeMillis()
             }
         } catch (error: Exception) {
             if (active === session) log("CARMIC: receive ended - ${error.message}")
         } finally {
+            decoder?.close()
             firstPacket.countDown()
+            if (session.info.format.opus) stop("Opus receiver ended", session)
         }
     }
 
@@ -560,8 +631,17 @@ object CarMicController {
     private fun boundSecret(): ByteArray? = binding?.sharedSecret
 
     /** Wind down (any thread; idempotent): close send/receive, remove injection, TEARDOWN the mic stream. */
-    fun stop(reason: String) {
-        val session = synchronized(lock) { active.also { active = null } } ?: return
+    fun stop(reason: String) = stop(reason, null)
+
+    private fun stop(
+        reason: String,
+        expected: Active?,
+    ) {
+        val session =
+            synchronized(lock) {
+                if (expected != null && active !== expected) return
+                active.also { active = null }
+            } ?: return
         runCatching { session.socket.close() }
         runCatching { session.output.close() }
         runCatching { CarInputClient.service?.stopMicInjection() }

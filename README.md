@@ -28,7 +28,7 @@ DroidCar lets an Android phone take the iPhone's place in wireless CarPlay: the 
 
 <p align="center">
   <img src="docs/screenshots/car-gemini-1920x720.png" alt="Gemini on the head unit">
-  <br><sub>Say "Hey Google" and Gemini appears right on the head unit, touch included (experimental)</sub>
+  <br><sub>Native mode with Gemini on the car display (experimental)</sub>
 </p>
 
 ### Map apps
@@ -78,12 +78,16 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
   - If Shizuku is authorized but touch is unavailable, tap **Shizuku** in the connection prerequisites to reconnect the input service.
 - **Maps**: any installed app; patched Google Maps and Waze show their Android Auto car screen ([details](#android-auto-car-screen-for-google-maps-and-waze)).
 - **Dock**: on the side or at the bottom, optionally floating; a media and volume card, and a clock and status icons you can size and place.
+  - In **Car → Dock**, turn on **Side Dock position → Right** to move a side Dock to the right. Bottom Docks stay in place. Changing sides reloads the car screen. The Dashboard preview follows the same Dock and wallpaper settings.
+- **Cluster or HUD** — Enable **Cluster navigation info** on Home to share destinations automatically. A destination name is sent only when the map provides one and the receiver subscribes to route guidance.
+- **Music during calls and voice input** — In **Car → Connection → Automatic music control**, choose system default, lower volume or pause for each. Lowering the media channel can also quiet prompts mixed into it. Pausing needs notification access and a controllable media session.
+- **Notification privacy** — In **Car → Home screen and look → Notifications**, select full content, app only or off. Locked phones always hide banner text.
 - **Motion**: apps open out of their icon and close back into it, like CarPlay.
 - **Per-car settings**: display and connection settings, app size and map size are kept for each car.
 - **Audio and microphone**: playback audio goes to the car without a consent dialog; apps that record use the car's microphone.
 - **Calls**: phone, WhatsApp, Telegram and WeChat calls show on the dashboard with answer / hang-up buttons; internet-call voice plays in the car.
 - **Cluster and HUD**: turn-by-turn guidance, lanes and the current track go to the instrument cluster, HUD or a second cluster screen.
-- **Gemini**: "Hey Google" brings Gemini onto the car screen (experimental).
+- **Voice assistant display** — On the Car screen choose Edge glow, Native or Off. Edge glow responds to the voice key and detected assistant activity without covering the map or taking over touch. Native shows the interactive assistant window on supported phones. The phone’s default assistant handles voice requests in all modes.
 - **Controls**: multi-touch, knob and Home / Back buttons, steering-wheel media keys, an assistive dot.
 - **Car notifications**: CarPlay-style banners, optionally limited to selected apps.
 - **Tablet layouts**: WhatsApp, Telegram, WeChat, ChatGPT, YouTube and others use their tablet layout.

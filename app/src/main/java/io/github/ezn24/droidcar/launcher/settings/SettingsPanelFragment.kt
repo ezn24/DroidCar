@@ -64,12 +64,76 @@ abstract class SettingsPanelFragment : Fragment() {
         }
         list.addItemDecoration(IosRowSeparators(requireContext()))
         list.adapter = adapter
-        SettingsRows.setupIndexBar(this, container.findViewById<LinearLayout>(indexBarId), list) { adapter.rows }
+        val bar = container.findViewById<LinearLayout>(indexBarId)
+        SettingsRows.setupIndexBar(this, bar, list) { adapter.rows }
+        if (VirtualLauncher.curvedListEdge && activity is io.github.ezn24.droidcar.launcher.SettingsActivity &&
+            activity?.display?.displayId == VirtualLauncher.gridDisplayId
+        ) {
+            followSlopedEdge(container, list, bar)
+        }
         val loading = container.findViewById<TextView>(R.id.listLoading)
         loadApps {
             loading.visibility = View.GONE
             onAppsReady()
             adapter.notifyDataSetChanged()
+        }
+    }
+
+    // Keep the list background full width. Padding participates in layout and hit testing,
+    // so scrolling a switch past the curved shoulder moves its tap target with it.
+    private fun followSlopedEdge(
+        container: View,
+        list: RecyclerView,
+        bar: LinearLayout,
+    ) {
+        val scale = VirtualLauncher.gridScale()
+        val original = java.util.WeakHashMap<View, Int>()
+        val pos = IntArray(2)
+
+        fun clearance(view: View): Int {
+            view.getLocationInWindow(pos)
+            val top = (pos[1] / scale).toInt()
+            val below = VirtualLauncher.streamHeightPx - kotlin.math.ceil((pos[1] + view.height) / scale).toInt()
+            val right = VirtualLauncher.controls.band(top, below, VirtualLauncher.slopedEdge).right
+            return kotlin.math.ceil(right * scale).toInt()
+        }
+
+        fun protect(view: View) {
+            val base = original.getOrPut(view) { view.paddingRight }
+            val right = base + clearance(view).coerceAtMost(view.width / 2)
+            if (right != view.paddingRight) view.setPadding(view.paddingLeft, view.paddingTop, right, view.paddingBottom)
+        }
+
+        fun update() {
+            for (i in 0 until list.childCount) protect(list.getChildAt(i))
+        }
+        list.addOnScrollListener(
+            object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(
+                    recyclerView: RecyclerView,
+                    dx: Int,
+                    dy: Int,
+                ) = update()
+            },
+        )
+        list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> update() }
+        // The fixed index stays on the straight side, clear of moving row actions.
+        (bar.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let {
+            it.gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            bar.layoutParams = it
+        }
+        (list.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.marginStart = it.marginEnd
+            it.marginEnd = 0
+            list.layoutParams = it
+        }
+        // Fixed page headings and search controls above the scrolling frame.
+        val root = container as? ViewGroup ?: return
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            if (child.findViewById<View>(list.id) == null) {
+                child.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> protect(v) }
+            }
         }
     }
 

@@ -2,6 +2,11 @@
 
 This file is the working memory of the project: build rules, architecture, protocol facts and every pitfall that has already cost a debugging session. Read the section that covers the code you are about to change before changing it. Items marked "(unverified on a real car)" were only tested on a bench receiver or not at all.
 
+## Cross-protocol changes
+
+- For every projection change check CarPlay, Android Auto, CarLife and ICCOA CarLink. Implement shared behavior once in the launcher, compositor, input, session hooks or audio layer. Check both phone and car controls, live changes, reconnect and cleanup. Cover the shared rule and protocol-specific limits in tests.
+- Pass the negotiated receiver rate to HiddenDisplaySource. Keep wire formats, codec profiles, timing requirements and car-specific workarounds scoped to their transport. Document any features a transport cannot represent. Never assume a CarPlay connection or reuse its receiver state for another protocol.
+
 ## 1. Overview
 
 - DroidCar turns a non-rooted Android phone into a **wireless CarPlay sender** (the iPhone role); Baidu CarLife, ICCOA CarLink and Android Auto are experimental second protocols on the same launcher (`docs/MULTI-PROTOCOL.md`). Reference devices: Honor Magic7 Pro, Samsung S24 (current daily test phone). Bench receivers: ChairPlay (main CarPlay bench, cluster screen + knob), DiPlay on a Redmi K40, WinPlay (Windows), CarPlayStation (Windows); Android Auto: Google's Desktop Head Unit and AARE's desktop head unit over `adb forward tcp:5277 localabstract:aare_hu` (the bench socket opens only in debug builds or after `adb shell setprop debug.droidcar.aa_bench 1`, since 2026-11-30); CarLife: carlife_pc_tool (LAN). Real cars: Audi MIB3 (MMI 3315, 6318, 9310, 4xxx), BMW, GM, VW MIB3, Ford, Cadillac CT5.
@@ -555,12 +560,11 @@ Ported from `zz85/cardeck` be86bb9 / a03afde (tested on smartBox-136F) by cherry
 - Portrait grid rows adapt (`GridActivity.computeCellMetrics()`): rows = `usableH / (cellW x 1.25)` clamped 3-6. Landscape still 3; portrait 648x1241 -> 6 rows (~154x193 cells). Page capacity = `COLUMNS x rows` (runtime field). Verify with "Show layout bounds" screenshots.
 - Grid cells are `isFocusable=true` with `foreground=focus_ring` for DPAD.
 
-### Voice assistant (Gemini)
+### Voice assistant
 
-- Gemini overlay is a normal Activity (`googlequicksearchbox/...FloatyActivity`, `ty=BASE_APPLICATION`) opened on the focused display. "Hey Google" usually lands on the phone; `am display move-stack <task> <gridDisplay>` moves it to the car (native, touchable). Mirror cropping was tried and dropped.
-- Mic detection only via AppOps: Google app `RECORD_AUDIO` / `RECORD_AUDIO_HOTWORD` (UserService `isAssistantListening`, shell has WATCH_APPOPS). `AudioRecordingCallback` and shell `getActiveRecordingConfigurations` do not see `src:HOTWORD` (S24).
-- Close with `am stack remove`, not BACK (BACK collapses it back to the phone with stale text). Tapping blank space on its display lets Gemini end normally.
-- Dashboard / fullscreen map: move the overlay onto the map display (map stays visible, overlay receives taps); otherwise onto the active app display. `tilesSuppressed` (hiding the map tile) was rejected by the user and is only a fallback when moving fails.
+- CarPlay, Android Auto, CarLife and ICCOA route the voice key through CarMicController. Keep provider detection separate from AssistantVisuals. GLOW is the default unless the old switch was explicitly off. Preserve NATIVE as an option. OFF affects presentation only.
+- Glow uses a GL ring without text, a capsule or touch interception. Leave phone overlays on display 0. If the assistant starts on our car display, isolate the task on the transparent assistant display without compositing its texture. Never move unrelated external displays. Mic release does not imply a spoken reply.
+- Detect the default assistant through secure settings and AppOps (Google app RECORD_AUDIO / RECORD_AUDIO_HOTWORD on the S24). Native mode uses the transparent display with a map or app fallback. Gemini FloatyActivity collapses on BACK, so the existing native dismiss path removes the overlay task instead.
 - Gemini may show a portrait screenshot of the phone as screen context; that is Gemini behavior.
 - During a session, `getRealMetrics` for display 0 may return the virtual display size (S24: 2628x1080); use `wm size` for the real phone size.
 

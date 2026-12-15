@@ -1005,6 +1005,7 @@ class AirPlayClient(
                 .needsIphoneForm(infoRoot?.get("manufacturer"), infoRoot?.get("model"))
         val info =
             SetupInfo(
+                advisoryArea = VisibleArea.advisory(infoRoot, display, screenW, screenH),
                 visibleArea = VisibleArea.reported(infoRoot, display, screenW, screenH, ::uuidText),
                 iphoneHevc = needsIphoneHevc,
                 eventPort = portOf(root["eventPort"]),
@@ -1298,6 +1299,7 @@ class AirPlayClient(
         val visibleArea: VisibleArea.Rect = VisibleArea.Rect(0, 0, displayWidth, displayHeight),
         /** The head unit shows only HEVC in the iPhone's form (`HevcConfig.needsIphoneForm`). */
         val iphoneHevc: Boolean = false,
+        val advisoryArea: VisibleArea.Rect? = null,
     )
 
     class AltDisplay(
@@ -1624,6 +1626,10 @@ class AirPlayClient(
 
     internal val diagnostics = ProjectionDiagnostics()
     internal var compatibility: CarCompatibility? = null
+
+    private fun screenProfile() = selectedProfile() ?: HeadUnitProfile.identify(negotiatedInfo?.get("manufacturer"), receiverModel())
+
+    internal fun deferInputUntilScreen() = screenProfile() == HeadUnitProfile.CFMOTO_FA85
 
     internal fun selectedProfile(): HeadUnitProfile? {
         val c = compatibility ?: return null
@@ -2187,7 +2193,6 @@ class AirPlayClient(
                 .apply { allowCoreThreadTimeOut(true) }
 
         /** Screen stream latency (measured value from catplay c2a car_manager). */
-        private const val SCREEN_LATENCY_MS = 25L
 
         /** clientTypeUUID of the iAP DataStream (DiPlay IAP_DATASTREAM_UUID, same as a real iPhone). */
         private const val IAP_DATASTREAM_UUID = "E9459FD0-BCAD-4C45-820F-1E72447EF2F2"
@@ -2392,7 +2397,7 @@ class AirPlayClient(
         private set
 
     /** Microphone format usable in the current /info (null = the head unit declares no speech input path). */
-    fun carMicFormat(): CarMic.Format? = CarMic.pickFormat(negotiatedInfo)
+    fun carMicFormat(call: Boolean = false): CarMic.Format? = CarMic.pickFormat(negotiatedInfo, call)
 
     /**
      * SETUP of the head unit microphone stream: `type=100 audioType=speechRecognition input=true`, with **the UDP port the phone itself
@@ -2417,7 +2422,7 @@ class AirPlayClient(
                                 "type" to CarMic.STREAM_TYPE_MAIN_AUDIO,
                                 "streamConnectionID" to connectionId,
                                 "audioFormat" to format.bit,
-                                "audioType" to CarMic.AUDIO_TYPE_SPEECH,
+                                "audioType" to format.audioType,
                                 "audioLatencyMs" to format.latencyMs.toLong(),
                                 "input" to true,
                                 "dataPort" to localPort.toLong(),
@@ -2444,7 +2449,7 @@ class AirPlayClient(
             }
         log(
             "CARMIC: microphone stream SETUP round trip ${SystemClock.uptimeMillis() - startedAt}ms [$statusLine] " +
-                "format=0x${format.bit.toString(16)} ${format.sampleRate}Hz local port=$localPort",
+                "type=${format.audioType} format=0x${format.bit.toString(16)} ${format.sampleRate}Hz local port=$localPort",
         )
         if (!statusLine.contains("200")) {
             micStreamRefused = true
@@ -2475,7 +2480,7 @@ class AirPlayClient(
                             linkedMapOf<String, Any?>(
                                 "type" to CarMic.STREAM_TYPE_MAIN_AUDIO,
                                 "streamConnectionID" to info.streamConnectionId,
-                                "audioType" to CarMic.AUDIO_TYPE_SPEECH,
+                                "audioType" to info.format.audioType,
                             ),
                         ),
                 ),
@@ -2726,6 +2731,9 @@ class AirPlayClient(
     ): ScreenStreamInfo? {
         val alt = streamType == ALT_SCREEN_STREAM_TYPE
         val label = if (alt) "alt screen" else "main screen"
+        val profile = screenProfile()
+        val latency = profile.screenLatencyMs(alt)
+        log("AIRPLAY: $label profile=$profile latencyMs=$latency")
         // Follows catplay (real-car verified): streamConnectionID = random u64 (+1 to guarantee non-zero)
         val connectionId = java.security.SecureRandom().nextLong() and Long.MAX_VALUE or 1L
         val streamUuid =
@@ -2753,7 +2761,7 @@ class AirPlayClient(
                                 // uuid must be the display UUID declared in the receiver /info displays[] (real cars validate it;
                                 // a random value once made the Audi answer 400 and tear down the session). latencyMs=25 is the catplay measured value.
                                 "uuid" to streamUuid,
-                                "latencyMs" to SCREEN_LATENCY_MS,
+                                "latencyMs" to latency,
                             ),
                         ),
                 ),

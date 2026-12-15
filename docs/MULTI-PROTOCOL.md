@@ -1,5 +1,12 @@
 # Multi-protocol head units
 
+## Shared projection behavior
+
+All four protocols use the same launcher, Dock, preview settings, notification policy, input routing, compositor pacing, music interruption policy and phone screen lifecycle. The user frame-rate setting caps each receiver's negotiated rate. CarPlay scales its encoded frame. For Android Auto, CarLife and ICCOA the launcher scales inside the negotiated frame with matching touch coordinates. Native size without margins requires no extra copy. The three fixed-frame protocols share SystemAudioTap for media gain and ducking.
+
+Keep codecs, link recovery, car-specific workarounds and cluster messages transport-specific. CarLife next-turn information has no destination-name field. Do not substitute a destination for the upcoming road or send iAP2 payloads to other receivers.
+
+
 Goal (user decision 2026-11-26): DroidCar should drive every head-unit projection protocol it can, not only wireless CarPlay.
 The launcher, virtual displays, compositor, encoder and touch routing are protocol-neutral and are reused; each protocol only
 adds its own transport, handshake and stream framing.
@@ -152,3 +159,21 @@ not listen on yet; the tool carries on without it.
   CarPlay streams).
 
 None of this is verified on a CarLife head unit by DroidCar yet.
+
+## Dashboard and screen edges (issues 4 and 1)
+
+The shared launcher uses the short screen edge for the first app page's right swipe. A horizontal drag of 28% or a fast flick of at least 9% returns to the dashboard. The map retains its own pan gestures.
+
+Screen safety is shared by CarPlay, Android Auto, CarLife and ICCOA. Phone and vehicle display settings use the same stored values. Changing the mode or releasing a slider rebuilds the launcher after 600 ms and may close apps. The output frame size stays fixed. Only mandatory exclusions change the canvas and touch origin. Advisory insets reposition controls within the original canvas.
+
+- Auto uses the reported usable rectangle. Only the General Motors A2LL main screen matching issue 4 (1896 × 554, origin 178 × 74, size 1344 × 474) opts into the advisory rectangle when drawing outside is allowed. For this profile only, the right shoulder and slope below the reported top are estimated from the issue photo. App-list controls track row height on scroll. The desktop and media controls use local clearance while map surfaces and wallpaper stay full size. The receiver does not report a contour. Rectangular map guidance keeps the manufacturer inset. The cluster is separate. Other protocols retain their own transport padding.
+- Manual takes the larger of each required edge and the user margin. Each corner radius ranges from 0 to 100% of the shorter screen edge. Corner clearance applies only to overlapping panes. Settings and recent apps keep an opaque full-window backdrop. List rows, the recent-apps header and the floating assistant reserve space at their actual heights. Wide map panes prefer horizontal clearance for manual arcs. The floating dock follows its padded content and the media backdrop keeps its full rounded outline. Dock, app grid, settings, media and hosted map controls avoid these edges. The hosted map surface retains its pane size. Ordinary third-party activities control their own widgets. Existing nonzero edge settings default to Manual.
+- Off ignores launcher insets. A full canvas needs no extra GL pass.
+
+Hosted navigation automatically uses the receiver day/night signal, then local solar elevation, then the clock. The host renders cards and sends the corresponding configuration to the map service. The map provider controls its own tiles.
+
+On hardware check page swipes, all four corner targets, the dock and the map after changing modes and reconnecting. For A2LL check the DISPLAY safety log at 100% and compare the rectangle above. Verify a regular rectangular receiver starts without the extra inset pass.
+
+A selected map with an ongoing navigation notification and a single phone task can move to the map pane when no saved car task is available. The map app controls whether its route survives a display change. Verify with a running route before and after reconnecting.
+
+Only the CarPlay FA85 profile requests 100 ms main-screen latency and sends HID mode commands after the main screen SETUP reply. Compare SETUP, data port, RECORD and first video frame in a new log. The change is experimental.

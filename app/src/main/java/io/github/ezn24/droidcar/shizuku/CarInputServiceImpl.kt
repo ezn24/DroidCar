@@ -509,21 +509,37 @@ class CarInputServiceImpl(
         }
     }
 
-    // ---- Navigation voice loopback (Android Auto guidance channel) ----
-    private var guidancePolicy: Any? = null
-    private var guidanceRecord: android.media.AudioRecord? = null
+    private class VoiceSink(
+        val usage: Int,
+        val label: String,
+    ) {
+        var policy: Any? = null
 
-    /**
-     * Same AudioPolicy loopback as [startCallCapture], matching USAGE_ASSISTANCE_NAVIGATION_GUIDANCE: the mix takes the
-     * map apps' spoken directions out of the REMOTE_SUBMIX system capture and off the phone speaker and hands them to us.
-     */
-    @SuppressLint("MissingPermission", "WrongConstant")
-    @Synchronized
+        @Volatile var record: android.media.AudioRecord? = null
+    }
+
+    private val guidance = VoiceSink(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, "guidance")
+    private val assistant = VoiceSink(android.media.AudioAttributes.USAGE_ASSISTANT, "assistant")
+
     override fun startGuidanceCapture(
         sampleRate: Int,
         channels: Int,
+    ) = startLoopback(guidance, sampleRate, channels)
+
+    override fun stopGuidanceCapture() = stopLoopback(guidance)
+
+    override fun startAssistantCapture(sampleRate: Int) = startLoopback(assistant, sampleRate, 1)
+
+    override fun stopAssistantCapture() = stopLoopback(assistant)
+
+    @SuppressLint("MissingPermission", "WrongConstant")
+    @Synchronized
+    private fun startLoopback(
+        sink: VoiceSink,
+        sampleRate: Int,
+        channels: Int,
     ): android.os.ParcelFileDescriptor? {
-        stopGuidanceCapture()
+        stopLoopback(sink)
         if (sampleRate !in 8_000..48_000 || channels !in 1..2) return null
         val identity = android.os.Binder.clearCallingIdentity()
         var policy: Any? = null
@@ -539,7 +555,7 @@ class CarInputServiceImpl(
             val attrs =
                 android.media.AudioAttributes
                     .Builder()
-                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(sink.usage)
                     .build()
             ruleBuilderClass
                 .getMethod("addRule", android.media.AudioAttributes::class.java, Int::class.java)
@@ -597,39 +613,40 @@ class CarInputServiceImpl(
             record = builder.setBufferSizeInBytes(maxOf(minimum, 4096) * 2).build()
             check(record.state == android.media.AudioRecord.STATE_INITIALIZED) { "record sink not initialized" }
             record.startRecording()
+            check(record.recordingState == android.media.AudioRecord.RECORDSTATE_RECORDING)
             val pipe = android.os.ParcelFileDescriptor.createPipe()
-            guidancePolicy = policy
-            guidanceRecord = record
+            sink.policy = policy
+            sink.record = record
             val activeRecord: android.media.AudioRecord = record
             val writer = pipe[1]
             Thread({
                 try {
                     android.os.ParcelFileDescriptor.AutoCloseOutputStream(writer).use { output ->
                         val pcm = ByteArray(sampleRate / 50 * 2 * channels)
-                        while (guidanceRecord === activeRecord) {
+                        while (sink.record === activeRecord) {
                             val read = activeRecord.read(pcm, 0, pcm.size)
                             if (read < 0) break
                             if (read > 0) output.write(pcm, 0, read)
                         }
                     }
                 } catch (error: Exception) {
-                    fileLog("guidance capture pipe ended: ${error.message}")
+                    fileLog("${sink.label} capture pipe ended: ${error.message}")
                 } finally {
                     // App closed the pipe / died: the directions go back to the phone (and the system capture) at once
                     synchronized(this) {
-                        if (guidanceRecord === activeRecord) stopGuidanceCapture()
+                        if (sink.record === activeRecord) stopLoopback(sink)
                     }
                 }
-            }, "shell-guidance-capture").apply {
+            }, "shell-${sink.label}-capture").apply {
                 isDaemon = true
                 start()
             }
-            fileLog("guidance capture started: ${sampleRate}Hz ${channels}ch")
+            fileLog("${sink.label} capture started: ${sampleRate}Hz ${channels}ch")
             pipe[0]
         } catch (error: Throwable) {
             var root: Throwable = error
             while (root.cause != null && root.cause !== root) root = root.cause!!
-            fileLog("guidance capture failed: ${root.javaClass.name}: ${root.message}")
+            fileLog("${sink.label} capture failed: ${root.javaClass.name}: ${root.message}")
             runCatching { record?.release() }
             policy?.let { p ->
                 runCatching {
@@ -645,11 +662,11 @@ class CarInputServiceImpl(
     }
 
     @Synchronized
-    override fun stopGuidanceCapture() {
-        val record = guidanceRecord
-        val policy = guidancePolicy
-        guidanceRecord = null
-        guidancePolicy = null
+    private fun stopLoopback(sink: VoiceSink) {
+        val record = sink.record
+        val policy = sink.policy
+        sink.record = null
+        sink.policy = null
         runCatching { record?.stop() }
         runCatching { record?.release() }
         if (policy != null) {
@@ -659,7 +676,7 @@ class CarInputServiceImpl(
                     .getMethod("unregisterAudioPolicy", Class.forName("android.media.audiopolicy.AudioPolicy"))
                     .invoke(audioManager, policy)
             }
-            fileLog("guidance capture stopped")
+            fileLog("${sink.label} capture stopped")
         }
     }
 
@@ -1920,22 +1937,54 @@ class CarInputServiceImpl(
         shellContext.getSystemService(android.app.AppOpsManager::class.java)
     }
 
+    private var assistantPackages = ASSISTANT_PACKAGES
+    private var nextAssistantCheck = 0L
+
+    /** Respect changes of the system assistant without querying settings on every microphone sample. */
+    @Synchronized
+    private fun activeAssistantPackages(): List<String> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < nextAssistantCheck) return assistantPackages
+        nextAssistantCheck = now + 15_000L
+        val pkg =
+            runCatching {
+                val resolver = context.contentResolver
+                val service =
+                    android.provider.Settings.Secure
+                        .getString(resolver, "voice_interaction_service")
+                        ?.takeIf { it.isNotBlank() } ?: android.provider.Settings.Secure
+                        .getString(resolver, "assistant")
+                service?.let {
+                    android.content.ComponentName
+                        .unflattenFromString(it)
+                        ?.packageName
+                }
+            }.getOrNull()
+        assistantPackages = if (pkg == null || pkg in ASSISTANT_PACKAGES) ASSISTANT_PACKAGES else listOf(pkg)
+        synchronized(assistantUids) { assistantUids.clear() }
+        return assistantPackages
+    }
+
     override fun isAssistantListening(): Boolean =
         try {
             val appOps = assistantAppOps
-            ASSISTANT_PACKAGES.any { pkg ->
-                val uid =
-                    synchronized(assistantUids) {
-                        assistantUids.getOrPut(pkg) {
-                            try {
-                                context.packageManager.getPackageUid(pkg, 0)
-                            } catch (_: Throwable) {
-                                -1
+            val packages = activeAssistantPackages()
+            if (!recorderWatchStarted) startRecorderWatch()
+            // A HOTWORD session may be attributed to an isolated UID rather than the Google app UID.
+            activeRecorders.keys.any { it.substringAfter(':') in packages } ||
+                packages.any { pkg ->
+                    val uid =
+                        synchronized(assistantUids) {
+                            assistantUids.getOrPut(pkg) {
+                                try {
+                                    context.packageManager.getPackageUid(pkg, 0)
+                                } catch (_: Throwable) {
+                                    -1
+                                }
                             }
                         }
-                    }
-                uid >= 0 && ASSISTANT_MIC_OPS.any { op -> runCatching { appOps.isOpActive(op, uid, pkg) }.getOrDefault(false) }
-            }
+                    uid >= 0 && ASSISTANT_MIC_OPS.any { op -> runCatching { appOps.isOpActive(op, uid, pkg) }.getOrDefault(false) }
+                }
         } catch (t: Throwable) {
             fileLog("isAssistantListening failed: $t")
             false

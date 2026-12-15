@@ -14,10 +14,16 @@ object CarMic {
         val bit: Long,
         val sampleRate: Int,
         val latencyMs: Int,
-    )
+        val audioType: String = AUDIO_TYPE_SPEECH,
+    ) {
+        val opus: Boolean get() = bit == OPUS_48
+    }
+
+    const val OPUS_48 = 0x40000000L
+    const val TELEPHONY = "telephony"
 
     /**
-     * PCM mono only (Opus would need a separate decoder; not done yet). 24k is preferred, as commonly used by Siri:
+     * Prefer PCM mono over compressed audio. 24k is preferred, as commonly used by Siri:
      * AirPlay format bits bit2/4/6/8/14 = 8k/16k/24k/32k/48k mono 16-bit
      * (DiPlay PR #898 measured 0x154 = 8/16/24/32k mono, 0x4000 = 48k mono).
      */
@@ -39,27 +45,44 @@ object CarMic {
      * **the uplink and downlink share one format** (the head unit builds the bidirectional stream from a single audioFormat), so take input intersected with output;
      * if the head unit declares no output bits, only input counts. Returns null = no usable speech input path.
      */
-    fun pickFormat(info: Map<*, *>?): Format? {
+    fun pickFormat(
+        info: Map<*, *>?,
+        call: Boolean = false,
+    ): Format? {
+        val speech = select(info, AUDIO_TYPE_SPEECH)
+        if (!call || speech?.opus == false) return speech
+        return select(info, TELEPHONY) ?: speech
+    }
+
+    private fun select(
+        info: Map<*, *>?,
+        audioType: String,
+    ): Format? {
         val formats = (info?.get("audioFormats") as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
         val speech =
             formats.firstOrNull {
                 (it["type"] as? Number)?.toLong() == STREAM_TYPE_MAIN_AUDIO &&
-                    (it["audioType"] as? String).equals(AUDIO_TYPE_SPEECH, ignoreCase = true)
+                    (it["audioType"] as? String).equals(audioType, ignoreCase = true)
             } ?: return null
         val input = (speech["audioInputFormats"] as? Number)?.toLong() ?: 0L
         if (input == 0L) return null
         val output = (speech["audioOutputFormats"] as? Number)?.toLong() ?: 0L
         val usable = if (output != 0L) input and output else input
-        val chosen = PCM_MONO_PREFERENCE.firstOrNull { (bit, _) -> usable and bit != 0L } ?: return null
-        return Format(chosen.first, chosen.second, latencyMs(info))
+        val chosen =
+            PCM_MONO_PREFERENCE.firstOrNull { (bit, _) -> usable and bit != 0L }
+                ?: if (usable and OPUS_48 != 0L && output and OPUS_48 != 0L) OPUS_48 to 48_000 else return null
+        return Format(chosen.first, chosen.second, latencyMs(info, audioType), audioType)
     }
 
-    private fun latencyMs(info: Map<*, *>?): Int {
+    private fun latencyMs(
+        info: Map<*, *>?,
+        audioType: String,
+    ): Int {
         val latencies = (info?.get("audioLatencies") as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
         val entry =
             latencies.firstOrNull {
                 (it["type"] as? Number)?.toLong() == STREAM_TYPE_MAIN_AUDIO &&
-                    (it["audioType"] as? String).equals(AUDIO_TYPE_SPEECH, ignoreCase = true)
+                    (it["audioType"] as? String).equals(audioType, ignoreCase = true)
             }
         val micros = (entry?.get("inputLatencyMicros") as? Number)?.toLong() ?: return DEFAULT_LATENCY_MS
         return (micros / 1000).toInt().coerceIn(10, 500)
@@ -77,6 +100,7 @@ object CarMic {
         key: ByteArray,
         packet: ByteArray,
         length: Int = packet.size,
+        opus: Boolean = false,
     ): ByteArray? {
         if (length < RTP_HEADER_LEN + TAG_LEN + NONCE_LEN) return null
         // The RTP version bit is not checked: WinPlay's microphone packets use `h.writeUInt16BE(m.seq)` without an offset, so the sequence number is written at bytes 0..1,
@@ -92,6 +116,7 @@ object CarMic {
             } catch (_: Exception) {
                 return null
             }
+        if (opus) return plain
         var i = 0
         while (i + 1 < plain.size) {
             val hi = plain[i]
