@@ -3836,12 +3836,24 @@ object SessionController {
                                     }
 
                                     "changeModes" -> {
-                                        // The head unit requests resource arbitration (e.g. the user tapped the phone on the MMI):
-                                        // reply with modesChanged declaring that the phone holds the main screen/main audio
-                                        appendLog(
-                                            "EVENT: head unit requested changeModes -> replying modesChanged to take over the resources",
-                                        )
-                                        client.takeScreenBack("car changeModes")
+                                        // Resource arbitration from the head unit. params.resources[] has resourceID 1 = main
+                                        // screen, transferType 1 take / 2 untake / 3 borrow / 4 unborrow, from the car's side
+                                        // (CarPlayStation sends "take" to show its own screen). Take / borrow = the car wants
+                                        // the screen: leave it there; untake / unborrow = it gives it back. Without a screen
+                                        // resource the old answer stands (assert the phone's screen) unless the car has it.
+                                        val transfer =
+                                            io.github.ezn24.droidcar.airplay.ModeTransfer
+                                                .screenTransfer(command["params"])
+                                        appendLog("EVENT: head unit changeModes screen transfer=$transfer params=${command["params"]}")
+                                        when (transfer) {
+                                            io.github.ezn24.droidcar.airplay.ModeTransfer.TAKE,
+                                            io.github.ezn24.droidcar.airplay.ModeTransfer.BORROW,
+                                            -> client.yieldScreen("car changeModes $transfer")
+                                            io.github.ezn24.droidcar.airplay.ModeTransfer.UNTAKE,
+                                            io.github.ezn24.droidcar.airplay.ModeTransfer.UNBORROW,
+                                            -> client.takeScreenBack("car changeModes $transfer")
+                                            null -> if (!client.screenHandedToCar) client.takeScreenBack("car changeModes")
+                                        }
                                     }
 
                                     else ->

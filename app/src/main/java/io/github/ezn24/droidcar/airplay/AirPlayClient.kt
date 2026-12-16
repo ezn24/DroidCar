@@ -780,6 +780,19 @@ class AirPlayClient(
         return ui
     }
 
+    /**
+     * The car takes or borrows the main screen (changeModes transferType 1 / 3): confirm it as the car's, so the reclaim
+     * schedule and the next frames leave it there. Answering every changeModes by taking the screen back made the car's
+     * own button and the steering-wheel switch bounce straight back to CarPlay (Jetour T-1, issue #9: ten round trips,
+     * each 8-15 ms after our requestUI).
+     */
+    fun yieldScreen(reason: String): Boolean {
+        val handed = postModes(screenEntity = 2L, screenPermanent = 2L, audioEntity = 2L, audioPermanent = 1L)
+        if (handed) screenHandedToCar = true
+        log("OEM: screen left to the car ($reason) ok=$handed")
+        return handed
+    }
+
     /** The car gives the screen back (its CarPlay button sends requestUI, or it asks with changeModes). */
     fun takeScreenBack(reason: String): Boolean {
         val wasHanded = screenHandedToCar
