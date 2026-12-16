@@ -48,6 +48,7 @@ object AssistOverlayController {
         val deadline: Long,
     ) {
         var idleChecks = 0
+        var lookups = 0
         var scheduled = false
         var task = -1
     }
@@ -106,7 +107,21 @@ object AssistOverlayController {
         display: Int,
     ) {
         request.scheduled = true
-        handler?.postDelayed({ tapMic(request, display, stopping = request.hotword) }, 450L)
+        // 200 ms, then up to MIC_LOOKUPS lookups 150 ms apart while Gemini lays its bar out. A single lookup after a
+        // fixed 450 ms gave up for good when the button was not there yet, and with the two dumps it took ~0.8 s from
+        // the window reaching the car to the tap (ChairPlay, 2026-12-16).
+        handler?.postDelayed({ tapMic(request, display, stopping = request.hotword) }, 200L)
+    }
+
+    private fun lookAgain(
+        request: MicRequest,
+        display: Int,
+        stopping: Boolean,
+    ): Boolean {
+        if (!validRequest(request) || request.lookups >= MIC_LOOKUPS) return false
+        request.lookups++
+        handler?.postDelayed({ tapMic(request, display, stopping) }, 150L)
+        return true
     }
 
     private fun awaitIdle(
@@ -125,21 +140,38 @@ object AssistOverlayController {
         display: Int,
         stopping: Boolean,
     ) {
-        if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) return
-        val tree =
+        if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) {
+            if (pendingMic === request) log("ASSIST: Gemini mic request no longer valid (display=$display)")
+            return
+        }
+        // One shell process for both dumps (each spawn costs ~0.1 s on top of the dump itself).
+        val both =
             Shell.exec(
                 "dumpsys activity FloatyActivity | grep -E 'ACTIVITY |mResumed=true mStopped=false mFinished=false|" +
-                    "View Hierarchy:|^ +[^ ]+\\{[0-9a-f]+ [VGI][^ ]* '",
-                timeoutMs = 1500L,
+                    "View Hierarchy:|^ +[^ ]+\\{[0-9a-f]+ [VGI][^ ]* '; echo $DUMP_SPLIT; dumpsys window windows",
+                timeoutMs = 4000L,
             )
-        val button = geminiMic(tree.output, display)
-        val snapshot = Shell.exec("dumpsys window windows", timeoutMs = 2000L)
-        if (!tree.ok || !snapshot.ok) return
-        val window = parseAssistWindow(snapshot.output)
-        if (!window.visible || !window.googleOverlay || window.taskId != request.task || window.displayId != display) return
+        if (!both.ok) {
+            // A hot phone (thermal 4) can run both dumps past the limit; look again instead of giving up silently.
+            if (!lookAgain(request, display, stopping)) log("ASSIST: Gemini mic lookup gave up (dump exit=${both.exitCode})")
+            return
+        }
+        val tree = both.output.substringBefore(DUMP_SPLIT)
+        val button = geminiMic(tree, display)
+        val window = parseAssistWindow(both.output.substringAfter(DUMP_SPLIT, ""))
+        if (!window.visible || !window.googleOverlay || window.taskId != request.task || window.displayId != display) {
+            if (!lookAgain(request, display, stopping)) {
+                log(
+                    "ASSIST: Gemini mic lookup gave up (window visible=${window.visible} google=${window.googleOverlay} " +
+                        "task=${window.taskId}/${request.task} display=${window.displayId}/$display)",
+                )
+            }
+            return
+        }
         val service = CarInputClient.service ?: return
         val hotword = if (request.hotword) hotwordActive() ?: return else false
         val routes = runCatching { service.recorderRoutes() }.getOrNull() ?: return
+        if (button == null && lookAgain(request, display, stopping)) return
         if (button == null || !allowGeminiTap(routes, hotword, stopping, button.listening)) {
             // Only wait for an idle layout. Never repeat the stop or tap a running recorder.
             if (!stopping && request.hotword && routes.isBlank()) awaitIdle(request, display)
@@ -276,6 +308,10 @@ object AssistOverlayController {
         handler = h
         log("ASSIST: enabled mode=$mode")
         h.post(micWatch)
+        // Build the transparent display ahead of the first request: built on demand it was ready 1.8 s after the
+        // hotword (ChairPlay, 2026-12-16), part of it the display itself. An empty display composes nothing; the
+        // delay keeps it out of the session's start, and the on-demand path stays for when this fails.
+        h.postDelayed({ if (handler === h) VirtualLauncher.ensureAssistDisplay() }, PREBUILD_MS)
     }
 
     /** Called on session detach: restore cards, stop the thread. */
@@ -357,7 +393,7 @@ object AssistOverlayController {
         AssistantAudio.activity()
         if (mode == AssistantMode.OFF) return
         if (mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = false)
-        pendingMic = MicRequest(false, android.os.SystemClock.uptimeMillis() + 5000L)
+        pendingMic = MicRequest(false, android.os.SystemClock.uptimeMillis() + VOICE_KEY_MIC_MS)
         requestedUntil = android.os.SystemClock.uptimeMillis() + REQUEST_WATCH_MS
         h.post {
             if (handler !== h) return@post
@@ -543,6 +579,12 @@ object AssistOverlayController {
     }
 
     private const val MIC_WATCH_MS = 400L
+    private const val MIC_LOOKUPS = 4
+    private const val PREBUILD_MS = 8_000L
+
+    // Gemini reached the car 3.7 s after the voice key on a hot phone (ChairPlay, 2026-12-16); 5 s left no time to tap.
+    private const val VOICE_KEY_MIC_MS = 8_000L
+    private const val DUMP_SPLIT = "===DROIDCAR-SPLIT==="
 
     /** How long a voice-key request waits for the assistant window to appear. */
     private const val REQUEST_WATCH_MS = 6_000L

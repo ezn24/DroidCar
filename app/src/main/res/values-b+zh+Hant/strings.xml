@@ -354,7 +354,7 @@
     <string name="show_assist_overlay">語音助理顯示方式</string>
     <string name="assist_glow">流光</string>
     <string name="assist_native">原生</string>
-    <string name="assist_overlay_note">流光沿螢幕邊緣顯示，不遮擋地圖和音樂控制\n原生模式顯示助理自己的介面（需助理支援）</string>
+    <string name="assist_overlay_note">流光沿螢幕邊緣顯示，不遮擋地圖和音樂控制\n原生模式顯示助理的介面，需助理支援</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">背景應用</string>
     <string name="recent_back">返回</string>

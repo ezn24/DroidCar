@@ -354,7 +354,7 @@
     <string name="show_assist_overlay">语音助手显示方式</string>
     <string name="assist_glow">流光</string>
     <string name="assist_native">原生</string>
-    <string name="assist_overlay_note">流光沿屏幕边缘显示，不遮挡地图和音乐控件\n原生模式显示助手自己的界面（需助手支持）</string>
+    <string name="assist_overlay_note">流光沿屏幕边缘显示，不遮挡地图和音乐控件\n原生模式显示助手的界面，需助手支持</string>
     <string name="new_notification">新通知</string>
     <string name="recent_apps">后台应用</string>
     <string name="recent_back">返回</string>
