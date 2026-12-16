@@ -1166,6 +1166,7 @@ class AirPlayClient(
                     )
                     return@Thread
                 }
+                if (!armsInput()) return@Thread
                 log("AIRPLAY: side channel found HID devices $uuids -> sending hidSetInputMode again (touch may take effect immediately)")
                 uuids.forEach { uuid -> runCatching { sendHidSetInputMode(uuid, mode = 0) } }
             },
@@ -1633,7 +1634,9 @@ class AirPlayClient(
 
     private fun screenProfile() = selectedProfile() ?: HeadUnitProfile.identify(negotiatedInfo?.get("manufacturer"), receiverModel())
 
-    internal fun deferInputUntilScreen() = screenProfile() == HeadUnitProfile.CFMOTO_FA85
+    internal fun armsInput() = screenProfile().armsInput()
+
+    internal fun sendsAudio() = screenProfile().sendsAudio()
 
     internal fun selectedProfile(): HeadUnitProfile? {
         val c = compatibility ?: return null
@@ -2012,6 +2015,13 @@ class AirPlayClient(
             ?.takeIf { it.size == 6 }
             ?.let { raw -> normalizeMacAddress(raw.joinToString(":") { "%02X".format(it) }) }
             ?.let { return it }
+        // Apps get no hardware address since Android 11 and the shell cannot read /sys/class/net/*/address on the S24
+        // (Android 17), so the SETUP went out with the placeholder. An EUI-64 link-local address carries the MAC the
+        // interface uses on this network; slipstream names exactly that MAC on the FA85 (issue #1).
+        val eui64 =
+            (listOfNotNull(local as? Inet6Address) + runCatching { nic.inetAddresses.toList() }.getOrDefault(emptyList()))
+                .firstNotNullOfOrNull { (it as? Inet6Address)?.let(::macFromLinkLocal) }
+        if (eui64 != null) return eui64
         val name = nic.name.takeIf { it.matches(Regex("[A-Za-z0-9_.-]+")) } ?: return null
         val result =
             runCatching {
@@ -3821,6 +3831,19 @@ internal fun disableBluetoothCommand(bluetoothMac: String): Map<String, Any?> =
 private val MAC_ADDRESS_REGEX = Regex("([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
 
 /** First MAC in [text] as upper-case colon form; null for none or the all-zero / Android placeholder. */
+
+/**
+ * The MAC an EUI-64 link-local address was formed from (fe80::XXYY:ZZff:feAA:BBCC, universal/local bit flipped back);
+ * null for privacy or stable-random link-locals, which carry no MAC.
+ */
+internal fun macFromLinkLocal(address: Inet6Address): String? {
+    val b = address.address
+    if (b.size != 16 || b[0] != 0xFE.toByte() || (b[1].toInt() and 0xC0) != 0x80) return null
+    if (b[11] != 0xFF.toByte() || b[12] != 0xFE.toByte()) return null
+    val mac = byteArrayOf((b[8].toInt() xor 0x02).toByte(), b[9], b[10], b[13], b[14], b[15])
+    return normalizeMacAddress(mac.joinToString(":") { "%02X".format(it) })
+}
+
 internal fun normalizeMacAddress(text: String?): String? {
     val found = text?.let { MAC_ADDRESS_REGEX.find(it)?.value } ?: return null
     val mac = found.replace('-', ':').uppercase()

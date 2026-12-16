@@ -1724,8 +1724,10 @@ object SessionController {
         Bg.run("wifi-auto-join") {
             val shellReady =
                 appContext?.let { ShizukuGate.state(it) == ShizukuGate.State.READY } == true
-            // A scoped request holds the FA85 network without changing global Wi-Fi selection.
-            if (shellReady && !isBikeHotspot(wifi.ssid)) {
+            // The FA85 joins like this too (owner's decision 2026-12-16): slipstream, which runs on that bike, switches the
+            // phone's own Wi-Fi to it, while DroidCar's app-scoped network lost the bike 0.25 s after Bluetooth closed in
+            // every attempt of issue #1. The scoped request stays as the fallback.
+            if (shellReady) {
                 if (joinCarWifiSilently(wifi) is WifiCarPlayConnector.JoinResult.Joined) return@run
                 if (connectCancelled) return@run
                 // The hotspot is connected and only the Network channel failed to bind: never fall back to the specifier - that would
@@ -1833,7 +1835,7 @@ object SessionController {
         wifi: Iap2SenderSession.WifiConfiguration,
         shellReady: Boolean,
     ): WifiCarPlayConnector.JoinResult {
-        if (!shellReady || isBikeHotspot(wifi.ssid)) return joinCarWifiSpecifier(wifi)
+        if (!shellReady) return joinCarWifiSpecifier(wifi)
         val silent = joinCarWifiSilently(wifi)
         if (silent is WifiCarPlayConnector.JoinResult.Joined) return silent
         // Hotspot connected but the channel failed to bind: do not go through the dialog-prone specifier (same judgment as in autoJoinCarWifi)
@@ -3865,14 +3867,13 @@ object SessionController {
 
                             // HID input mode arming: /info hidDevices (Audi strings "0"/"1", touch = "1").
                             // display features=0x08 (high-fidelity touch) is declared; without this step the head unit sends no hidSendReport.
-                            fun armInput() {
+                            if (client.armsInput()) {
                                 setup.hidDeviceUuids.forEach { uuid -> client.sendHidSetInputMode(uuid, mode = 0) }
+                            } else {
+                                appendLog("AIRPLAY: no hidSetInputMode for this head unit (it sends touch without it)")
                             }
-                            val deferInput = client.deferInputUntilScreen()
-                            if (!deferInput) armInput()
                             val screen = client.runScreenStream(sessionKey, setup.displayUuid)
                             if (screen != null) {
-                                if (deferInput) armInput()
                                 // Take the address the client actually connected through (it may have been refreshed by mDNS during pairing):
                                 // both the video data port and keepAlive build their sockets from it; an IPv6 endpoint also counts as a
                                 // usable address (EndpointHosts sorts uniformly: IPv4 -> global IPv6 -> link-local IPv6).
@@ -4072,8 +4073,14 @@ object SessionController {
                                     // An audio SETUP failure only loses sound, the video session stays.
                                     // Receivers that take only one RECORD get their sound before it and no cluster stream.
                                     val streamsFirst = client.oneRecord
+                                    val sound = client.sendsAudio()
+                                    if (!sound) {
+                                        appendLog(
+                                            "AIRPLAY: screen only for this head unit, no audio stream (as its working sender does)",
+                                        )
+                                    }
                                     var audioStarted = false
-                                    if (streamsFirst) {
+                                    if (streamsFirst && sound) {
                                         appendLog("AIRPLAY: this head unit takes RECORD once - audio SETUP first")
                                         audioStarted = startAudioChannel(context, client, sessionKey, host)
                                     }
@@ -4138,7 +4145,7 @@ object SessionController {
                                     }
                                     // Audio channel (optional): SETUP type=100 -> UDP RTP push.
                                     // Negotiated after the session is activated (RECORD done); a failure does not affect the main video link.
-                                    if (!streamsFirst) audioStarted = startAudioChannel(context, client, sessionKey, host)
+                                    if (!streamsFirst && sound) audioStarted = startAudioChannel(context, client, sessionKey, host)
                                     // Alternate (cluster) screen: only when /info lists a type-111 display and the SETUP
                                     // reply enabled "altScreen" (ChairPlay AltScreen). Its RECORD rides on the audio one below.
                                     val altStarted =

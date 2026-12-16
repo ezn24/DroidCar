@@ -518,7 +518,22 @@ class Iap2SenderSession(
         // Audi measured: the head unit **accepts but never ACKs** this message (other packets are ACKed within milliseconds), so it
         // must be fire-and-forget,
         // otherwise the retransmit watchdog kills the whole Bluetooth link at +20s (the EA session / touch carrier is lost with it).
-        if (!leftOut(Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER)) {
+        if (cfMotoEarlyAvailability) {
+            // slipstream's answer to the FA85's 0x4301: the phone's language (two letters; "zh-CN" for every phone put a
+            // Chinese prompt on the bike, issue #1) and the wireless CarPlay update, no 0x4E0E.
+            send(
+                Iap2MessageIds.DEVICE_LANGUAGE_UPDATE,
+                Iap2Csm.string(
+                    0,
+                    java.util.Locale
+                        .getDefault()
+                        .language
+                        .ifEmpty { "en" },
+                ),
+            )
+            send(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE, Iap2Csm.u8(0, 1))
+            log("iap2 CFMOTO FA85: tx=0x4e0a/0x4e0d after 0x4301 (slipstream's order)")
+        } else if (!leftOut(Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER)) {
             sendFireAndForget(
                 Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER,
                 Iap2Csm.string(0, bluetoothMac),
@@ -1095,21 +1110,19 @@ class Iap2SenderSession(
     private fun sendDeviceStateGreetings(force: Boolean = false) {
         if (greetingsSent && !force) return
         greetingsSent = true
+        if (cfMotoEarlyAvailability) {
+            // FA85 (issue #1): slipstream, which runs on this bike, sends only the time before 0x4300 and the language
+            // and wireless update after 0x4301 (sizes in its log: 25, then 13 and 11 bytes); no device name, UUID or
+            // transport identifier. The bike lists only 0x4E09 and 0x4300 as messages it takes.
+            send(Iap2MessageIds.DEVICE_TIME_UPDATE, deviceTime())
+            log("iap2 CFMOTO FA85: tx=0x4e0b time only before 0x4300 (slipstream's order)")
+            return
+        }
         val announced = !leftOut(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE)
         if (announced) send(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE, Iap2Csm.u8(0, 1))
         send(Iap2MessageIds.DEVICE_LANGUAGE_UPDATE, Iap2Csm.string(0, "zh-CN"))
         send(Iap2MessageIds.DEVICE_INFORMATION_UPDATE, Iap2Csm.string(0, deviceName))
-        val epochSeconds = System.currentTimeMillis() / 1000L
-        val timezoneMinutes =
-            java.util.TimeZone
-                .getDefault()
-                .getOffset(System.currentTimeMillis()) / 60_000
-        send(
-            Iap2MessageIds.DEVICE_TIME_UPDATE,
-            Iap2Csm.param(0, u64Bytes(epochSeconds)) +
-                Iap2Csm.u16(1, timezoneMinutes and 0xFFFF) +
-                Iap2Csm.u8(2, 0),
-        )
+        send(Iap2MessageIds.DEVICE_TIME_UPDATE, deviceTime())
         send(
             Iap2MessageIds.DEVICE_UUID_UPDATE,
             Iap2Csm.string(0, deviceUuid()),
@@ -1118,6 +1131,17 @@ class Iap2SenderSession(
             "iap2 tx=${if (announced) "0x4e0d/" else ""}0x4e0a/0x4e09/0x4e0b/0x4e0c device status greeting" +
                 " (name=$deviceName mac=$bluetoothMac)",
         )
+    }
+
+    private fun deviceTime(): ByteArray {
+        val epochSeconds = System.currentTimeMillis() / 1000L
+        val timezoneMinutes =
+            java.util.TimeZone
+                .getDefault()
+                .getOffset(System.currentTimeMillis()) / 60_000
+        return Iap2Csm.param(0, u64Bytes(epochSeconds)) +
+            Iap2Csm.u16(1, timezoneMinutes and 0xFFFF) +
+            Iap2Csm.u8(2, 0)
     }
 
     /** Deadline used for staged waits: the smaller of the overall deadline and "wait another millis milliseconds". */
