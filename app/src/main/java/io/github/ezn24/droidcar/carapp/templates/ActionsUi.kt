@@ -25,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -39,6 +41,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -143,6 +146,9 @@ internal fun ActionView(
             look == ActionLook.Header && !titled -> Color.Transparent to scheme.onSurface
             look == ActionLook.Fab -> scheme.primaryContainer to scheme.onPrimaryContainer
             look == ActionLook.Button -> scheme.surfaceContainerHighest to scheme.onSurface
+            // Over a day map Android Auto draws white buttons; the pale container colour of a list row sank into the
+            // light map (Waze on ChairPlay, 2026-12-16). Night keeps the dark container.
+            look == ActionLook.MapStrip && scheme.surface.luminance() > 0.5f -> scheme.surface to scheme.onSurface
             look == ActionLook.MapStrip -> scheme.surfaceContainerHigh to scheme.onSurface
             else -> scheme.surfaceContainerHigh to scheme.onSurface
         }
@@ -181,7 +187,9 @@ internal fun ActionView(
         if (vec != null) {
             Icon(vec, label.plain().ifEmpty { null }, tint = fg, modifier = Modifier.size(iconSize))
         } else if (icon != null) {
-            CarIconView(icon, iconSize, monochromeTint = fg)
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                CarIconView(icon, iconSize, monochromeTint = fg, background = bg)
+            }
         }
         if (titled) {
             if (hasIcon) Spacer(Modifier.width(10.dp))

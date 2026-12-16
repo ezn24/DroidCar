@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -72,11 +73,20 @@ internal fun CarIconView(
     shape: Shape? = null,
     contentDescription: String? = null,
     widthFactor: Float = 1f,
+    background: Color? = null,
 ) {
     if (icon == null) return
     val scheme = MaterialTheme.colorScheme
     val app = LocalTemplateHost.current.appColors
-    val tint: Color? = if (icon.tint.isSet()) icon.tint.resolve(scheme, LocalCarColors.current, LocalContentColor.current, app) else null
+    val asked: Color? = if (icon.tint.isSet()) icon.tint.resolve(scheme, LocalCarColors.current, LocalContentColor.current, app) else null
+    // As Android Auto's host does, an app colour too close to the button it sits on gives way to the button's own content
+    // colour: Waze tints its map buttons light for Android Auto's dark buttons, invisible on our white day buttons.
+    val tint: Color? =
+        if (asked != null && background != null && contrast(asked, background) < MIN_ICON_CONTRAST) {
+            monochromeTint ?: LocalContentColor.current
+        } else {
+            asked
+        }
     when (icon.type) {
         CarIcon.TYPE_CUSTOM -> {
             // wide images (lanes, junctions) get a box [widthFactor] times wider than tall
@@ -273,3 +283,15 @@ private object IconCache {
         cache.put(key, value)
     }
 }
+
+/** WCAG contrast ratio of two opaque colours (1..21). */
+internal fun contrast(
+    a: Color,
+    b: Color,
+): Float {
+    val la = a.luminance() + 0.05f
+    val lb = b.luminance() + 0.05f
+    return maxOf(la, lb) / minOf(la, lb)
+}
+
+private const val MIN_ICON_CONTRAST = 3f
