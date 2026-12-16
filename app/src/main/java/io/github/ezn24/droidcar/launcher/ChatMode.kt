@@ -65,6 +65,8 @@ object ChatMode {
     private var displayScale = 1f
 
     /** Touch injection ratio: stream coordinates -> logical coordinates of that display. */
+    internal fun overrides(display: Int): Boolean = display >= 0 && display == loweredDisplay
+
     fun scaleFor(displayId: Int): Float = if (displayId >= 0 && displayId == loweredDisplay) displayScale else 1f
 
     fun enabled(context: Context): Boolean = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("chatMode", true)
@@ -105,8 +107,8 @@ object ChatMode {
         val resized = displayScale != 1f
         displayScale = 1f
         if (resized) Shell.exec("wm size reset -d $display", timeoutMs = 3_000L)
-        Shell.exec("wm density reset -d $display", timeoutMs = 3_000L)
-        log("CHAT: restored density of display $display")
+        VirtualLauncher.applyAppDensity(display)
+        log("CHAT: restored per-car density of display $display")
     }
 
     /** Session end: the virtual displays are released with it, so only state is cleared. */

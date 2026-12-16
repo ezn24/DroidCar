@@ -2098,6 +2098,7 @@ object VirtualLauncher {
             // Staying shrunk inside the letterbox (see aspectRatio below) is the proper form for a head unit.
             applyIgnoreOrientationRequest(appDisplayId, appHiDisplayId, mapDisplayId, mediaDisplayId)
             applyAppDensity(appDisplayId)
+            if (appHiDisplayId != appDisplayId) applyAppDensity(appHiDisplayId)
             // Widen the letterbox window of portrait apps (default narrow strip -> phone width); restored on disconnect (detach)
             Shell.exec("cmd window set-letterbox-style --aspectRatio $LETTERBOX_ASPECT_RATIO")
             log(
@@ -3804,13 +3805,16 @@ object VirtualLauncher {
             return launchMapOnMapDisplay(component)
         }
         val ctx = appContextRef
-        val wantHi =
+        val requestedHi =
             ctx != null &&
                 appHiDisplayId >= 0 &&
                 SupersamplePrefs.shouldSupersample(ctx, component)
+        // The local IME sees display bounds, not the app's padding. If resizing fails, use the
+        // native app area instead of hiding the keyboard edge behind either side of the Dock.
+        val needsAppBounds = component.className != GridActivity::class.java.name
+        if (requestedHi && needsAppBounds) setHiWide(false)
+        val wantHi = requestedHi && (!needsAppBounds || !hiFullWidth)
         val targetDisplay = if (wantHi) appHiDisplayId else appDisplayId
-        // Another app on the supersampled display gets the app area only, never the strip under the dock
-        if (wantHi && component.packageName != ctx?.packageName) setHiWide(false)
         val firstLatchingLaunch =
             wantHi && component.packageName in LAYOUT_LATCHING_PACKAGES && layoutLatchedPackages.add(component.packageName)
         // Chat mode: before a chat app launches, set the target display to tablet density (it starts directly in two-pane, without
@@ -4203,9 +4207,8 @@ object VirtualLauncher {
      * redraw with their new layout.
      */
     fun onAppSizeChanged() {
-        val display = appDisplayId
-        if (display < 0) return
-        Bg.run("app-density") { applyAppDensity(display) }
+        val displays = listOf(appDisplayId, appHiDisplayId).filter { it >= 0 }.distinct()
+        if (displays.isNotEmpty()) Bg.run("app-density") { displays.forEach(::applyAppDensity) }
     }
 
     /**
@@ -4213,15 +4216,21 @@ object VirtualLauncher {
      * tablet layout). A larger size per car makes them look like a phone in landscape. Set or reset on every connection:
      * a `wm density` override stays with the display's unique id. Pixels and touch are unchanged.
      */
-    private fun applyAppDensity(display: Int) {
-        val auto = appAutoDensity
+    internal fun applyAppDensity(display: Int) {
+        if (ChatMode.overrides(display)) return
+        val auto =
+            when (display) {
+                appDisplayId -> appAutoDensity
+                appHiDisplayId -> hiDensityDpi
+                else -> return
+            }
         if (display < 0 || auto <= 0) return
         val scale =
             appContextRef?.let {
                 io.github.ezn24.droidcar.cars.KnownCars
                     .appScale(it)
             }
-        val want = scale?.let { (auto * it).toInt().coerceIn(120, 640) }?.takeIf { it != auto }
+        val want = AppDensityScale.desiredDensity(auto, scale)
 
         fun current() =
             Regex("""Override density: (\d+)""")

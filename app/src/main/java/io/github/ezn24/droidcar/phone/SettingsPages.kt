@@ -1020,11 +1020,9 @@ private fun displayPage(model: PhoneUiModel): LazyListScope.() -> Unit =
 private fun AppSize() {
     val context = LocalContext.current.applicationContext
     val car =
-        remember {
-            io.github.ezn24.droidcar.cars.KnownCars
-                .selectedCar(context)
-        } ?: return
-    var value by remember {
+        io.github.ezn24.droidcar.cars.KnownCars
+            .selectedCar(context) ?: return
+    var value by remember(car.key) {
         mutableStateOf(
             io.github.ezn24.droidcar.cars.KnownCars
                 .appScale(context, car.key),
