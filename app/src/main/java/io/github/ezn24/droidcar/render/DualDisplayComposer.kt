@@ -1516,7 +1516,8 @@ class DualDisplayComposer(
             val target = altBound ?: return
             if (altSurface == EGL14.EGL_NO_SURFACE) return
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - altLastAt < 1000L / target.fps.coerceIn(1, 60) || target.blocked?.invoke(now) == true) return
+            val altFps = if (AltScreenOutput.shown) target.fps.coerceIn(1, 60) else 1
+            if (now - altLastAt < 1000L / altFps || target.blocked?.invoke(now) == true) return
             altLastAt = now
             if (!EGL14.eglMakeCurrent(display, altSurface, altSurface, context)) return
             val w = target.width
@@ -2407,7 +2408,7 @@ class DualDisplayComposer(
                         (showMediaPane && tileLayout == TileLayout.SPLIT && mediaInput?.hasNewFrame == true)
                 // The alt (cluster) screen shows the map even while the dashboard hides it
                 val altTarget = AltScreenOutput.target
-                val altNew = altTarget != null && mapInput?.hasNewFrame == true
+                val altNew = altTarget != null && AltScreenOutput.shown && mapInput?.hasNewFrame == true
                 val hasNew = mainNew || altNew
                 val now = android.os.SystemClock.uptimeMillis()
                 if (hasNew) lastChangeAt = now

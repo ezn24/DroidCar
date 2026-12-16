@@ -3772,7 +3772,7 @@ object SessionController {
                                             .zoomMap(zoomIn)
                                     }
 
-                                    "showUI", "updateViewArea" -> {
+                                    "showUI", "updateViewArea", "stopUI" -> {
                                         // The receiver chooses what its alternate (cluster) screen shows (ChairPlay AltScreen)
                                         val params = command["params"] as? Map<*, *>
                                         val uuid = params?.get("uuid")?.toString()
@@ -3780,6 +3780,8 @@ object SessionController {
                                             val output = io.github.ezn24.droidcar.render.AltScreenOutput
                                             if (command["type"] == "showUI") {
                                                 output.showUi(params["url"]?.toString().orEmpty())
+                                            } else if (command["type"] == "stopUI") {
+                                                output.stopUi()
                                             } else {
                                                 (params["viewAreaIndex"] as? Number)?.toInt()?.let(output::updateViewArea)
                                             }

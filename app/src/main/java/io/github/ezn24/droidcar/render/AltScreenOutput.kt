@@ -73,6 +73,7 @@ object AltScreenOutput {
     var log: (String) -> Unit = {}
 
     fun set(value: Target?) {
+        if (value == null) shown = false
         target = value
         if (value == null) {
             card = null
@@ -93,8 +94,25 @@ object AltScreenOutput {
         rebuildCard()
     }
 
+    /**
+     * Whether the receiver asked for content on the alt display (`showUI` since the stream started or the last `stopUI`).
+     * Until then the alt stream gets one frame a second: the Jetour T-1 (issue #9) never sent `showUI` in 25 min while
+     * DroidCar drew and encoded the map at 12-20 fps for it, next to a 1920x1080 main stream, and Amap lagged on the car
+     * and the phone alike.
+     */
+    @Volatile
+    var shown = false
+        private set
+
+    /** `stopUI` for the alt display. */
+    fun stopUi() {
+        shown = false
+        log("ALT: stopUI - one frame a second until the next showUI")
+    }
+
     /** `showUI` for the alt display. */
     fun showUi(url: String) {
+        shown = true
         mode =
             when {
                 url.contains("/instructioncard") -> Mode.CARD
