@@ -172,4 +172,8 @@ interface ICarInput {
     // Ids of the virtual displays this service process holds (appended last). The app cannot list private ones
     // (the dock) through its own DisplayManager, so its leftover cleanup asks here.
     int[] heldDisplays();
+
+    // Why the service refused something: its uid and its last internal log lines (appended last). They only went to a
+    // file on the phone that no exported log contains.
+    String recentLog();
 }

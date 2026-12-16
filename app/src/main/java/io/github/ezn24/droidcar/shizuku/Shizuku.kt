@@ -259,6 +259,56 @@ object CarInputClient {
         return service
     }
 
+    @Volatile private var checkedPid = -1
+    private val restartedForDisplays =
+        java.util.concurrent.atomic
+            .AtomicBoolean()
+
+    /**
+     * Once per service process, before a car needs it: can the service create a virtual display at all? On a Pixel 9 Pro XL
+     * (issue #9) one process failed every privileged call for as long as it lived (displays, touch, Bluetooth scan mode),
+     * so two sessions got displays that show the phone's lock screen and take no touch. Such a process is replaced once;
+     * never while it holds displays (a parked map). Background thread.
+     */
+    fun checkDisplays(context: Context) {
+        val svc = awaitReady(context, 10_000L) ?: return
+        if (checkProcess(svc) || !restartedForDisplays.compareAndSet(false, true)) return
+        val held = runCatching { svc.heldDisplays().size }.getOrDefault(0)
+        if (held > 0) {
+            diag("service cannot create displays but still holds $held - not restarted", force = true)
+            return
+        }
+        val pid = runCatching { svc.pid() }.getOrDefault(-1)
+        if (pid <= 0) return
+        diag("service pid=$pid cannot create displays - restarting it", force = true)
+        Shell.exec("kill -9 $pid", 3_000L)
+        Thread.sleep(500) // let the death callback pass before binding again
+        if (service === svc) service = null
+        binding = false
+        bindingSince = 0L
+        lastBindAttemptAt = 0L
+        val fresh = awaitReady(context, 10_000L)
+        diag("restarted service can create displays=${fresh != null && checkProcess(fresh)}", force = true)
+    }
+
+    private fun checkProcess(svc: ICarInput): Boolean {
+        val pid = runCatching { svc.pid() }.getOrDefault(-1)
+        if (pid > 0 && pid == checkedPid) return true
+        val reader = android.media.ImageReader.newInstance(64, 64, android.graphics.PixelFormat.RGBA_8888, 2)
+        try {
+            val id = runCatching { svc.createDisplay("CarPlayProbe", 64, 64, 160, reader.surface, true) }.getOrDefault(-1)
+            if (id < 0) {
+                runCatching { svc.recentLog() }.getOrNull()?.lines()?.forEach { logSink?.invoke("SERVICE: $it") }
+                return false
+            }
+            runCatching { svc.releaseDisplay(id) }
+            checkedPid = pid
+            return true
+        } finally {
+            reader.close()
+        }
+    }
+
     @Volatile
     private var binding = false
 

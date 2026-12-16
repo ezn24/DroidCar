@@ -2124,6 +2124,11 @@ object VirtualLauncher {
                         "appHi=$appHiDisplayId(${appHiWidth}x$appHiHeight @${appHiDensity}dpi scale=x$appScaleFactor) " +
                         "map=$mapDisplayId(${mapDisplayW}x$mapDisplayH) - trusted displays unavailable, fell back to PUBLIC",
                 )
+                // Fallback displays follow the phone's lock screen and may refuse touch (Pixel 9 Pro XL, issue #9, where the
+                // same phone had trusted ones the day before): say why the service refused
+                CarInputClient.service?.let { service ->
+                    runCatching { service.recentLog() }.getOrNull()?.lines()?.forEach { log("SERVICE: $it") }
+                } ?: log("SERVICE: not connected")
             }
             // Media display is optional: on failure keep the control card, and do not let the main session fail along with it
             val mediaBounds = mediaAppBounds()

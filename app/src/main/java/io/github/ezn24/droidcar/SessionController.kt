@@ -1092,8 +1092,13 @@ object SessionController {
             ShizukuGate
                 .state(context)
         ) {
-            ShizukuGate.State.READY ->
+            ShizukuGate.State.READY -> {
                 appendLog("SHIZUKU: ready (touch injection available)")
+                Bg.run("service-check") {
+                    io.github.ezn24.droidcar.shizuku.CarInputClient
+                        .checkDisplays(context.applicationContext)
+                }
+            }
 
             ShizukuGate.State.UNAUTHORIZED -> {
                 appendLog("SHIZUKU: this app is not authorized - a permission request was issued, tap Allow in the dialog and reconnect")

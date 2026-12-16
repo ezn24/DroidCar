@@ -31,6 +31,10 @@ import java.lang.reflect.Method
 class CarInputServiceImpl(
     private val context: Context,
 ) : ICarInput.Stub() {
+    // First member on purpose: fileLog runs from the init block below, and a property declared after it is still null
+    // there (the service then died in its constructor and never connected, S24 2026-12-16)
+    private val recent = ArrayDeque<String>()
+
     /**
      * Whether we turned the physical panel OFF. Must be restored before the service exits (stale self-reap after an APK upgrade),
      * otherwise the phone is left on a screen that is "logically awake, physically dark" (recoverable by pressing the power key twice).
@@ -1481,7 +1485,14 @@ class CarInputServiceImpl(
     }
 
     /** File log: logcat in the shell process is HKS-encrypted, so write to /data/local/tmp for adb to read. */
+    override fun recentLog(): String =
+        "uid=${android.os.Process.myUid()} pid=${android.os.Process.myPid()}\n" + synchronized(recent) { recent.joinToString("\n") }
+
     private fun fileLog(message: String) {
+        synchronized(recent) {
+            recent.addLast(message.take(300))
+            while (recent.size > 40) recent.removeFirst()
+        }
         try {
             java.io.FileWriter("/data/local/tmp/carinput_svc.log", true).use { w ->
                 w
