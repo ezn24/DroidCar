@@ -58,13 +58,17 @@ internal fun KnownCarsPage(onBack: () -> Unit) {
                 }.associate { it.key to it.name }
                 .toMutableMap()
         TargetDevicePrefs.get(context)?.let { targets[it.address] = it.name }
+        // Only cars of a platform with sibling profiles (BMW MGU, VW, GM A2) have anything to choose here; ChairPlay, boxes
+        // and cars not identified yet only offered "automatic / original" and listed every car a second time (2026-12-16).
+        val identities = cars.filter { it.protocol == ConnectProtocol.CARPLAY }.associate { it.key to it.detail }
+        targets.keys.retainAll { CarCompatibility.family(context, it, identities[it]).options().isNotEmpty() }
         if (targets.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.compat_title)) }
             item {
                 SettingsGroup(
                     targets.map { (address, name) ->
                         val row: @Composable (Shape) -> Unit = { shape ->
-                            androidx.compose.runtime.key(address) { CompatibilityRow(address, name, shape) }
+                            androidx.compose.runtime.key(address) { CompatibilityRow(address, name, identities[address], shape) }
                         }
                         row
                     },
@@ -127,6 +131,7 @@ internal fun KnownCarsPage(onBack: () -> Unit) {
 private fun CompatibilityRow(
     address: String,
     name: String,
+    identity: String?,
     shape: Shape,
 ) {
     val context = LocalContext.current
@@ -136,7 +141,7 @@ private fun CompatibilityRow(
         val release = CarCompatibility.observeChanges(context, address) { revision++ }
         onDispose { release() }
     }
-    val family = remember(revision, address) { CarCompatibility.family(context, address) }
+    val family = remember(revision, address) { CarCompatibility.family(context, address, identity) }
     val manual = CarCompatibility.manual(context, address)
     val saved = CarCompatibility.saved(context, address)
     val next = manual ?: CarCompatibility.pending(context, address)
@@ -148,9 +153,7 @@ private fun CompatibilityRow(
         when (profile) {
             null -> auto
             HeadUnitProfile.GENERIC -> original
-            HeadUnitProfile.BMW_MGU_35_P -> "BMW MGU-35-P"
-            HeadUnitProfile.CADILLAC_A2LL -> "Cadillac CT5 · A2LL"
-            else -> profile.name
+            else -> profile.label
         }
     val summary =
         when {
@@ -166,7 +169,10 @@ private fun CompatibilityRow(
             options = choices.map { label(it) } + stringResource(R.string.compat_reset),
             selected = choices.indexOf(manual),
             onDismiss = { open = false },
-            onSelect = { index -> CarCompatibility.select(context, address, choices.getOrNull(index), reset = index == choices.size) },
+            onSelect = { index ->
+                CarCompatibility.learnFamily(context, address, identity)
+                CarCompatibility.select(context, address, choices.getOrNull(index), reset = index == choices.size)
+            },
         )
     }
 }

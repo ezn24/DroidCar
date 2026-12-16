@@ -19,6 +19,12 @@ internal enum class CarFamily {
         }
 
     companion object {
+        /** From the iAP2 identity joined as "maker model" (`KnownCars.Car.detail`, `HeadUnitIdentity.last`). */
+        fun ofIdentity(text: String?): CarFamily {
+            val joined = text?.trim()?.takeIf { it.isNotEmpty() } ?: return OTHER
+            return of(joined.substringBeforeLast(' ', ""), joined.substringAfterLast(' '))
+        }
+
         fun of(
             maker: String?,
             model: String?,
@@ -177,10 +183,31 @@ internal class CarCompatibility private constructor(
             if (family != CarFamily.OTHER) p.edit().putString("family:$key", family.name).apply()
         }
 
+        /** [identity]: the known car's "maker model", used while no session has stored the family (read only). */
         fun family(
             context: Context,
             key: String,
-        ) = CarFamily.entries.firstOrNull { it.name == prefs(context).getString("family:$key", null) } ?: CarFamily.OTHER
+            identity: String? = null,
+        ): CarFamily {
+            val stored = prefs(context).getString("family:$key", null) ?: return CarFamily.ofIdentity(identity)
+            return CarFamily.entries.firstOrNull { it.name == stored } ?: CarFamily.OTHER
+        }
+
+        /**
+         * Records the family from a known car's identity when no session has stored it yet: cars that last projected
+         * before this memory existed (the owner's MGU-35-P, 2026-12-14) were listed as OTHER, so the page hid them and
+         * [select] refused their family's profile. Called when the owner picks a profile, never while drawing.
+         */
+        fun learnFamily(
+            context: Context,
+            key: String,
+            identity: String?,
+        ) {
+            val p = prefs(context)
+            if (p.contains("family:$key")) return
+            val family = CarFamily.ofIdentity(identity)
+            if (family != CarFamily.OTHER) p.edit().putString("family:$key", family.name).apply()
+        }
 
         fun manual(
             context: Context,

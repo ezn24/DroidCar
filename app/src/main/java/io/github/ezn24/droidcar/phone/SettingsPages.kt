@@ -1291,30 +1291,22 @@ internal fun NotificationAppsRow(
     val context = LocalContext.current
     var dialog by remember { mutableStateOf(false) }
     var hidden by remember { mutableStateOf(DisplayPrefs.hideNotificationText(context)) }
-    val mode =
-        if (!model.carNotifications.isChecked) {
-            2
-        } else if (hidden) {
-            1
-        } else {
-            0
-        }
-    val choices = listOf(stringResource(R.string.banner_full), stringResource(R.string.banner_app), stringResource(R.string.banner_off))
+    // On / off stays the Connect tab's quick switch (AGENTS.md section 15: those switches appear nowhere else);
+    // this row only shows it and sets which apps and how much of each banner.
+    val mode = if (hidden) 1 else 0
+    val choices = listOf(stringResource(R.string.banner_full), stringResource(R.string.banner_app))
     var notifApps by remember { mutableStateOf(DisplayPrefs.notificationApps(context)) }
     SettingsValueItem(
         stringResource(R.string.notif_apps),
-        choices[mode],
+        if (model.carNotifications.isChecked) choices[mode] else stringResource(R.string.banner_off),
         { dialog = true },
         shape,
         icon = R.drawable.ic_bell,
     )
     if (dialog) {
         NotificationAppsDialog(notifApps, choices, mode, onDismiss = { dialog = false }) { chosen, privacy ->
-            if (privacy != 2) {
-                hidden = privacy == 1
-                DisplayPrefs.setHideNotificationText(context, hidden)
-            }
-            model.carNotifications.toggle(privacy != 2)
+            hidden = privacy == 1
+            DisplayPrefs.setHideNotificationText(context, hidden)
             DisplayPrefs.setNotificationApps(context, chosen)
             notifApps = chosen
             dialog = false

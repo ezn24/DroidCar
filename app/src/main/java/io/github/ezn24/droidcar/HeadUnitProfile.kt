@@ -1,14 +1,25 @@
 package io.github.ezn24.droidcar
 
-/** Model-specific exceptions only. ReceiverProfile still owns protocol generation and capability negotiation. */
-internal enum class HeadUnitProfile {
+/**
+ * Model-specific exceptions only. ReceiverProfile still owns protocol generation and capability negotiation.
+ *
+ * This is the one place a head unit is recognised by what it reports (AGENTS.md section 0): code elsewhere asks
+ * [identify], [isModel] or [ofIdentity] instead of comparing model strings itself, so a unit's name is written once.
+ */
+internal enum class HeadUnitProfile(
+    /** The model string the unit reports, for profiles that stand for one exact unit. */
+    val model: String? = null,
+) {
     GENERIC,
     BMW_NBT_EVO,
-    BMW_MGU_35_P,
-    VW3260,
-    VW4211,
-    CADILLAC_A2LL,
-    CFMOTO_FA85,
+    BMW_MGU_35_P("MGU-35-P"),
+
+    /** BMW G01 (issue #7): 48 kHz AAC-LC and a smoothed RTP sync clock; confirmed by its owner on this firmware only. */
+    BMW_ENTRY_EVO_G01("G01-EntryEVO-0317"),
+    VW3260("VW3260"),
+    VW4211("VW4211"),
+    CADILLAC_A2LL("A2LL"),
+    CFMOTO_FA85("FA85"),
     HEYINCAR,
     SMARTBOX,
     CARLINKIT,
@@ -17,12 +28,48 @@ internal enum class HeadUnitProfile {
     /** FA85 accepted 100 ms on the same bike and display UUID in issue #1. */
     fun screenLatencyMs(alternate: Boolean): Long = if (!alternate && this == CFMOTO_FA85) 100L else 25L
 
+    /** Name shown in the per-car compatibility choice (Connected cars): the unit, with the car where it is one car. */
+    val label: String
+        get() =
+            when (this) {
+                BMW_MGU_35_P -> "BMW MGU-35-P"
+                CADILLAC_A2LL -> "Cadillac CT5 · A2LL"
+                else -> model ?: name
+            }
+
+    /**
+     * Whether `hidSetInputMode` goes out before the screen SETUP. Not to the FA85 (issue #1): in DroidCar 1.48.272 four of
+     * them went out right before the screen SETUP, which then got no answer for 2 s before the bike dropped its hotspot;
+     * slipstream, which runs on the same bike and phone, never sends the command and still got 118 touch reports
+     * (its log of 2026-12-12). 1.48.281 sent them after the screen instead; leaving them out matches the working sender.
+     */
+    fun armsInput(): Boolean = this != CFMOTO_FA85
+
+    /**
+     * Whether an AirPlay audio stream is set up (audio SETUP and the RECORD that activates it). Not on the FA85 (issue
+     * #1): its /info lists nine audio formats, yet slipstream's working session on the same bike and phone (log of
+     * 2026-12-12) set up the screen only, with one RECORD, and stayed up; a later SETUP and second RECORD are steps no
+     * working sender has taken there, and receivers of its AirPlay version (475.x) are known to restart on extra
+     * requests (section 9 of AGENTS.md). Revisit once a picture has been confirmed on the bike.
+     */
+    fun sendsAudio(): Boolean = this != CFMOTO_FA85
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(
         lastMiss: Long?,
         now: Long,
     ): Boolean = this == HEYINCAR && lastMiss != null && now - lastMiss >= 15_000L
+
+    /**
+     * Whether [reported] names this profile's unit: trimmed, case ignored, and a trailing `_` ignored (VW sends
+     * `VW4211_`). The maker is not checked here; [identify] adds it where a model name alone could be someone else's.
+     */
+    fun isModel(reported: Any?): Boolean {
+        val own = model ?: return false
+        val text = (reported as? CharSequence)?.toString()?.trim()?.removeSuffix("_") ?: return false
+        return text.equals(own, ignoreCase = true)
+    }
 
     companion object {
         private val hey = Regex("auto[\\s_-]*link|heyincar", RegexOption.IGNORE_CASE)
@@ -42,17 +89,28 @@ internal enum class HeadUnitProfile {
             maker: Any?,
             model: Any?,
         ): HeadUnitProfile {
-            val brand = (maker as? String)?.trim().orEmpty()
-            val unit = (model as? String)?.trim()?.uppercase() ?: return GENERIC
+            val brand = (maker as? CharSequence)?.toString()?.trim().orEmpty()
+            val unit = (model as? CharSequence)?.toString()?.trim()?.uppercase() ?: return GENERIC
             return when {
-                brand.equals("BMW Group", true) && unit == "MGU-35-P" -> BMW_MGU_35_P
+                brand.equals("BMW Group", true) && BMW_MGU_35_P.isModel(unit) -> BMW_MGU_35_P
                 brand.startsWith("BMW", true) && unit.contains("NBTEVO") -> BMW_NBT_EVO
-                unit.removeSuffix("_") == "VW4211" -> VW4211
-                unit.removeSuffix("_") == "VW3260" -> VW3260
-                brand.equals("General Motors", true) && unit == "A2LL" -> CADILLAC_A2LL
-                brand.contains("CHUANGRUI", true) && unit == "FA85" -> CFMOTO_FA85
+                // EntryEvoAudio matched the model alone before it moved here; kept that way (no maker check).
+                BMW_ENTRY_EVO_G01.isModel(unit) -> BMW_ENTRY_EVO_G01
+                VW4211.isModel(unit) -> VW4211
+                VW3260.isModel(unit) -> VW3260
+                brand.equals("General Motors", true) && CADILLAC_A2LL.isModel(unit) -> CADILLAC_A2LL
+                brand.contains("CHUANGRUI", true) && CFMOTO_FA85.isModel(unit) -> CFMOTO_FA85
                 else -> GENERIC
             }
+        }
+
+        /**
+         * The same from `HeadUnitIdentity.last`, the iAP2 identity joined as "maker model" (0x1D01 params 2 and 1,
+         * e.g. "General Motors A2LL"): the last word is the model, the rest the maker.
+         */
+        fun ofIdentity(text: String?): HeadUnitProfile {
+            val joined = text?.trim()?.takeIf { it.isNotEmpty() } ?: return GENERIC
+            return identify(joined.substringBeforeLast(' ', ""), joined.substringAfterLast(' '))
         }
     }
 }

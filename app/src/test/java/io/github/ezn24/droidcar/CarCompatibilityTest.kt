@@ -5,6 +5,16 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CarCompatibilityTest {
+    @Test
+    fun familyFromTheKnownCarsIdentity() {
+        assertEquals(CarFamily.BMW_MGU, CarFamily.ofIdentity("BMW Group MGU-35-P"))
+        assertEquals(CarFamily.VW, CarFamily.ofIdentity("Toppower VW4211_"))
+        assertEquals(CarFamily.GM_A2, CarFamily.ofIdentity("General Motors A2LL"))
+        assertEquals(CarFamily.OTHER, CarFamily.ofIdentity("DELPHI PORSCHE 5360"))
+        assertEquals(CarFamily.OTHER, CarFamily.ofIdentity("ChairPlay"))
+        assertEquals(CarFamily.OTHER, CarFamily.ofIdentity(""))
+    }
+
     private val original = HeadUnitProfile.GENERIC
     private val control = CompatibilityFault.CONTROL
     private val decoder = CompatibilityFault.DECODER

@@ -27,6 +27,40 @@ class HeadUnitProfileTest {
     }
 
     @Test
+    fun modelNamesLiveOnlyInTheProfile() {
+        // The checks that compared these strings in place before 2026-12-16 must keep their answers.
+        assertTrue(HeadUnitProfile.BMW_ENTRY_EVO_G01.isModel(" g01-entryevo-0317 "))
+        assertFalse(HeadUnitProfile.BMW_ENTRY_EVO_G01.isModel("G01-EntryEVO-0420"))
+        assertEquals(HeadUnitProfile.BMW_ENTRY_EVO_G01, HeadUnitProfile.identify(null, "G01-EntryEVO-0317"))
+        assertTrue(HeadUnitProfile.CFMOTO_FA85.isModel("FA85"))
+        assertFalse(HeadUnitProfile.CFMOTO_FA85.isModel("FA850"))
+        assertFalse(HeadUnitProfile.CFMOTO_FA85.isModel(null))
+        assertFalse(HeadUnitProfile.GENERIC.isModel("FA85"))
+        assertTrue(HeadUnitProfile.VW4211.isModel("VW4211_"))
+        assertEquals("VW4211", HeadUnitProfile.VW4211.model)
+        assertEquals("VW4211", HeadUnitProfile.VW4211.label)
+        assertEquals("Cadillac CT5 · A2LL", HeadUnitProfile.CADILLAC_A2LL.label)
+        // slipstream never arms touch on the FA85 and still gets touch reports (issue #1)
+        assertFalse(HeadUnitProfile.CFMOTO_FA85.armsInput())
+        assertTrue(HeadUnitProfile.GENERIC.armsInput())
+        assertTrue(HeadUnitProfile.VW4211.armsInput())
+        // slipstream's working FA85 session had a screen stream only
+        assertFalse(HeadUnitProfile.CFMOTO_FA85.sendsAudio())
+        assertTrue(HeadUnitProfile.GENERIC.sendsAudio())
+        assertTrue(HeadUnitProfile.BMW_ENTRY_EVO_G01.sendsAudio())
+    }
+
+    @Test
+    fun iap2IdentityTextNamesTheSameUnit() {
+        assertEquals(HeadUnitProfile.CADILLAC_A2LL, HeadUnitProfile.ofIdentity("General Motors A2LL"))
+        assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.ofIdentity("Buick A2LL"))
+        assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.ofIdentity("A2LL"))
+        assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.ofIdentity(""))
+        assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.ofIdentity(null))
+        assertEquals(HeadUnitProfile.CFMOTO_FA85, HeadUnitProfile.ofIdentity("GUANGZHOU CHUANGRUI FA85"))
+    }
+
+    @Test
     fun heyincarRetryDoesNotApplyToOtherAdapters() {
         assertEquals(HeadUnitProfile.SMARTBOX, HeadUnitProfile.adapter("smartBox"))
         assertEquals(HeadUnitProfile.CARLINKIT, HeadUnitProfile.adapter("Carlinkit"))

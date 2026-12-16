@@ -1,5 +1,6 @@
 package io.github.ezn24.droidcar.video
 
+import io.github.ezn24.droidcar.HeadUnitProfile
 import java.io.ByteArrayOutputStream
 
 /**
@@ -23,9 +24,7 @@ internal object HevcConfig {
     fun needsIphoneForm(
         manufacturer: Any?,
         model: Any?,
-    ): Boolean =
-        manufacturer.toString().contains("CHUANGRUI", ignoreCase = true) &&
-            model.toString().trim().equals("FA85", ignoreCase = true)
+    ): Boolean = HeadUnitProfile.identify(manufacturer, model) == HeadUnitProfile.CFMOTO_FA85
 
     /** HEVC NAL type: bits 1..6 of the first NAL header byte. */
     fun nalType(firstByte: Byte): Int = (firstByte.toInt() ushr 1) and 0x3F

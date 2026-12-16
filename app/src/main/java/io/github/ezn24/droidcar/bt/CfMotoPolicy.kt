@@ -1,5 +1,7 @@
 package io.github.ezn24.droidcar.bt
 
+import io.github.ezn24.droidcar.HeadUnitProfile
+
 /** Issue #1. Use the receiver's own identifiers, never the previous session's cached model. */
 internal object CfMotoPolicy {
     fun usableLink(
@@ -18,7 +20,8 @@ internal object CfMotoPolicy {
         receivesAvailability: Boolean,
         sendsStart: Boolean,
     ): Boolean =
-        model?.trim() == "FA85" &&
+        // Model alone on purpose: whether the iAP2 identity carries CHUANGRUI as maker is not known (only /info's does).
+        HeadUnitProfile.CFMOTO_FA85.isModel(model) &&
             receivesAvailability &&
             sendsStart &&
             vehicle?.toString(Charsets.ISO_8859_1)?.contains("CFMOTO_BT") == true

@@ -3987,14 +3987,13 @@ object SessionController {
                                             scalePercent = scalePct,
                                             hevc = setup.hevc && appContext?.let { DisplayPrefs.hevc(it) } == true,
                                             iphoneHevcView = visible.takeIf { setup.iphoneHevc },
+                                            // A VW4211 trial (CarCompatibility) gives VideoSender that unit's video rules.
                                             receiverModel =
-                                                if (client.selectedProfile() ==
-                                                    HeadUnitProfile.VW4211
-                                                ) {
-                                                    "VW4211"
-                                                } else {
-                                                    client.receiverModel()
-                                                },
+                                                client
+                                                    .selectedProfile()
+                                                    ?.takeIf { it == HeadUnitProfile.VW4211 }
+                                                    ?.model
+                                                    ?: client.receiverModel(),
                                             bmwMgu35 = client.isBmwMgu35(),
                                             chairPlay = client.isChairPlay(),
                                             publishFrame = {

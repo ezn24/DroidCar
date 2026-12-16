@@ -1,7 +1,9 @@
 package io.github.ezn24.droidcar.audio
 
+import io.github.ezn24.droidcar.HeadUnitProfile
+
 internal object EntryEvoAudio {
-    fun matches(model: String?): Boolean = model?.trim().equals("G01-EntryEVO-0317", ignoreCase = true)
+    fun matches(model: String?): Boolean = HeadUnitProfile.BMW_ENTRY_EVO_G01.isModel(model)
 
     fun isMedia(profile: AudioProfile): Boolean =
         profile.streamType == 102L && profile.audioType == "media" && profile.codec == AudioCodec.AAC_LC

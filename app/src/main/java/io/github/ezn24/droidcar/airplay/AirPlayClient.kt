@@ -985,11 +985,15 @@ class AirPlayClient(
         sessionSetUp = true
         val profile = HeadUnitProfile.identify(negotiatedInfo?.get("manufacturer"), receiverModel())
         log("AIRPLAY: compatibility=$profile override=${selectedProfile()} adapter=${AdapterMode.active}")
+        // /info may lack the maker: the iAP2 identity (HeadUnitIdentity) then says "General Motors A2LL".
         if (selectedProfile() == HeadUnitProfile.CADILLAC_A2LL ||
             (
                 !AdapterMode.active &&
-                    receiverModel()?.trim()?.equals("A2LL", true) == true &&
-                    (profile == HeadUnitProfile.CADILLAC_A2LL || headUnit.equals("General Motors A2LL", true))
+                    HeadUnitProfile.CADILLAC_A2LL.isModel(receiverModel()) &&
+                    (
+                        profile == HeadUnitProfile.CADILLAC_A2LL ||
+                            HeadUnitProfile.ofIdentity(headUnit) == HeadUnitProfile.CADILLAC_A2LL
+                    )
             )
         ) {
             ct5Startup = MguStartup()
