@@ -3474,6 +3474,11 @@ object SessionController {
                                     bluetoothServer?.detachCurrentSession()
                                 }
                             }
+                            // A pairing loop whose client is no longer the session's stops retrying. Without it a loop of an
+                            // earlier round kept dialling port 7000 every 2 s next to the new round's, both paired once ChairPlay
+                            // opened the port, and the second pairing took the first session over (black, "iPhone not
+                            // responding", 2026-12-16).
+                            created.superseded = { currentClient !== created }
                         }
                     // The "force app landscape" override writes are queued at pairing start: `am compat enable` kills
                     // the listed apps at once, so it must finish before attach launches any app. The pairing phase has tens of seconds
@@ -3511,6 +3516,12 @@ object SessionController {
                         retireSession()
                         appendLog("AIRPLAY: user cancelled - aborting pairing")
                         sessionStarting.set(false)
+                        return@run
+                    }
+                    if (currentClient !== client) {
+                        // Replaced while pairing: the new round owns the session (and the Bluetooth fallbacks below).
+                        client.cancelled = true
+                        client.release()
                         return@run
                     }
                     // Fallback path after pairing fails (decided by a pure function; the on-device capture scenarios are pinned by PairingFallbackTest)
@@ -3935,6 +3946,17 @@ object SessionController {
                                             appContext?.let { DisplayPrefs.fps(it) } ?: 60,
                                             setup.maxFps.coerceIn(24, 60),
                                         )
+                                    // Only the current round may go on to video. Several invitations once had three rounds reach
+                                    // the screen SETUP within 0.5 s (ChairPlay, 2026-12-16): each started an encoder and built
+                                    // the car screen at the same time, one crashed on a zero-width dock, and another's displays
+                                    // were never released. A round a newer one replaced closes its own connection without a
+                                    // TEARDOWN, which could end the current round's session on the car.
+                                    if (connectCancelled || client.cancelled || currentClient !== client) {
+                                        appendLog("AIRPLAY: a newer round took over - this one stops before video")
+                                        client.cancelled = true
+                                        client.release()
+                                        return@run
+                                    }
                                     appendLog("VIDEO: frame rate $fps (head unit max ${setup.maxFps})")
                                     activeScalePercent = scalePct
                                     // Head-unit touch is in the advertised view coordinate system (e.g. 1160x540) while the stream is scaled
@@ -4188,7 +4210,12 @@ object SessionController {
                         }
                     }
                     // Transfer the existing pairing slot only after retiring the dead session.
-                    if (restartOnBikeNetwork &&
+                    // A round another round replaced owns nothing any more: releasing the "session in progress" flag
+                    // here let a third round start next to the live one (three loops in one ChairPlay log, 2026-12-16).
+                    val orphan = owner != null && currentClient != null && currentClient !== owner
+                    if (orphan) {
+                        appendLog("AIRPLAY: an older round ended - the current round keeps the session")
+                    } else if (restartOnBikeNetwork &&
                         !connectCancelled &&
                         sessionStarting.get() &&
                         currentClient == null &&

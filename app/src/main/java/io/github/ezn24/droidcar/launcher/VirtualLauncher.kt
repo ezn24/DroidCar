@@ -1558,7 +1558,27 @@ object VirtualLauncher {
         private set
     private var marginSurface: io.github.ezn24.droidcar.render.InsetSurface? = null
 
+    /**
+     * One attach at a time. Overlapping AirPlay rounds once called this three times within 0.15 s (ChairPlay,
+     * 2026-12-16): they overwrote each other's display sizes, one crashed creating a zero-width dock and another's
+     * displays were never released. A dedicated lock, not the object monitor: the GL thread calls synchronized members.
+     */
+    private val attachLock = Any()
+
     fun attach(
+        context: Context,
+        encoderSurface: Surface,
+        totalWidth: Int,
+        totalHeight: Int,
+        densityDpi: Int,
+        receiverFps: Int,
+        log: (String) -> Unit,
+    ): Boolean =
+        synchronized(attachLock) {
+            attachNow(context, encoderSurface, totalWidth, totalHeight, densityDpi, receiverFps, log)
+        }
+
+    private fun attachNow(
         context: Context,
         encoderSurface: Surface,
         totalWidth: Int,
@@ -1815,6 +1835,7 @@ object VirtualLauncher {
                     // (new width / new surface does not take effect - root cause of "no visual change after widening the dock" 2026-10-11)
                     val dm = context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
                     val preserved = preservedDisplayIds()
+                    val released = HashSet<Int>()
                     dm.displays
                         .filter { it.displayId !in preserved }
                         .filter {
@@ -1826,8 +1847,18 @@ object VirtualLauncher {
                                 it.name == "CarPlayAssist"
                         }.forEach { stale ->
                             runCatching { svc!!.releaseDisplay(stale.displayId) }
-                                .onSuccess { log("LAUNCHER: released leftover virtual display ${stale.name}#${stale.displayId}") }
+                                .onSuccess {
+                                    released += stale.displayId
+                                    log("LAUNCHER: released leftover virtual display ${stale.name}#${stale.displayId}")
+                                }
                         }
+                    // The dock is private, so the list above never shows it: a dock left by an overlapping attach
+                    // stayed on for the whole process (CarPlayDock#721 next to #729, 2026-12-16). Ask the service
+                    // for what it holds; an older service without the call answers with an exception.
+                    runCatching { svc!!.heldDisplays() }.getOrNull()?.filter { it !in preserved && it !in released }?.forEach { id ->
+                        runCatching { svc!!.releaseDisplay(id) }
+                            .onSuccess { if (it) log("LAUNCHER: released leftover held virtual display #$id") }
+                    }
                     Thread.sleep(150) // Wait for the system to finish unregistering
                     // Lock-screen streaming: displays go on a virtual device associated with this car (empty = legacy)
                     runCatching {

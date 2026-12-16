@@ -209,6 +209,10 @@ class AirPlayClient(
     @Volatile
     var cancelled: Boolean = false
 
+    /** Whether the session moved on to another client; checked with [cancelled] before every pairing retry. */
+    @Volatile
+    var superseded: () -> Boolean = { false }
+
     /** A session-level SETUP succeeded on the current control connection (gates [teardownSession]); cleared by [close]. */
     @Volatile
     private var sessionSetUp = false
@@ -267,7 +271,7 @@ class AirPlayClient(
         // by default every 2 s within 120 s, so a user tapping on the head unit is not given up on early.
         val deadline = System.currentTimeMillis() + windowMillis
         var attempt = 0
-        while (System.currentTimeMillis() < deadline && !cancelled) {
+        while (System.currentTimeMillis() < deadline && !cancelled && !superseded()) {
             attempt++
             // Absorb new mDNS results before each retry: when the gateway fallback address is unreachable, the head unit's
             // _airplay._tcp may already have been discovered in the background, and switching promptly beats spinning for 120 s.
@@ -361,6 +365,10 @@ class AirPlayClient(
                 // other failures keep polling quickly until the port opens
                 Thread.sleep(pairingRetryBackoffMs(message))
             }
+        }
+        if (superseded()) {
+            log("AIRPLAY: pairing stopped - a newer round owns the session")
+            return null
         }
         log("AIRPLAY: pairing finally failed (receiver RTSP not answering)")
         return null

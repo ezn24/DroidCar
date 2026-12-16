@@ -168,4 +168,8 @@ interface ICarInput {
     // Independent of navigation and telephony. Close the returned reader to restore local routing.
     ParcelFileDescriptor startAssistantCapture(int sampleRate);
     void stopAssistantCapture();
+
+    // Ids of the virtual displays this service process holds (appended last). The app cannot list private ones
+    // (the dock) through its own DisplayManager, so its leftover cleanup asks here.
+    int[] heldDisplays();
 }

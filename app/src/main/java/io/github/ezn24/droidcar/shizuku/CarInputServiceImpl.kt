@@ -532,6 +532,8 @@ class CarInputServiceImpl(
 
     override fun stopAssistantCapture() = stopLoopback(assistant)
 
+    override fun heldDisplays(): IntArray = synchronized(virtualDisplays) { virtualDisplays.keys.toIntArray() }
+
     @SuppressLint("MissingPermission", "WrongConstant")
     @Synchronized
     private fun startLoopback(
