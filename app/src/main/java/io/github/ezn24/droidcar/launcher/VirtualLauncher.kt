@@ -3545,11 +3545,22 @@ object VirtualLauncher {
                 ?: phoneRouteTask(snapshot, pkg, phoneRoute != null)?.takeIf { it == phoneRoute }?.let { it to 0 }
         if (existing != null) {
             val (id, display) = existing
-            if (display != target &&
-                (!Shell.exec("am display move-stack $id $target", timeoutMs = 4000).ok || id !in taskIdsOnDisplayPkg(pkg, target))
-            ) {
-                logSink?.invoke("MAP: task #$id could not move from display $display to $target")
-                return false
+            if (display != target) {
+                val move = Shell.exec("am display move-stack $id $target", timeoutMs = 4000)
+                if (!move.ok || id !in taskIdsOnDisplayPkg(pkg, target)) {
+                    logSink?.invoke(
+                        "MAP: task #$id could not move from display $display to $target (exit=${move.exitCode} ${move.output.take(120)})",
+                    )
+                    if (display == 0) return false
+                    // A map left on an old car display that will not move never will: every later try failed the same way
+                    // and the new map display stayed empty (blank card, then only Android's navigation buttons) for half
+                    // an hour (Jetour T-1, issue #9). Its route is lost; a working map is worth more.
+                    val parking = parkedMap?.takeIf { it.displayId == display }
+                    if (parking != null) releaseParkedMap(parking) else removeTask(id)
+                    if (parkedMap === parking) parkedMap = null
+                    logSink?.invoke("MAP: closed the old $pkg task #$id, starting anew")
+                    return startNewMap(component, target)
+                }
             }
             if (display == target && !Shell.exec("am task focus $id", timeoutMs = 4000).ok) return false
             prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
@@ -3567,11 +3578,23 @@ object VirtualLauncher {
             if (it.pkg == pkg) logSink?.invoke("MAP: parked task #${it.taskId} of $pkg could not be taken back, starting anew")
             releaseParkedMap(it)
         }
+        return startNewMap(component, target)
+    }
+
+    private fun startNewMap(
+        component: ComponentName,
+        target: Int,
+    ): Boolean {
+        val pkg = component.packageName
         val result = startMapApp(component, target, forceNewTask = true, extraArgs = "--windowingMode 1")
         val ok = result.ok && result.output.contains("Starting:", ignoreCase = true)
         if (ok) {
             taskIdsOnDisplayPkg(pkg, target).firstOrNull()?.let { id ->
-                prefs.edit().putString(KEY_RETAINED_MAP, "$pkg:$id").apply()
+                appContextRef
+                    ?.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                    ?.edit()
+                    ?.putString(KEY_RETAINED_MAP, "$pkg:$id")
+                    ?.apply()
             }
             if (target == mapDisplayId) {
                 fixMapBars(component, target)
