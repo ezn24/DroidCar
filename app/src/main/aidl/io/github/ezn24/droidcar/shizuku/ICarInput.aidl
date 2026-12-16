@@ -176,4 +176,10 @@ interface ICarInput {
     // Why the service refused something: its uid and its last internal log lines (appended last). They only went to a
     // file on the phone that no exported log contains.
     String recentLog();
+
+    // A phone (PSTN) call's own audio, s16le mono (appended last): the far end to read, and a pipe whose audio the other
+    // side hears instead of the phone's microphone. null unless the phone is in such a call (MODE_IN_CALL) and allows it.
+    // Ended by stopCallCapture / stopMicInjection or by closing the pipe.
+    ParcelFileDescriptor startPhoneCallDownlink(int sampleRate);
+    ParcelFileDescriptor startPhoneCallUplink(int sampleRate);
 }

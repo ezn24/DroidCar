@@ -144,6 +144,14 @@ class GridActivity : AppCompatActivity() {
                 Bg.run("call-pane") { VirtualLauncher.closeCallAppInMediaPane() }
             } else if (call.phase == CallState.Phase.RINGING && (call.key != shownCallKey || shownCallPhase != CallState.Phase.RINGING)) {
                 Bg.run("call-card") { VirtualLauncher.showDashboardForCall() }
+            } else if (call.key != shownCallKey && CallState.isPhoneApp(call.pkg)) {
+                // A phone call dialled on the car: the dialer's in-call screen asks for portrait and went black on the car
+                // display (Pixel 9 Pro XL, Jetour T-1, issue #9), and the phone could not show it either. It goes back to
+                // the phone; the dashboard call card answers, mutes and hangs up.
+                val pkg = call.pkg
+                Bg.run("call-to-phone") {
+                    if (VirtualLauncher.moveCallAppToPhone(pkg) > 0) VirtualLauncher.showDashboardForCall()
+                }
             }
             shownCallKey = call?.key
             shownCallPhase = call?.phase

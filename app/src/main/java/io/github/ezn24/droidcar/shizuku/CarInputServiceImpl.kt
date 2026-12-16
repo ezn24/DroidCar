@@ -494,6 +494,165 @@ class CarInputServiceImpl(
         }
     }
 
+    // ---- Phone (PSTN) calls: the modem's audio, not an app's ----
+    //
+    // Android 12+ lets a holder of CALL_AUDIO_INTERCEPTION (shell has it) read the far end from the telephony RX device and
+    // write the near end to the telephony TX device. AudioManager.getCallDownlinkExtractionAudioRecord / getCallUplink-
+    // InjectionAudioTrack build exactly these two, but with this process's own package, which does not belong to the shell
+    // uid; so they are built here with the shell context, like the other captures.
+
+    /** A cellular / Wi-Fi-calling call in the phone app (MODE_IN_CALL); VoIP apps use MODE_IN_COMMUNICATION. */
+    private fun inPhoneCall(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= 34 &&
+            context.getSystemService(android.media.AudioManager::class.java).mode == android.media.AudioManager.MODE_IN_CALL
+
+    private fun monoPcm(
+        sampleRate: Int,
+        mask: Int,
+    ) = android.media.AudioFormat
+        .Builder()
+        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+        .setSampleRate(sampleRate)
+        .setChannelMask(mask)
+        .build()
+
+    private fun rootMessage(error: Throwable): String {
+        var root: Throwable = error
+        while (root.cause != null && root.cause !== root) root = root.cause!!
+        return "${root.javaClass.name}: ${root.message}"
+    }
+
+    @SuppressLint("MissingPermission", "WrongConstant", "NewApi")
+    @Synchronized
+    override fun startPhoneCallDownlink(sampleRate: Int): android.os.ParcelFileDescriptor? {
+        stopCallCapture()
+        if (sampleRate !in 8_000..48_000 || !inPhoneCall()) return null
+        val identity = android.os.Binder.clearCallingIdentity()
+        var record: android.media.AudioRecord? = null
+        return try {
+            val attrs = android.media.AudioAttributes.Builder()
+            android.media.AudioAttributes.Builder::class.java
+                .getMethod("setInternalCapturePreset", Int::class.java)
+                .invoke(attrs, android.media.MediaRecorder.AudioSource.VOICE_DOWNLINK)
+            val builder = android.media.AudioRecord.Builder()
+            val type = android.media.AudioRecord.Builder::class.java
+            type.getMethod("setAudioAttributes", android.media.AudioAttributes::class.java).invoke(builder, attrs.build())
+            type.getMethod("setCallRedirectionMode", Int::class.java).invoke(builder, CALL_REDIRECT_PSTN)
+            type.getMethod("setContext", Context::class.java).invoke(builder, shellContext())
+            builder.setAudioFormat(monoPcm(sampleRate, android.media.AudioFormat.CHANNEL_IN_MONO))
+            record = builder.build()
+            check(record.state == android.media.AudioRecord.STATE_INITIALIZED) { "downlink record not initialized" }
+            record.startRecording()
+            check(record.recordingState == android.media.AudioRecord.RECORDSTATE_RECORDING) { "downlink record did not start" }
+            val pipe = android.os.ParcelFileDescriptor.createPipe()
+            callRecord = record
+            val activeRecord: android.media.AudioRecord = record
+            val writer = pipe[1]
+            Thread({
+                var peak = 0
+                var bytes = 0L
+                try {
+                    android.os.ParcelFileDescriptor.AutoCloseOutputStream(writer).use { output ->
+                        val pcm = ByteArray(sampleRate / 100 * 2)
+                        while (callRecord === activeRecord) {
+                            val read = activeRecord.read(pcm, 0, pcm.size)
+                            if (read < 0) break
+                            for (i in 0 until read - 1 step 2) {
+                                peak = maxOf(peak, kotlin.math.abs((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)))
+                            }
+                            bytes += read
+                            if (read > 0) output.write(pcm, 0, read)
+                        }
+                    }
+                } catch (error: Exception) {
+                    fileLog("phone call downlink pipe ended: ${error.message}")
+                } finally {
+                    fileLog("phone call downlink: $bytes B, peak=$peak (0 = the phone gives no call audio)")
+                    synchronized(this) {
+                        if (callRecord === activeRecord) stopCallCapture()
+                    }
+                }
+            }, "shell-phone-call-rx").apply {
+                isDaemon = true
+                start()
+            }
+            fileLog("phone call downlink started: ${sampleRate}Hz device=${record.routedDevice?.type}")
+            pipe[0]
+        } catch (error: Throwable) {
+            fileLog("phone call downlink failed: ${rootMessage(error)}")
+            runCatching { record?.release() }
+            null
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    @SuppressLint("MissingPermission", "WrongConstant", "NewApi")
+    @Synchronized
+    override fun startPhoneCallUplink(sampleRate: Int): android.os.ParcelFileDescriptor? {
+        stopMicInjection()
+        if (sampleRate !in 8_000..48_000 || !inPhoneCall()) return null
+        val identity = android.os.Binder.clearCallingIdentity()
+        var track: android.media.AudioTrack? = null
+        return try {
+            val attrs =
+                android.media.AudioAttributes
+                    .Builder()
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+            android.media.AudioAttributes.Builder::class.java
+                .getMethod("setSystemUsage", Int::class.java)
+                .invoke(attrs, USAGE_CALL_ASSISTANT)
+            val builder = android.media.AudioTrack.Builder()
+            android.media.AudioTrack.Builder::class.java
+                .getMethod("setCallRedirectionMode", Int::class.java)
+                .invoke(builder, CALL_REDIRECT_PSTN)
+            builder
+                .setContext(shellContext())
+                .setAudioAttributes(attrs.build())
+                .setAudioFormat(monoPcm(sampleRate, android.media.AudioFormat.CHANNEL_OUT_MONO))
+            track = builder.build()
+            check(track.state == android.media.AudioTrack.STATE_INITIALIZED) { "uplink track not initialized" }
+            track.play()
+            val pipe = android.os.ParcelFileDescriptor.createPipe()
+            micTrack = track
+            micPipe = pipe[0]
+            val activeTrack: android.media.AudioTrack = track
+            val reader = pipe[0]
+            val audioManager = context.getSystemService(android.media.AudioManager::class.java)
+            Thread({
+                try {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(reader).use { input ->
+                        val pcm = ByteArray(sampleRate / 50 * 2)
+                        while (micTrack === activeTrack) {
+                            val read = input.read(pcm)
+                            if (read <= 0) break
+                            // The call's mute button acts on the phone's microphone, which this bypasses
+                            if (audioManager.isMicrophoneMute) pcm.fill(0)
+                            activeTrack.write(pcm, 0, read and 1.inv(), android.media.AudioTrack.WRITE_BLOCKING)
+                        }
+                    }
+                } catch (error: Exception) {
+                    fileLog("phone call uplink pipe ended: ${error.message}")
+                } finally {
+                    synchronized(this) {
+                        if (micTrack === activeTrack) stopMicInjection()
+                    }
+                }
+            }, "shell-phone-call-tx").apply {
+                isDaemon = true
+                start()
+            }
+            fileLog("phone call uplink started: ${sampleRate}Hz device=${track.routedDevice?.type}")
+            pipe[1]
+        } catch (error: Throwable) {
+            fileLog("phone call uplink failed: ${rootMessage(error)}")
+            runCatching { track?.release() }
+            null
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     @Synchronized
     override fun stopCallCapture() {
         val record = callRecord
@@ -2254,6 +2413,12 @@ class CarInputServiceImpl(
         // DISABLE2_QUICK_SETTINGS | DISABLE2_NOTIFICATION_SHADE
         private const val STATUS_BAR_DISABLE2_FLAGS = 0x1 or 0x4
         private const val TAG = "CarInputSvc"
+
+        /** AudioManager.CALL_REDIRECT_PSTN (@hide). */
+        private const val CALL_REDIRECT_PSTN = 1
+
+        /** AudioAttributes.USAGE_CALL_ASSISTANT (@SystemApi). */
+        private const val USAGE_CALL_ASSISTANT = 17
 
         /** InputManager.INJECT_INPUT_EVENT_MODE_ASYNC (@hide, always 0 in AOSP). */
         private const val INJECT_MODE_ASYNC = 0

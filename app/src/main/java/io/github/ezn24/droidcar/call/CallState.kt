@@ -66,9 +66,32 @@ object CallState {
     @Volatile
     private var audioManager: android.media.AudioManager? = null
 
+    @Volatile
+    private var telecom: android.telecom.TelecomManager? = null
+
+    /** Last [onRecorders] poll: a held phone call is only released there, so nothing is held without it. */
+    @Volatile
+    private var polledAt = 0L
+
+    /** The system phone app (default dialer or an in-call UI), not a VoIP app. */
+    fun isPhoneApp(pkg: String): Boolean {
+        if (pkg.endsWith(".incallui") || pkg.endsWith(".dialer")) return true
+        return pkg == runCatching { telecom?.defaultDialerPackage }.getOrNull()
+    }
+
+    /**
+     * A phone call still rings although its notification reads as connected (Samsung's in-call UI, 2026-12-16): the audio
+     * mode says so. The ringtone itself may come from another app (Bixby Routines there), so [ringers] cannot tell.
+     */
+    internal fun phoneStillRings(
+        phoneApp: Boolean,
+        mode: Int?,
+    ): Boolean = phoneApp && mode == android.media.AudioManager.MODE_RINGTONE
+
     /** The notification listener's context (for the audio mode). */
     fun attach(context: android.content.Context) {
         audioManager = context.applicationContext.getSystemService(android.media.AudioManager::class.java)
+        telecom = context.applicationContext.getSystemService(android.telecom.TelecomManager::class.java)
     }
 
     /**
@@ -78,6 +101,8 @@ object CallState {
      */
     fun onRecorders(packages: Collection<String>) {
         val mode = audioManager?.mode ?: return
+        polledAt = android.os.SystemClock.uptimeMillis()
+        if (mode == android.media.AudioManager.MODE_IN_CALL) releasePhoneCall()
         val inCall = mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL
         val now = if (inCall) packages.toSet() else emptySet()
         val changed =
@@ -109,6 +134,20 @@ object CallState {
         if (changed) update()
     }
 
+    /** The phone call was answered (no app records in one, so the recorders never say so). */
+    private fun releasePhoneCall() {
+        val changed =
+            synchronized(calls) {
+                val answered = calls.values.filter { it.key in heldRinging && isPhoneApp(it.pkg) }
+                answered.forEach {
+                    heldRinging.remove(it.key)
+                    calls[it.key] = it.copy(phase = Phase.ACTIVE, startedAtWallMs = System.currentTimeMillis())
+                }
+                answered.isNotEmpty()
+            }
+        if (changed) update()
+    }
+
     /**
      * Apps playing a ringtone right now (CarMicController polls this during a session). WeChat rings without any call
      * notification while its call screen is up on the phone or the app is in the foreground (2026-11-22, 3 of 6 calls), so
@@ -129,8 +168,10 @@ object CallState {
                     lastRinging[pkg] = removed to System.currentTimeMillis()
                     changed = true
                 }
+                // The ringtone of a ringing phone call may be played by another app: that is no second call
+                val phoneRings = calls.values.any { it.phase == Phase.RINGING && isPhoneApp(it.pkg) }
                 for (pkg in now) {
-                    if (calls.values.any { it.pkg == pkg }) continue
+                    if (phoneRings || calls.values.any { it.pkg == pkg }) continue
                     calls[RINGTONE_KEY_PREFIX + pkg] =
                         Call(RINGTONE_KEY_PREFIX + pkg, pkg, null, Phase.RINGING, 0L, null, null, null, fromRingtone = true)
                     changed = true
@@ -139,6 +180,9 @@ object CallState {
             }
         if (changed) update()
     }
+
+    /** A connected call of the phone app itself (PSTN): the modem carries its audio and no app records, unlike VoIP. */
+    fun phoneCallActive(): Boolean = current?.phase == Phase.ACTIVE && audioManager?.mode == android.media.AudioManager.MODE_IN_CALL
 
     /** The call the card shows: a ringing call wins over an ongoing one (call waiting). */
     @Volatile
@@ -169,6 +213,7 @@ object CallState {
             if (call == null) {
                 if (calls.remove(sbn.key) == null) return
             } else {
+                if (call.phase == Phase.RINGING && isPhoneApp(call.pkg)) calls.values.removeAll { it.fromRingtone }
                 calls[sbn.key] = call
             }
         }
@@ -190,7 +235,9 @@ object CallState {
 
     /** A call notification that reads as connected while its app still rings and is not in a call stays ringing. */
     private fun holdWhileRinging(call: Call): Call {
-        if (call.phase != Phase.ACTIVE || call.pkg !in ringers || call.pkg in inCallApps) return call
+        val polled = android.os.SystemClock.uptimeMillis() - polledAt < POLL_FRESH_MS
+        val phoneRings = polled && phoneStillRings(isPhoneApp(call.pkg), audioManager?.mode)
+        if (call.phase != Phase.ACTIVE || call.pkg in inCallApps || (call.pkg !in ringers && !phoneRings)) return call
         heldRinging.add(call.key)
         return call.copy(phase = Phase.RINGING, startedAtWallMs = 0L)
     }
@@ -344,6 +391,7 @@ object CallState {
         }.getOrNull()
 
     // Notification.EXTRA_CALL_TYPE & co. are hidden constants; their values are stable since API 31
+    private const val POLL_FRESH_MS = 5_000L
     private const val ADOPT_WINDOW_MS = 20_000L
     private const val RINGTONE_KEY_PREFIX = "ringtone:"
     private const val EXTRA_CALL_TYPE = "android.callType"

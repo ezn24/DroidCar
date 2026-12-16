@@ -18,8 +18,9 @@ object CallControl {
     fun answer(context: Context) {
         val call = CallState.current ?: return
         if (!send(context, call.answer)) {
-            // No answer action (WeChat): show the app's own incoming-call screen in the media pane to answer there
-            if (openCallScreen(context, call)) return
+            // No answer action (WeChat): show the app's own incoming-call screen in the media pane to answer there.
+            // A phone call is always Telecom's, so it is answered there instead (Samsung's notification has no answer intent).
+            if (!CallState.isPhoneApp(call.pkg) && openCallScreen(context, call)) return
             telecom(ACTION_ANSWER)
         }
         // The app may open its call screen itself after answering (then the display option above does not apply):
@@ -37,7 +38,8 @@ object CallControl {
 
     fun decline(context: Context) {
         val call = CallState.current ?: return
-        if (!send(context, call.decline) && !send(context, call.hangUp) && !openCallScreen(context, call)) telecom(ACTION_END)
+        if (send(context, call.decline) || send(context, call.hangUp)) return
+        if (CallState.isPhoneApp(call.pkg) || !openCallScreen(context, call)) telecom(ACTION_END)
     }
 
     fun hangUp(context: Context) {

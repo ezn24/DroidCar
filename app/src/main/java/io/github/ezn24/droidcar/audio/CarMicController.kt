@@ -45,6 +45,8 @@ object CarMicController {
          */
         @Volatile var graceUntil: Long,
         val reason: String,
+        /** Carries a phone (PSTN) call: the microphone goes into the call itself, not into recording apps. */
+        val phoneCall: Boolean = false,
     ) {
         @Volatile var lastPcmAt = 0L
 
@@ -126,6 +128,10 @@ object CarMicController {
     @Volatile
     private var lastPressAt = 0L
 
+    /** A phone call whose audio could not be moved to the car stays on the phone until it ends. */
+    @Volatile
+    private var phoneCallFailed = false
+
     private val lock = Any()
 
     private fun log(line: String) = SessionController.appendLog(line)
@@ -178,6 +184,10 @@ object CarMicController {
         val overlay = io.github.ezn24.droidcar.assist.AssistOverlayController
         val cancelled = overlay.cancelGlow()
         if (cancelled) return
+        if (active?.phoneCall == true) {
+            log("CARMIC: voice button ignored during a phone call")
+            return
+        }
         if (active != null) {
             stop("voice button pressed again")
             Shell.exec("cmd voiceinteraction hide", timeoutMs = 3_000L)
@@ -274,6 +284,22 @@ object CarMicController {
                         log("CARMIC: recording: $logged${if (wanting.isEmpty()) " (map app, stays on the phone microphone)" else ""}")
                     }
                 }
+                val phoneCall =
+                    io.github.ezn24.droidcar.call.CallState
+                        .phoneCallActive()
+                if (!phoneCall) phoneCallFailed = false
+                if (current != null && current.phoneCall != phoneCall && !(phoneCall && phoneCallFailed)) {
+                    stop(if (phoneCall) "switching to the phone call" else "phone call ended", current)
+                    continue
+                }
+                if (phoneCall) {
+                    quietSince = 0L
+                    if (current == null && !phoneCallFailed && !start(bound, "phone call", graceMs = 0L, phoneCall = true)) {
+                        phoneCallFailed = true
+                        log("CARMIC: phone call audio stays on the phone")
+                    }
+                    continue
+                }
                 val call = activeCall() && bound.client.carMicFormat(call = true)?.audioType == CarMic.TELEPHONY
                 if (current != null && call && current.info.format.audioType != CarMic.TELEPHONY) {
                     stop("switching to telephony", current)
@@ -313,6 +339,7 @@ object CarMicController {
         bound: Binding,
         reason: String,
         graceMs: Long,
+        phoneCall: Boolean = false,
     ): Boolean {
         synchronized(lock) { if (active != null) return true }
         val client = bound.client
@@ -334,8 +361,11 @@ object CarMicController {
                 return false
             }
         val pipe =
-            runCatching { service.startMicInjection(format.sampleRate) }.getOrNull() ?: run {
+            runCatching {
+                if (phoneCall) service.startPhoneCallUplink(format.sampleRate) else service.startMicInjection(format.sampleRate)
+            }.getOrNull() ?: run {
                 log("CARMIC: microphone injection failed to start (see /data/local/tmp/carinput_svc.log)")
+                if (phoneCall) logService()
                 socket.close()
                 return false
             }
@@ -365,6 +395,7 @@ object CarMicController {
                 startedAt = now,
                 graceUntil = now + graceMs,
                 reason = reason,
+                phoneCall = phoneCall,
             )
         synchronized(lock) { active = session }
         log("CARMIC: opening car microphone ($reason)")
@@ -393,6 +424,11 @@ object CarMicController {
                 Thread.currentThread().interrupt()
                 return false
             }
+        if (phoneCall && !arrived) {
+            // The call's microphone is replaced by now: without the car's the other side would hear nothing
+            stop("the car sent no microphone audio for the phone call", session)
+            return false
+        }
         if (format.opus && !arrived) {
             stop("no decoded Opus audio", session)
             return false
@@ -481,7 +517,7 @@ object CarMicController {
     /**
      * While a call is connected (CallState from the call notification), capture its far-end voice in the shell
      * (`USAGE_VOICE_COMMUNICATION` loopback, which also takes it off the phone speaker) and feed this stream's downlink.
-     * Covers VoIP apps; a cellular call's voice stays in the modem path and is not captured here.
+     * A phone (PSTN) call's voice comes from the modem instead ([Active.phoneCall]).
      */
     private fun callAudioLoop(session: Active) {
         try {
@@ -492,7 +528,19 @@ object CarMicController {
                         io.github.ezn24.droidcar.call.CallState.Phase.ACTIVE
                 val current = session.callAudio
                 if (wanted && current == null) {
-                    val pipe = runCatching { CarInputClient.service?.startCallCapture(session.info.format.sampleRate) }.getOrNull()
+                    val rate = session.info.format.sampleRate
+                    val pipe =
+                        runCatching {
+                            CarInputClient.service?.let {
+                                if (session.phoneCall) it.startPhoneCallDownlink(rate) else it.startCallCapture(rate)
+                            }
+                        }.getOrNull()
+                    if (pipe == null && session.phoneCall) {
+                        phoneCallFailed = true
+                        logService()
+                        stop("the phone gives no call audio", session)
+                        return
+                    }
                     if (pipe == null) {
                         log("CARMIC: call voice capture unavailable (see /data/local/tmp/carinput_svc.log) - far end stays on the phone")
                         return
@@ -513,6 +561,12 @@ object CarMicController {
         } finally {
             closeCallAudio(session, "microphone stream ended")
         }
+    }
+
+    /** The service's own reason for a refusal: its log is in no export otherwise. */
+    private fun logService() {
+        val lines = runCatching { CarInputClient.service?.recentLog() }.getOrNull().orEmpty().lines()
+        lines.filter { "phone call" in it }.takeLast(4).forEach { log("SERVICE: $it") }
     }
 
     private fun readCallAudio(
@@ -542,6 +596,11 @@ object CarMicController {
         runCatching { audio.pipe.close() }
         runCatching { CarInputClient.service?.stopCallCapture() }
         log("CARMIC: far-end voice back on the phone ($reason) frames=${session.callFrames} dropped=${audio.dropped}B")
+        if (session.phoneCall) {
+            // The capture thread writes how loud the call was once it has ended
+            SystemClock.sleep(200)
+            logService()
+        }
     }
 
     private fun receiveLoop(
