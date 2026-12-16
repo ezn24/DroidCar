@@ -43,6 +43,16 @@ open class SenderApp : Application() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e(TAG, "Uncaught exception (thread ${thread.name}, swallowed to keep the process alive)", throwable)
+            // logcat is restricted on some ROMs and invisible in an exported log, so a swallowed
+            // crash used to leave no evidence at all: persist it where Diagnostics/export reads.
+            runCatching {
+                DebugFileLog.append(
+                    this,
+                    "CRASH: uncaught exception on thread ${thread.name} (swallowed, process kept alive)\n" +
+                        android.util.Log.getStackTraceString(throwable),
+                )
+                DebugFileLog.flushPending()
+            }
             // Do not call previous: the default handler would killProcess the whole app
         }
         // App install/uninstall/update: invalidate the shared app-list cache used by the desktop and head-unit settings

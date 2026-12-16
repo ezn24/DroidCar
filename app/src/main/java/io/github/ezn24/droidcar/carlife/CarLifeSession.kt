@@ -120,6 +120,8 @@ class CarLifeSession(
 
     // ---- outgoing streams ----
 
+    val pendingVideo: Int get() = link.pendingVideo
+
     fun videoConfig(config: ByteArray) = feed.config(config)
 
     fun videoFrame(

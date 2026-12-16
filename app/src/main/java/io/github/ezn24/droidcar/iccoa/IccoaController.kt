@@ -232,6 +232,7 @@ object IccoaController {
                         output.frame(frame, key, pts)
                     },
                     constantBitrate = true,
+                    pendingVideo = { output.pendingVideo },
                 )
             val surface = enc.start() ?: return endConnection("no video encoder")
             encoder = enc

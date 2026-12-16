@@ -21,9 +21,8 @@ class SocketTransport(private val socket: Socket, override val name: String = "t
         // the AAP ping watchdog notices a dead head unit within seconds. No SO_TIMEOUT either,
         // although a 10 s read timeout is common: the watchdog deliberately allows 20 s of silence
         // for head units that go off channel to scan.
-        // Big buffers, deliberately larger than a 16 KiB send buffer: video frames are tens
-        // of kB and we don't want the writer to stall per frame.
-        runCatching { socket.sendBufferSize = 512 * 1024 }
+        // Big enough for bursts without letting 512 KB+ of queued video stall high-priority audio and touch in kernel TCP buffers.
+        runCatching { socket.sendBufferSize = 192 * 1024 }
         runCatching { socket.receiveBufferSize = 256 * 1024 }
     }
 

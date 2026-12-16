@@ -21,7 +21,9 @@ internal class IccoaStreamQueue {
     )
 
     private val frames = ArrayDeque<Frame>()
-    private var videoCount = 0
+
+    @Volatile private var videoCount = 0
+    val pendingVideo: Int get() = videoCount
     private var audioCount = 0
     private var paused = true
     private var needsKey = true

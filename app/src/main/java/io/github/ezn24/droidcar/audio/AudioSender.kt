@@ -177,7 +177,7 @@ class AudioSender(
     // in steps (upstream car logs: one 0.4 s hole in 5 min = +0.4 s for the rest of the drive). Capture now only
     // queues; the pacer sends one packet per tick of wall time and fills an empty queue with a silence frame, so
     // ts stays linear with wall time and a stall becomes a short gap instead of added delay.
-    private val sendQueue = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+    private val sendQueue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(SEND_QUEUE_CAP)
     private var pacerThread: Thread? = null
 
     /** Last sent packet (ts, nanoTime): fallback anchor for sync packets. */
@@ -279,8 +279,8 @@ class AudioSender(
     val isRunning: Boolean get() = running.get()
 
     /** Phone media volume index before muting (-1 = not muted). */
-    private var systemAudioInput: java.io.InputStream? = null
-    private var systemAudioService: io.github.ezn24.droidcar.shizuku.ICarInput? = null
+    private var systemAudioInput: AudioCaptureRecovery? = null
+
     private var mutedOriginalVolume = -1
     private var silenceSince = 0L
     private var faintSince = 0L
@@ -419,14 +419,8 @@ class AudioSender(
                 if (aacSilenceFrame == null) log("AUDIO: no AAC silence frame - pacer waits for content during gaps")
             }
 
-            val service = io.github.ezn24.droidcar.shizuku.CarInputClient.service
-            val pipe =
-                runCatching { service?.startAudioCapture(sampleRate, CHANNELS) }
-                    .onFailure { log("AUDIO: system output capture unavailable: ${it.message}; trying playback capture") }
-                    .getOrNull()
-            if (pipe != null) {
-                systemAudioInput = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
-                systemAudioService = service
+            systemAudioInput = AudioCaptureRecovery.start(sampleRate, CHANNELS, log)
+            if (systemAudioInput != null) {
                 log("AUDIO: using Shizuku system output capture (REMOTE_SUBMIX, microphone not captured)")
             } else {
                 val captureConfig = buildCaptureConfig(requireNotNull(projection) { "system capture unavailable and no projection grant" })
@@ -543,8 +537,6 @@ class AudioSender(
         val systemCapture = systemAudioInput != null
         // While the capture still takes the sound off the speaker, and volumes are kept per output: put back the raised one
         if (systemCapture) restorePhoneMedia()
-        runCatching { systemAudioService?.stopAudioCapture() }
-        systemAudioService = null
         runCatching { systemAudioInput?.close() }
         systemAudioInput = null
         runCatching { record?.stop() }
@@ -672,7 +664,7 @@ class AudioSender(
                 val read =
                     try {
                         if (systemInput != null) {
-                            readPcmFrame(systemInput, pcm)
+                            systemInput.read(pcm)
                         } else {
                             recorder!!.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
                         }
@@ -796,14 +788,14 @@ class AudioSender(
                 for (payload in payloads) {
                     // The PCM buffer is reused for the next read, so the queued copy must be its own array
                     val queued = if (codec == AudioCodec.AAC_LC) payload else payload.copyOf()
-                    if (sendQueue.size >= SEND_QUEUE_CAP) {
+                    if (!sendQueue.offer(queued)) {
                         sendQueue.poll()
+                        sendQueue.offer(queued)
                         queueDroppedPackets++
                         if (queueDroppedPackets == 1 || queueDroppedPackets % 50 == 0) {
                             log("AUDIO: send queue full, dropped the oldest packet (total $queueDroppedPackets)")
                         }
                     }
-                    sendQueue.offer(queued)
                     captureFedFrames.incrementAndGet()
                     if (promoteCapture && !promoted) {
                         promoted = true

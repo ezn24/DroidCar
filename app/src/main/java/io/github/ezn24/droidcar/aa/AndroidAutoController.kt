@@ -115,6 +115,8 @@ object AndroidAutoController {
 
     @Volatile private var tap: SystemAudioTap? = null
 
+    @Volatile private var audioIdleThread: Thread? = null
+
     @Volatile private var lastPcmAt = 0L
 
     /** The car's navigation-voice channel and the reader of the phone's separated navigation voice. */
@@ -452,6 +454,10 @@ object AndroidAutoController {
 
     private val audioListener =
         object : AudioChannel.Listener {
+            override fun onUnderflow(channel: AudioChannel) {
+                if (channel.underflows == 1 || channel.underflows % 25 == 0) log("AA: audio underflow: ${channel.report()}")
+            }
+
             override fun onAudioReady(
                 channel: AudioChannel,
                 config: AudioConfiguration,
@@ -527,6 +533,9 @@ object AndroidAutoController {
                 bitrate,
                 log,
                 frameHeadroom = HEADROOM,
+                pendingVideo = {
+                    if (ch.pendingFrames > 0 && (ch.ackLatencyMs >= 150 || ch.sendLatencyMs >= 60)) 3 else ch.pendingFrames
+                },
                 onConfig = { cfg -> ch.sendCodecConfig(cfg, 0, cfg.size) },
                 onFrame = { frame, key, pts ->
                     framesSent++
@@ -582,35 +591,55 @@ object AndroidAutoController {
 
     private fun startAudio() {
         startGuidance()
-        tap =
-            SystemAudioTap(48_000, 2, log) { pcm ->
+        lastPcmAt = 0L
+        val current =
+            SystemAudioTap(
+                48_000,
+                2,
+                log,
+                canSend = { media?.let { it.ready && (!it.started || it.hasRoom) } == true },
+                onWindowFull = { media?.noteWindowFull() },
+            ) { pcm ->
                 val ch = media ?: return@SystemAudioTap
-                if (System.currentTimeMillis() - lastPcmAt > AUDIO_IDLE_MS) {
+                if (!streaming) return@SystemAudioTap
+                if (lastPcmAt == 0L || !ch.started) {
                     session?.requestAudioFocus(AudioFocusRequestType.AUDIO_FOCUS_GAIN)
                     ch.startPlayback()
                 }
-                lastPcmAt = System.currentTimeMillis()
+                lastPcmAt = android.os.SystemClock.elapsedRealtime()
                 val buf = ByteArray(pcm.size + HEADROOM)
                 System.arraycopy(pcm, 0, buf, HEADROOM, pcm.size)
                 ch.sendPcm(buf, HEADROOM, pcm.size, System.nanoTime() / 1000)
-            }.also { it.start() }
-        Thread({
-            try {
-                while (streaming) {
-                    Thread.sleep(250)
-                    val ch = media ?: continue
-                    if (lastPcmAt > 0 && System.currentTimeMillis() - lastPcmAt > AUDIO_IDLE_MS) {
-                        // Silence: let the car's own sources play again
-                        ch.stopPlayback()
-                        lastPcmAt = 0
-                    }
-                }
-            } catch (_: InterruptedException) {
             }
-        }, "aa-audio-idle").apply {
-            isDaemon = true
-            start()
-        }
+        tap = current
+        if (!current.start()) return
+        audioIdleThread =
+            Thread({
+                var reportAt = 0L
+                var idleStops = 0
+                try {
+                    while (streaming && tap === current) {
+                        Thread.sleep(250)
+                        if (tap !== current) break
+                        val ch = media ?: continue
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (lastPcmAt > 0 && now - lastPcmAt > AUDIO_IDLE_MS) {
+                            ch.stopPlayback()
+                            lastPcmAt = 0
+                            idleStops++
+                        }
+                        if (now >= reportAt) {
+                            log("AA: ${ch.report()}, idle stops=$idleStops")
+                            reportAt = now + 20_000L
+                        }
+                    }
+                } catch (_: InterruptedException) {
+                    // Session ended.
+                }
+            }, "aa-audio-idle").apply {
+                isDaemon = true
+                start()
+            }
     }
 
     /**
@@ -677,7 +706,7 @@ object AndroidAutoController {
     /** Prompt over: stop the guidance stream and give focus back to the music if it plays, else release it. */
     private fun endPrompt(ch: AudioChannel) {
         runCatching { ch.stopPlayback() }
-        val musicPlaying = lastPcmAt > 0 && System.currentTimeMillis() - lastPcmAt < AUDIO_IDLE_MS
+        val musicPlaying = lastPcmAt > 0 && android.os.SystemClock.elapsedRealtime() - lastPcmAt < AUDIO_IDLE_MS
         session?.requestAudioFocus(
             if (musicPlaying) AudioFocusRequestType.AUDIO_FOCUS_GAIN else AudioFocusRequestType.AUDIO_FOCUS_RELEASE,
         )
@@ -922,6 +951,8 @@ object AndroidAutoController {
         streaming = false
         micWatch?.interrupt()
         micWatch = null
+        audioIdleThread?.interrupt()
+        audioIdleThread = null
         tap?.stop()
         tap = null
         stopGuidance()
@@ -1216,7 +1247,7 @@ object AndroidAutoController {
     private const val MIC_WATCH_MS = 400L
     private const val MIC_QUIET_MS = 2_000L
     private const val MIC_REPORT_MS = 3_000L
-    private const val AUDIO_IDLE_MS = 1_000L
+    private const val AUDIO_IDLE_MS = 4_000L
     private const val TAP_HELD_MS = 250L
     private const val GUIDANCE_IDLE_MS = 800L
     private const val TAP_LOG_LIMIT = 30

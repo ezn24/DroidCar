@@ -38,6 +38,7 @@ class CarLifeLink(
     private val servers = HashMap<Int, ServerSocket>()
     private val sockets = HashMap<Int, Socket>()
     private val writers = HashMap<Int, Writer>()
+    val pendingVideo: Int get() = synchronized(sockets) { writers[CarLifeProtocol.CH_VIDEO]?.pending ?: 0 }
     private var listener: Listener? = null
 
     val connected: Boolean get() = running.get() && synchronized(sockets) { sockets.containsKey(CarLifeProtocol.CH_CMD) }
@@ -212,6 +213,8 @@ class CarLifeLink(
                 isDaemon = true
                 start()
             }
+
+        val pending: Int get() = queue.size
 
         fun offer(frame: ByteArray): Boolean = open && queue.offer(frame)
 

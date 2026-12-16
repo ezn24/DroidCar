@@ -22,6 +22,7 @@ class ProjectionEncoder(
     private val onFrame: (ByteArray, key: Boolean, ptsUs: Long) -> Unit,
     private val constantBitrate: Boolean = false,
     private val frameHeadroom: Int = 0,
+    private val pendingVideo: () -> Int = { 0 },
 ) {
     private var codec: MediaCodec? = null
     private val running = AtomicBoolean(false)
@@ -32,6 +33,8 @@ class ProjectionEncoder(
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                setInteger(MediaFormat.KEY_LATENCY, 1)
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
                 if (constantBitrate) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
@@ -46,10 +49,16 @@ class ProjectionEncoder(
         val surface =
             try {
                 runCatching { c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.getOrElse {
-                    // Some encoders reject an explicit profile: retry with the default (usually Baseline-compatible High)
-                    log("PROJECTION: encoder rejected Baseline (${it.message}), retrying without a profile")
-                    format.removeKey(MediaFormat.KEY_PROFILE)
-                    c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    log("PROJECTION: retrying without low-latency hints: ${it.message}")
+                    c.reset()
+                    format.removeKey(MediaFormat.KEY_PRIORITY)
+                    format.removeKey(MediaFormat.KEY_LATENCY)
+                    runCatching { c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.getOrElse {
+                        log("PROJECTION: retrying without explicit Baseline profile: ${it.message}")
+                        c.reset()
+                        format.removeKey(MediaFormat.KEY_PROFILE)
+                        c.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    }
                 }
                 c.createInputSurface().also { c.start() }
             } catch (t: Throwable) {
@@ -86,10 +95,14 @@ class ProjectionEncoder(
 
     private fun drain(c: MediaCodec) {
         val info = MediaCodec.BufferInfo()
+        val flow = ProjectionFlow(bitrate, log)
         try {
             while (running.get()) {
                 val index = c.dequeueOutputBuffer(info, 100_000)
-                if (index < 0) continue
+                if (index < 0) {
+                    if (index == MediaCodec.INFO_TRY_AGAIN_LATER) flow.waiting { requestKeyFrame() }
+                    continue
+                }
                 // A slow transport must not hold a hardware encoder buffer while sending.
                 val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                 val offset = if (config) 0 else frameHeadroom
@@ -106,7 +119,10 @@ class ProjectionEncoder(
                 if (config) {
                     onConfig(bytes)
                 } else {
-                    onFrame(bytes, info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0, info.presentationTimeUs)
+                    val started = android.os.SystemClock.uptimeMillis()
+                    val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    onFrame(bytes, key, info.presentationTimeUs)
+                    flow.sent(c, started, pendingVideo(), key)
                 }
             }
         } catch (t: Throwable) {

@@ -159,6 +159,7 @@ object CarLifeController : CarLifeSession.Events {
                     io.github.ezn24.droidcar.video.ProjectionEncoder
                         .carLifeBitrateFor(streamWidth),
                     log,
+                    pendingVideo = { s.pendingVideo },
                     onConfig = { s.videoConfig(it) },
                     onFrame = { frame, key, _ ->
                         framesSent++

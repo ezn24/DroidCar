@@ -10,43 +10,62 @@ class SystemAudioTap(
     private val channels: Int,
     private val log: (String) -> Unit,
     private val frameMs: Int = 20,
+    private val canSend: () -> Boolean = { true },
+    private val onWindowFull: () -> Unit = {},
     private val onPcm: (ByteArray) -> Unit,
 ) {
     @Volatile private var thread: Thread? = null
 
     @Volatile private var running = false
 
+    @Volatile private var capture: AudioCaptureRecovery? = null
+    private val pacer = AudioFramePacer(frameMs, log)
+
+    @Synchronized
     fun start(): Boolean {
-        val service =
-            io.github.ezn24.droidcar.shizuku.CarInputClient.service ?: run {
-                log("AUDIO: no Shizuku service, music stays on the phone")
-                return false
-            }
-        val pipe =
-            runCatching { service.startAudioCapture(sampleRate, channels) }
-                .onFailure { log("AUDIO: system audio capture unavailable: ${it.message}") }
-                .getOrNull() ?: return false
+        if (running) return true
+        val input = AudioCaptureRecovery.start(sampleRate, channels, log) ?: return false
+        capture = input
         running = true
         AssistantAudio.attach(this, sampleRate, log)
+        pacer.start(canSend = canSend, onWindowFull = onWindowFull) deliver@{
+            if (!running || capture !== input) return@deliver false
+            try {
+                onPcm(it)
+                true
+            } catch (error: Exception) {
+                if (running) log("AUDIO: PCM transport failed: ${error.message}")
+                false
+            }
+        }
         thread =
             Thread({
-                val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
                 val frame = ByteArray(sampleRate * frameMs / 1000 * channels * 2)
                 var sent = 0L
+                var reportAt = 0L
                 try {
-                    while (running) {
-                        if (readPcmFrame(input, frame) < 0) break
+                    while (running && capture === input) {
+                        if (input.read(frame) < 0) break
                         AudioGain.applyMedia(frame, 0, frame.size)
                         AssistantAudio.mixMedia(this, frame)
                         if (frame.any { it.toInt() != 0 }) {
-                            onPcm(frame.copyOf())
-                            if (++sent == 1L || sent % 3000 == 0L) log("AUDIO: system audio frames sent: $sent")
+                            pacer.submit(frame.copyOf())
+                            sent++
+                        }
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now >= reportAt) {
+                            log(
+                                "AUDIO: PCM submitted=$sent queued=${pacer.pending} overflow=${pacer.droppedByOverflow} " +
+                                    "windowDrops=${pacer.droppedByWindow} skipped=${pacer.skipped}",
+                            )
+                            reportAt = now + 15_000L
                         }
                     }
-                } catch (_: Throwable) {
+                } catch (error: Exception) {
+                    if (running) log("AUDIO: capture ended: ${error.message}")
                 } finally {
-                    AssistantAudio.detach(this)
-                    runCatching { input.close() }
+                    input.close()
+                    synchronized(this) { if (capture === input) stop() }
                 }
             }, "system-audio-tap").apply {
                 isDaemon = true
@@ -55,15 +74,15 @@ class SystemAudioTap(
         return true
     }
 
+    @Synchronized
     fun stop() {
         if (!running) return
         running = false
         AssistantAudio.detach(this)
-        runCatching {
-            io.github.ezn24.droidcar.shizuku.CarInputClient.service
-                ?.stopAudioCapture()
-        }
         thread?.interrupt()
         thread = null
+        pacer.stop()
+        capture?.close()
+        capture = null
     }
 }

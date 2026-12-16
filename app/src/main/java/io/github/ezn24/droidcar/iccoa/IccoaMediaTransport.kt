@@ -35,6 +35,7 @@ internal class IccoaMediaTransport(
     private val executor = Executors.newCachedThreadPool { Thread(it, "ICCOA-media") }
     private val watchdog = Executors.newSingleThreadScheduledExecutor { Thread(it, "ICCOA-RTP-watch") }
     private val queue = IccoaStreamQueue()
+    val pendingVideo: Int get() = queue.pendingVideo
     private var rtspServer: ServerSocket? = null
     private var inputServer: IccoaInputServer? = null
 

@@ -595,8 +595,8 @@ class VideoChannel(
     }
 
     companion object {
-        /** About a quarter second at 30 fps: more than that and we're just adding latency. */
-        const val MAX_PENDING = 8
+        /** About 133 ms at 30 fps (67 ms at 60 fps): more than that adds visible video lag. */
+        const val MAX_PENDING = 4
         /** How long a WAIT Config waits for a READY one before the stream starts anyway. */
         const val WAIT_CONFIG_START_MS = 500L
         /** The longest a UI config reply waits for a frame with the new layout. */
@@ -659,11 +659,30 @@ class AudioChannel(
     fun stopPlayback() = stopStream()
 
     /**
+     * How the head unit takes the running audio stream, for the session log. Audio has no frames or focus, so the
+     * useful numbers are the ack window (a stalled or slow car shows as a full window) and the chunks we had to drop
+     * to stay in real time; underflows the car reports are counted by [underflows].
+     */
+    fun report(): String =
+        "${streamType.name.removePrefix("AUDIO_STREAM_").lowercase()} sent $streamSent, " +
+            "$streamAcks acks, window $maxUnacked, in flight ${unacked.get()}, dropped $droppedChunks, " +
+            "underflows $underflows, longest ack wait $maxAckGapMs ms" +
+            (if (ackless) ", no acks from the car, sending unpaced" else "") +
+            (if (!started) ", stopped" else "")
+
+    /**
      * Sends a PCM chunk (10 bytes of headroom before [offset]). Returns false, dropping the chunk,
      * when the head unit is too far behind: audio must stay in real time.
      */
     /** Whether [sendPcm] would send a chunk now rather than drop it. */
     val hasRoom: Boolean get() = started && (ackless || unacked.get() < maxUnacked + SLACK)
+
+    /** Records a single frame lost to a full ack window after waiting for room, feeding stall detection. */
+    fun noteWindowFull() {
+        if (!started || ackless) return
+        droppedChunks++
+        noteAttempt()
+    }
 
     fun sendPcm(buf: ByteArray, offset: Int, length: Int, timestampUs: Long): Boolean {
         if (!started) return false

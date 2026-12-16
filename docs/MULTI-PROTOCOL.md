@@ -11,6 +11,16 @@ Goal (user decision 2026-11-26): DroidCar should drive every head-unit projectio
 The launcher, virtual displays, compositor, encoder and touch routing are protocol-neutral and are reused; each protocol only
 adds its own transport, handshake and stream framing.
 
+### Streaming recovery and diagnostics
+
+All four protocols use the same encoder stall policy. After five seconds without output, request a key frame up to three times, then report the stall every 30 seconds without forcing a reconnect. The check runs on the drain loop and cannot detect an unresponsive receiver that keeps accepting frames or a permanently blocked socket write.
+
+The encoder starts at the existing protocol budget. Repeated slow writes (CarPlay) or queued frames (Android Auto, CarLife, ICCOA) reduce the target. Android Auto also reports delayed ACKs when frames are waiting. Five healthy windows allow gradual recovery up to the starting rate. Unsupported dynamic bitrate changes are disabled for that encoder. RTP timestamps, codec profiles and receiver-specific handshakes stay transport-specific.
+
+Shizuku system capture retries a lost PCM pipe up to five times, with increasing delays and an ownership check. A missing initial grant still uses the original protocol fallback. CarPlay keeps its negotiated RTP pacer. The other three protocols pace captured PCM independently of the reader, with an additional ACK check on Android Auto. Look for AUDIO, VIDEO and AA in the exported log.
+
+Adapted from [Tes1121/DroidCar](https://github.com/Tes1121/DroidCar/tree/ea8dc9ef), including the frame pacer, stall watchdog, Android Auto diagnostics, density policy and related tests.
+
 ## Survey (2026-11-26)
 
 | Protocol | Who uses it | Phone-side reference | License | Status for DroidCar |

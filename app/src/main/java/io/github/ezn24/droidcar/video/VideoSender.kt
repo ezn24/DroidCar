@@ -138,6 +138,8 @@ class VideoSender(
     @Volatile
     private var framesSent = 0L
 
+    private lateinit var projectionFlow: ProjectionFlow
+
     @Volatile
     var keyFramesSent = 0L
         private set
@@ -265,6 +267,7 @@ class VideoSender(
                     "encoder=${codec.name} clarityFirst=$clarityFirst" +
                     " (actual profile/level: see the VideoConfig line: 66=Baseline 77=Main 100=High)",
             )
+            projectionFlow = ProjectionFlow(chosen.bitrateFrom(bitrate), log)
             val surface = codec.createInputSurface()
             codec.start()
             encoder = codec
@@ -376,6 +379,7 @@ class VideoSender(
                     }
                 when {
                     index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        projectionFlow.waiting { requestKeyFrame() }
                         maybeSendKeepAlive(output)
                         continue
                     }
@@ -683,9 +687,11 @@ class VideoSender(
                 }
             }
         frameCounter++
+        val started = android.os.SystemClock.uptimeMillis()
         output.write(header)
         output.write(sealed)
         output.flush()
+        encoder?.let { projectionFlow.sent(it, started, key = syncFrame) }
         framesSent++
         framesSinceKeepAlive++
         bytesSinceKeepAlive += plain.size.toLong()
