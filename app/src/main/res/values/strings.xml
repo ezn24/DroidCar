@@ -477,8 +477,10 @@
     <string name="covered_title">Screen safe area</string>
     <string name="covered_top">Top</string>
     <string name="covered_bottom">Bottom</string>
-    <string name="covered_left">Left</string>
-    <string name="covered_right">Right</string>
+    <string name="covered_left">Left (top)</string>
+    <string name="covered_right">Right (top)</string>
+    <string name="covered_left_bottom">Left (bottom)</string>
+    <string name="covered_right_bottom">Right (bottom)</string>
     <string name="covered_note">Auto uses the reported safe area and known display profiles. Manual adds edges and rounded corners. Off uses the full picture. Changes rebuild the layout and may close apps.</string>
     <string name="call_incoming">Incoming call</string>
     <string name="call_active">On call</string>
@@ -789,6 +791,10 @@
     <string name="music_custom">Custom</string>
     <string name="safety_fit">Fit screen</string>
     <string name="safety_manual">Manual</string>
+    <string name="safety_preview_label">Buttons stay inside the green line</string>
+    <string name="safety_apply">Apply</string>
+    <string name="safety_apply_pending">Not applied yet: the car shows a preview</string>
+    <string name="safety_apply_done">Applied</string>
     <string name="corner_tl">Top left radius</string>
     <string name="corner_tr">Top right radius</string>
     <string name="corner_bl">Bottom left radius</string>

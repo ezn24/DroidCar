@@ -124,15 +124,18 @@ class DockActivity : AppCompatActivity() {
         // Glass mode needs an alpha channel in the dock's surface (the compositor draws the live blurred backdrop under it)
         window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         setContentView(if (barForm) R.layout.activity_dock_bar else R.layout.activity_dock_sidebar)
-        val safe = VirtualLauncher.dockInsets
+        // Only the content row keeps out of the car's safe-area band: the wallpaper slice and the tint fill the whole dock
+        // window, so the strip reaches the screen edge like CarPlay's sidebar (the compositor draws its plate there too).
+        val safe = safeInsets()
         if (safe != ControlInsets()) {
-            val right = VirtualLauncher.dockOnRight
-            findViewById<View>(android.R.id.content).setPadding(
-                if (barForm || !right) safe.left else 0,
-                if (barForm) 0 else safe.top,
-                if (barForm || right) safe.right else 0,
-                safe.bottom,
-            )
+            contentRow()?.let { row ->
+                row.setPadding(
+                    row.paddingLeft + safe.left,
+                    row.paddingTop + safe.top,
+                    row.paddingRight + safe.right,
+                    row.paddingBottom + safe.bottom,
+                )
+            }
         }
 
         clockView = findViewById(R.id.dockClock)
@@ -318,9 +321,13 @@ class DockActivity : AppCompatActivity() {
         val floating = DockPrefs.floating(this)
         scrim.background =
             if (floating) null else android.graphics.drawable.ColorDrawable(android.graphics.Color.argb(scrimAlpha, 0, 0, 0))
+        // The pill sits inside the safe-area band (as the compositor draws it); the row's base padding already holds the band.
+        val safe = safeInsets()
+        val innerW = (scrim.width - safe.left - safe.right).coerceAtLeast(1)
+        val innerH = (scrim.height - safe.top - safe.bottom).coerceAtLeast(1)
         val panel =
             io.github.ezn24.droidcar.render.DockPanel
-                .rect(scrim.width, scrim.height, barForm, if (floating) 1f else 0f, VirtualLauncher.dockOnRight)
+                .rect(innerW, innerH, barForm, if (floating) 1f else 0f, VirtualLauncher.dockOnRight)
         contentRow()?.let { row ->
             val base =
                 contentPadding
@@ -330,8 +337,8 @@ class DockActivity : AppCompatActivity() {
             // (an inset fixed to the pill left the icons off-centre in the strip, user report 2026-12-10)
             val insetLeft = panel.left.toInt()
             val insetTop = panel.top.toInt()
-            val insetRight = (scrim.width - panel.right).toInt()
-            val insetBottom = (scrim.height - panel.bottom).toInt()
+            val insetRight = (innerW - panel.right).toInt()
+            val insetBottom = (innerH - panel.bottom).toInt()
             // The rounded ends take room along the dock: keep the clock and the end buttons out of the curve
             val end = if (floating) (minOf(panel.width(), panel.height()) * 0.18f).toInt() else 0
             if (barForm) {
@@ -399,6 +406,18 @@ class DockActivity : AppCompatActivity() {
 
     /** The layout's padding of the content row before the floating inset was added. */
     private var contentPadding: IntArray? = null
+
+    /** The car's safe-area band on this dock's sides (the edge it sits on is padded only for its content). */
+    private fun safeInsets(): ControlInsets {
+        val safe = VirtualLauncher.dockInsets
+        val right = VirtualLauncher.dockOnRight
+        return ControlInsets(
+            if (barForm || !right) safe.left else 0,
+            if (barForm) 0 else safe.top,
+            if (barForm || right) safe.right else 0,
+            safe.bottom,
+        )
+    }
 
     /** The row / column holding everything on the dock (the third child of the root, after wallpaper and scrim). */
     private fun contentRow(): android.view.ViewGroup? =

@@ -60,6 +60,8 @@ object KnownCars {
             "corner_tr",
             "corner_bl",
             "corner_br",
+            "covered_left_bottom",
+            "covered_right_bottom",
             "safety_mode",
         )
 

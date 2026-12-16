@@ -1172,7 +1172,7 @@ class DualDisplayComposer(
         val uTexture = GLES20.glGetUniformLocation(program, "uTexture")
         val uClipEnabled = GLES20.glGetUniformLocation(program, "uClipEnabled")
         val uClipRect = GLES20.glGetUniformLocation(program, "uClipRect")
-        val uClipRadius = GLES20.glGetUniformLocation(program, "uClipRadius")
+        val uClipRadii = GLES20.glGetUniformLocation(program, "uClipRadii")
         val uAlpha = GLES20.glGetUniformLocation(program, "uAlpha")
         GLES20.glUniform1i(uTexture, 0)
         GLES20.glUniform1f(uAlpha, 1f)
@@ -1405,6 +1405,7 @@ class DualDisplayComposer(
             u1: Float = 1f,
             cornerRadius: Float = 0f,
             alpha: Float = 1f,
+            corners: FloatArray? = null,
         ) {
             input.surfaceTexture.getTransformMatrix(matrix)
             GLES20.glUniformMatrix4fv(uSTMatrix, 1, false, matrix, 0)
@@ -1417,7 +1418,13 @@ class DualDisplayComposer(
             if (cornerRadius > 0f && clipAllowed) {
                 GLES20.glUniform1i(uClipEnabled, 1)
                 GLES20.glUniform4f(uClipRect, x0, y0, x1, y1)
-                GLES20.glUniform1f(uClipRadius, cornerRadius)
+                // [corners] are the card's own radii at full size (concentric with the screen's corners); they shrink
+                // with [cornerRadius] while the card grows to full screen. Each is kept within half the card.
+                val limit = minOf(kotlin.math.abs(x1 - x0), kotlin.math.abs(y1 - y0)) / 2f
+                val k = if (corners != null && TILE_CORNER_RADIUS > 0f) cornerRadius / TILE_CORNER_RADIUS else 1f
+
+                fun r(i: Int) = ((corners?.get(i)?.times(k)) ?: cornerRadius).coerceIn(0f, limit)
+                GLES20.glUniform4f(uClipRadii, r(0), r(1), r(2), r(3))
             } else {
                 GLES20.glUniform1i(uClipEnabled, 0)
             }
@@ -2068,6 +2075,8 @@ class DualDisplayComposer(
                         mix(splitRight, appRight),
                         mix(splitBottom, appBottom),
                         mix(outHeight - mapPane.top, outHeight.toFloat()),
+                        // The map is content: it keeps its small corners and draws on under a rounded screen corner
+                        // (owner, 2026-12-16: following the corner clipped the map on ChairPlay)
                         cornerRadius = TILE_CORNER_RADIUS * (1f - expanded),
                     )
                 }
@@ -2086,6 +2095,14 @@ class DualDisplayComposer(
                         outHeight - pane.bottom,
                         outHeight - pane.top,
                         cornerRadius = TILE_CORNER_RADIUS,
+                        corners =
+                            VirtualLauncher.concentricCorners(
+                                pane.left - slide,
+                                pane.top,
+                                pane.right - slide,
+                                pane.bottom,
+                                TILE_CORNER_RADIUS,
+                            ),
                     )
                 }
             }
@@ -2098,7 +2115,18 @@ class DualDisplayComposer(
             // Dock panel: the whole strip, the floating pill, or on the way between them (DockPanel)
             val floatK = floatK(nowMs)
             val floating = floatK > 0.001f
-            val pad = VirtualLauncher.dockInsets
+            // The full strip's plate reaches the screen edge as CarPlay's sidebar does; only the floating pill keeps out of the
+            // car's safe-area band. Inset by the whole band, the strip on the Cadillac CT5 (178 px advised against on its left)
+            // left a column of wallpaper beside it and looked like a panel floating mid-screen (issue #4 photo, 2026-12-16).
+            val pad =
+                VirtualLauncher.dockInsets.let { p ->
+                    io.github.ezn24.droidcar.launcher.ControlInsets(
+                        (p.left * floatK).toInt(),
+                        (p.top * floatK).toInt(),
+                        (p.right * floatK).toInt(),
+                        (p.bottom * floatK).toInt(),
+                    )
+                }
             val panel =
                 DockPanel
                     .rect(
@@ -2475,14 +2503,20 @@ class DualDisplayComposer(
                 uniform samplerExternalOES uTexture;
                 uniform int uClipEnabled;
                 uniform vec4 uClipRect;
-                uniform float uClipRadius;
+                uniform vec4 uClipRadii;
                 uniform float uAlpha;
                 void main() {
                     if (uClipEnabled == 1) {
+                        // One radius per corner (top-left, top-right, bottom-left, bottom-right on screen; GL y is up),
+                        // so a card beside a rounded screen corner can follow it (concentric corners)
                         vec2 p = gl_FragCoord.xy;
-                        vec2 half2 = vec2(uClipRadius);
-                        vec2 c = clamp(p, uClipRect.xy + half2, uClipRect.zw - half2);
-                        if (distance(p, c) > uClipRadius) discard;
+                        vec2 mid = (uClipRect.xy + uClipRect.zw) * 0.5;
+                        float r = p.y > mid.y ? (p.x < mid.x ? uClipRadii.x : uClipRadii.y)
+                                              : (p.x < mid.x ? uClipRadii.z : uClipRadii.w);
+                        if (r > 0.0) {
+                            vec2 c = clamp(p, uClipRect.xy + vec2(r), uClipRect.zw - vec2(r));
+                            if (distance(p, c) > r) discard;
+                        }
                     }
                     // uAlpha < 1 only during app transitions (premultiplied fade, blended ONE / ONE_MINUS_SRC_ALPHA)
                     gl_FragColor = texture2D(uTexture, vTexCoord) * uAlpha;

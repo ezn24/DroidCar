@@ -11,7 +11,30 @@ internal data class ScreenSafety(
     val mode: SafetyMode,
     val edges: VisibleArea.Insets,
     val corners: List<Int>,
+    /** Manual inset of the left and right side at the bottom, in percent ([edges] holds them at the top). */
+    val sideBottoms: List<Int> = emptyList(),
 ) {
+    /** The manual edges as a rectangle: a sloped side counts with its wider end (code that ignores slopes stays clear). */
+    private fun rectEdges(): VisibleArea.Insets =
+        edges.copy(
+            left = maxOf(edges.left, sideBottoms.getOrNull(0) ?: 0),
+            right = maxOf(edges.right, sideBottoms.getOrNull(1) ?: 0),
+        )
+
+    /** Manual sloped sides in stream pixels, null when both sides are straight (or not in manual mode). */
+    fun sideSlope(
+        w: Int,
+        h: Int,
+    ): SideSlope? {
+        if (mode != SafetyMode.MANUAL || w <= 0 || h <= 0) return null
+        val lb = sideBottoms.getOrNull(0) ?: edges.left
+        val rb = sideBottoms.getOrNull(1) ?: edges.right
+        if (lb == edges.left && rb == edges.right) return null
+
+        fun px(percent: Int) = (w * percent.coerceIn(0, 100) / 100 + 1) / 2 * 2
+        return SideSlope(h, px(edges.left), px(lb), px(edges.right), px(rb))
+    }
+
     /** Only physically unavailable pixels reduce the projection. Advisory and curved regions constrain controls. */
     fun canvas(
         w: Int,
@@ -27,8 +50,16 @@ internal data class ScreenSafety(
     ): ControlInsets {
         val canvas = canvas(w, h, reported)
         if (mode == SafetyMode.OFF || w <= 0 || h <= 0) return ControlInsets()
-        if (mode == SafetyMode.AUTO) return controlInsets(canvas, advisory ?: canvas)
-        val r = VisibleArea.inStream(canvas, edges, w, h, w, h)
+        if (mode == SafetyMode.AUTO) return controlInsets(canvas, advisory ?: canvas).keepingRoom(canvas.width, canvas.height)
+        return manualControls(w, h, canvas).keepingRoom(canvas.width, canvas.height)
+    }
+
+    private fun manualControls(
+        w: Int,
+        h: Int,
+        canvas: Rect,
+    ): ControlInsets {
+        val r = VisibleArea.inStream(canvas, rectEdges(), w, h, w, h)
         val base = controlInsets(canvas, r)
         if (corners.none { it > 0 }) return base
 
@@ -102,6 +133,9 @@ internal data class CornerOffsets(
     val delta: List<CornerOffset>,
 )
 
+/** Share of each canvas side the controls always keep, whatever the edges and corners ask for. */
+internal const val MIN_CONTROL_SHARE = 0.4
+
 /** Insets local to one control group, in projection pixels. Map tiles and wallpaper keep drawing under the corners. */
 internal data class ControlInsets(
     val left: Int = 0,
@@ -115,13 +149,32 @@ internal data class ControlInsets(
     fun band(
         above: Int,
         below: Int,
-        edge: SlopedEdge? = null,
+        edge: EdgeShape? = null,
     ): ControlInsets {
         val base = arcs?.edges ?: this
         val d = arcs?.delta
-        val leftEdge = maxOf(base.left, d?.get(0)?.horizontal(above) ?: 0, d?.get(2)?.horizontal(below) ?: 0)
-        val rightEdge = maxOf(edge?.rightAt(above) ?: base.right, d?.get(1)?.horizontal(above) ?: 0, d?.get(3)?.horizontal(below) ?: 0)
+        val y0 = above
+        val y1 = (edge?.height ?: 0) - below
+        val leftEdge = maxOf(edge?.leftOver(y0, y1) ?: base.left, d?.get(0)?.horizontal(above) ?: 0, d?.get(2)?.horizontal(below) ?: 0)
+        val rightEdge = maxOf(edge?.rightOver(y0, y1) ?: base.right, d?.get(1)?.horizontal(above) ?: 0, d?.get(3)?.horizontal(below) ?: 0)
         return ControlInsets(leftEdge, base.top, rightEdge, base.bottom)
+    }
+
+    /**
+     * Scales the insets down so at least [MIN_CONTROL_SHARE] of each side stays for controls. Edges may take 30 % each and
+     * a corner up to the short side, so on a 1896x554 screen top, bottom and two full corners asked for 656 px of 554 and
+     * left a negative height (a zero-size dock fails to be created). The corner detail is dropped when it has to shrink.
+     */
+    fun keepingRoom(
+        width: Int,
+        height: Int,
+    ): ControlInsets {
+        val freeX = (width * (1 - MIN_CONTROL_SHARE)).toInt()
+        val freeY = (height * (1 - MIN_CONTROL_SHARE)).toInt()
+        val sx = if (left + right > freeX && left + right > 0) freeX.toDouble() / (left + right) else 1.0
+        val sy = if (top + bottom > freeY && top + bottom > 0) freeY.toDouble() / (top + bottom) else 1.0
+        if (sx >= 1.0 && sy >= 1.0) return this
+        return ControlInsets((left * sx).toInt(), (top * sy).toInt(), (right * sx).toInt(), (bottom * sy).toInt())
     }
 
     fun dock(
@@ -188,15 +241,72 @@ internal fun controlInsets(
         (canvas.top + canvas.height - safe.top - safe.height).coerceAtLeast(0),
     )
 
+/**
+ * A screen side that is not a straight vertical line: the inset of the left and right side at row [y] (stream pixels,
+ * null = this shape does not describe that side, use the rectangular inset).
+ */
+internal interface EdgeShape {
+    val height: Int
+
+    fun leftAt(y: Int): Int?
+
+    fun rightAt(y: Int): Int?
+
+    /** Radius a card corner beside the top-right of this shape should follow (0 = none). */
+    val shoulder: Float get() = 0f
+
+    /** Whether the right side is shaped (lists and rows follow it). */
+    val shapedRight: Boolean get() = rightAt(0) != null
+
+    /** Largest left inset over rows [y0]..[y1] (both shapes here are monotone, so an end decides). */
+    fun leftOver(
+        y0: Int,
+        y1: Int,
+    ): Int? = leftAt(y0)?.let { a -> maxOf(a, leftAt(y1.coerceAtLeast(y0)) ?: a) }
+
+    fun rightOver(
+        y0: Int,
+        y1: Int,
+    ): Int? = rightAt(y0)?.let { a -> maxOf(a, rightAt(y1.coerceAtLeast(y0)) ?: a) }
+}
+
+/**
+ * Manual sloped sides (owner's choice 2026-12-16 over free curve points): each side runs straight from its top inset to
+ * its bottom inset; together with the corner radii this describes the CT5 of issue #4 (a large top-right corner and a
+ * right side that slants inward toward the top).
+ */
+internal data class SideSlope(
+    override val height: Int,
+    val leftTop: Int,
+    val leftBottom: Int,
+    val rightTop: Int,
+    val rightBottom: Int,
+) : EdgeShape {
+    private fun at(
+        top: Int,
+        bottom: Int,
+        y: Int,
+    ): Int = top + ((bottom - top).toLong() * y.coerceIn(0, height) / height.coerceAtLeast(1)).toInt()
+
+    override fun leftAt(y: Int): Int? = if (leftTop == leftBottom) null else at(leftTop, leftBottom, y)
+
+    override fun rightAt(y: Int): Int? = if (rightTop == rightBottom) null else at(rightTop, rightBottom, y)
+}
+
 /** The A2LL reports a rectangular UI recommendation, not its outline. Estimate only the
  * right shoulder below its top inset, retaining a guard at the bottom of the slope.
  * Coordinates are in encoded pixels, including at non-native resolution. */
 internal data class SlopedEdge(
     val top: Int,
-    val height: Int,
+    override val height: Int,
     val maximum: Int,
-) {
-    fun rightAt(y: Int): Int {
+) : EdgeShape {
+    override fun leftAt(y: Int): Int? = null
+
+    // Guess: the shoulder reads like a corner of about 0.6 x the slope's widest inset (not measured on the car)
+    override val shoulder: Float get() = maximum * 0.6f
+
+    override fun rightAt(y: Int): Int {
         val t = ((y - top).toDouble() / (height - top).coerceAtLeast(1)).coerceIn(0.0, 1.0)
         // Quarter ellipse at the shoulder blended with the sloping lower edge.
         val arc = sqrt(t * (2 - t))

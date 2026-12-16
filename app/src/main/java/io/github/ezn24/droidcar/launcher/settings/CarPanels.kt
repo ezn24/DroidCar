@@ -206,16 +206,37 @@ class DisplayPanelFragment : SettingsPanelFragment() {
                     R.string.corner_tr,
                     R.string.corner_bl,
                     R.string.corner_br,
+                    R.string.covered_left_bottom,
+                    R.string.covered_right_bottom,
                 )
-            DisplayPrefs.safetyKeys.zip(labels).forEach { (key, label) ->
-                Ios.sliderRow(
-                    safetyGroup,
-                    getString(label),
-                    DisplayPrefs.maxMargin(key),
-                    DisplayPrefs.covered(ctx, key),
-                    { "$it%" },
-                    onStop = { DisplayPrefs.setCovered(ctx, key, it) },
-                )
+            // Sliders preview on this screen; the Apply row saves them and rebuilds the car screen once
+            val pending = DisplayPrefs.manualValues(ctx).toMutableList()
+            val bars = arrayOfNulls<android.widget.SeekBar>(labels.size)
+            DisplayPrefs.safetySliderOrder.forEach { i ->
+                val key = DisplayPrefs.safetyKeys[i]
+                bars[i] =
+                    Ios.sliderRow(
+                        safetyGroup,
+                        getString(labels[i]),
+                        DisplayPrefs.maxMargin(key),
+                        pending[i],
+                        { "$it%" },
+                        onChange = {
+                            // A straight side's bottom end follows its top end
+                            DisplayPrefs.linkedBottom(i)?.let { b ->
+                                if (pending[b] == pending[i]) {
+                                    pending[b] = it
+                                    bars[b]?.progress = it
+                                }
+                            }
+                            pending[i] = it
+                            io.github.ezn24.droidcar.launcher.VirtualLauncher
+                                .previewSafety(ctx, DisplayPrefs.manualSafety(pending))
+                        },
+                    )
+            }
+            Ios.row(safetyGroup, getString(R.string.safety_apply), titleColor = R.color.ios_blue) {
+                DisplayPrefs.applySafety(ctx, pending.toList())
             }
         }
         Ios.footer(page, getString(R.string.covered_note))

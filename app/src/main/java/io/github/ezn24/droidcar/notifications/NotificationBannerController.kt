@@ -90,7 +90,7 @@ object NotificationBannerController {
         val app = context.applicationContext
         Bg.run("notification-banner") {
             if (token != generation.get()) return@run
-            val area = VirtualLauncher.appAreaRect() ?: return@run
+            val area = VirtualLauncher.bannerArea() ?: return@run
             val scale = (minOf(VirtualLauncher.streamWidthPx, VirtualLauncher.streamHeightPx) / 540f).coerceIn(0.5f, 3f)
             val redacted =
                 redactBanner(

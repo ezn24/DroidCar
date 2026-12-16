@@ -8,6 +8,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ScreenSafetyTest {
+    @Test
+    fun extremeManualSettingsStillLeaveRoomForControls() {
+        val most = ScreenSafety(SafetyMode.MANUAL, VisibleArea.Insets(30, 30, 30, 30), listOf(100, 100, 100, 100))
+        for ((w, h) in listOf(1896 to 554, 1080 to 2560, 800 to 480)) {
+            val c = most.controls(w, h, null, null)
+            org.junit.Assert.assertTrue("$w x $h width", w - c.left - c.right >= (w * MIN_CONTROL_SHARE).toInt())
+            org.junit.Assert.assertTrue("$w x $h height", h - c.top - c.bottom >= (h * MIN_CONTROL_SHARE).toInt())
+        }
+        val mild = ControlInsets(100, 20, 120, 30)
+        assertEquals(mild, mild.keepingRoom(1896, 554))
+        assertEquals(ControlInsets(300, 166, 300, 166), ControlInsets(300, 400, 300, 400).keepingRoom(1000, 554))
+    }
+
     private val gm = mapOf("manufacturer" to "General Motors", "model" to "A2LL")
     private val safe =
         mapOf(

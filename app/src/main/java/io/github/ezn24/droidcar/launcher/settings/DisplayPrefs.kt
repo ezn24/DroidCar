@@ -40,14 +40,31 @@ object DisplayPrefs {
             "corner_tr",
             "corner_bl",
             "corner_br",
+            COVERED_LEFT_BOTTOM,
+            COVERED_RIGHT_BOTTOM,
         )
+
+    /** Left / right inset at the bottom of the screen (sloped sides); unset = the same as at the top. */
+    const val COVERED_LEFT_BOTTOM = "covered_left_bottom"
+    const val COVERED_RIGHT_BOTTOM = "covered_right_bottom"
+
+    /** Order of the manual sliders: top, bottom, each side's top and bottom end, then the corners. */
+    internal val safetySliderOrder = listOf(0, 1, 2, 8, 3, 9, 4, 5, 6, 7)
+
+    /** Index of the bottom end that follows a side's top end while the two are equal (left 2 -> 8, right 3 -> 9). */
+    internal fun linkedBottom(index: Int): Int? =
+        when (index) {
+            2 -> 8
+            3 -> 9
+            else -> null
+        }
 
     internal fun safety(context: Context): ScreenSafety {
         val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val v = safetyKeys.map { covered(context, it) }
         val fallback = if (v.any { it > 0 }) SafetyMode.MANUAL else SafetyMode.AUTO
         val mode = SafetyMode.entries.getOrNull(prefs.getInt("safety_mode", fallback.ordinal)) ?: fallback
-        return ScreenSafety(mode, VisibleArea.Insets(v[2], v[0], v[3], v[1]), v.drop(4))
+        return ScreenSafety(mode, VisibleArea.Insets(v[2], v[0], v[3], v[1]), v.subList(4, 8), v.subList(8, 10))
     }
 
     internal fun safetyMode(
@@ -69,21 +86,47 @@ object DisplayPrefs {
     fun covered(
         context: Context,
         side: String,
-    ): Int = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt(side, 0).coerceIn(0, maxMargin(side))
+    ): Int {
+        val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val unset =
+            when (side) {
+                COVERED_LEFT_BOTTOM -> covered(context, COVERED_LEFT)
+                COVERED_RIGHT_BOTTOM -> covered(context, COVERED_RIGHT)
+                else -> 0
+            }
+        return prefs.getInt(side, unset).coerceIn(0, maxMargin(side))
+    }
 
-    fun setCovered(
+    /** Manual safe-area values as the settings hold them, by [safetyKeys]. */
+    internal fun manualValues(context: Context): List<Int> = safetyKeys.map { covered(context, it) }
+
+    /** [values] (by [safetyKeys]) in manual mode, without saving: what the preview and the Apply button work on. */
+    internal fun manualSafety(values: List<Int>): ScreenSafety =
+        ScreenSafety(
+            SafetyMode.MANUAL,
+            VisibleArea.Insets(values[2], values[0], values[3], values[1]),
+            values.subList(4, 8),
+            values.subList(8, 10),
+        )
+
+    /**
+     * Saves the manual safe area and rebuilds the car screen once (the Apply button; owner's request 2026-12-16: sliders
+     * only preview on the car, so dragging no longer rebuilds the car screen after every release).
+     */
+    internal fun applySafety(
         context: Context,
-        side: String,
-        percent: Int,
+        values: List<Int>,
     ) {
-        context
-            .getSharedPreferences("settings", Context.MODE_PRIVATE)
-            .edit()
-            .putInt("safety_mode", SafetyMode.MANUAL.ordinal)
-            .putInt(side, percent.coerceIn(0, maxMargin(side)))
-            .apply()
-        io.github.ezn24.droidcar.launcher.VirtualLauncher
-            .requestRelayout("covered edges")
+        val edit =
+            context
+                .getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .edit()
+                .putInt("safety_mode", SafetyMode.MANUAL.ordinal)
+        safetyKeys.forEachIndexed { i, side -> edit.putInt(side, values.getOrElse(i) { 0 }.coerceIn(0, maxMargin(side))) }
+        edit.apply()
+        val launcher = io.github.ezn24.droidcar.launcher.VirtualLauncher
+        launcher.previewSafety(context, null)
+        launcher.requestRelayout("covered edges")
     }
 
     /** Upper limit; the session uses min(this, head unit /info maxFPS), so 60 = follow the head unit. */

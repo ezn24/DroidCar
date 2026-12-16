@@ -477,8 +477,10 @@
     <string name="covered_title">屏幕安全区</string>
     <string name="covered_top">顶部</string>
     <string name="covered_bottom">底部</string>
-    <string name="covered_left">左侧</string>
-    <string name="covered_right">右侧</string>
+    <string name="covered_left">左侧（上端）</string>
+    <string name="covered_right">右侧（上端）</string>
+    <string name="covered_left_bottom">左侧（下端）</string>
+    <string name="covered_right_bottom">右侧（下端）</string>
     <string name="covered_note">自动采用车机报告的安全区和已知屏幕配置\n手动可调整边距和圆角\n关闭后使用完整画面\n调整后会重新布局并可能关闭已打开的应用</string>
     <string name="call_incoming">来电</string>
     <string name="call_active">通话中</string>
@@ -789,6 +791,10 @@
     <string name="music_custom">自定义</string>
     <string name="safety_fit">屏幕适配</string>
     <string name="safety_manual">手动</string>
+    <string name="safety_preview_label">按钮会留在绿线以内</string>
+    <string name="safety_apply">应用</string>
+    <string name="safety_apply_pending">尚未应用：车机上显示的是预览</string>
+    <string name="safety_apply_done">已应用</string>
     <string name="corner_tl">左上圆角</string>
     <string name="corner_tr">右上圆角</string>
     <string name="corner_bl">左下圆角</string>

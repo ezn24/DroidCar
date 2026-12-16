@@ -1113,7 +1113,7 @@ object VirtualLauncher {
         }
 
     /** Left padding (in the display's pixels) that keeps a CarDeck screen on the full-width display clear of the dock. */
-    @Volatile internal var slopedEdge: SlopedEdge? = null
+    @Volatile internal var slopedEdge: EdgeShape? = null
         private set
 
     @Volatile internal var controls = ControlInsets()
@@ -1182,9 +1182,44 @@ object VirtualLauncher {
         return band.within(x, y, w, h, streamWidthPx, streamHeightPx)
     }
 
+    /**
+     * Corner radii (top-left, top-right, bottom-left, bottom-right) for a card at [left]..[bottom] (stream pixels) that
+     * follow the screen's own rounded corners: a card corner inside a screen corner's arc gets the arc's radius minus its
+     * distance from the edge, so the card's edge runs parallel to the screen's (concentric corners, as Apple draws on
+     * rounded displays). Elsewhere [base]. Before 2026-12-16 every card kept 24 px corners and a large screen corner
+     * (ChairPlay test car: 79 % top right; the Cadillac CT5's shoulder) cut a hard notch out of the card instead.
+     */
+    internal fun concentricCorners(
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        base: Float,
+    ): FloatArray {
+        val w = streamWidthPx.toFloat()
+        val h = streamHeightPx.toFloat()
+        val radii = screenCornerRadii()
+        return FloatArray(4) { i ->
+            val screenR = radii[i]
+            val dx = if (i % 2 == 0) left else w - right
+            val dy = if (i < 2) top else h - bottom
+            if (screenR <= base || dx >= screenR || dy >= screenR) base else maxOf(base, screenR - maxOf(dx, dy))
+        }
+    }
+
+    /** The screen's corner radii in stream pixels: the manual corner settings, else the CT5's shoulder (estimated). */
+    private fun screenCornerRadii(): FloatArray {
+        val arcs = controls.arcs?.delta
+        val radii = FloatArray(4) { i -> arcs?.getOrNull(i)?.radius?.toFloat() ?: 0f }
+        // The CT5 reports its outline only as a rectangle; its top-right shoulder reads as a large rounded corner. Its
+        // size here is a guess from the sloped-edge model (inferred, not measured on the car).
+        slopedEdge?.let { radii[1] = maxOf(radii[1], it.shoulder) }
+        return radii
+    }
+
     internal val curvedListEdge: Boolean get() =
         !dockOnRight &&
-            (slopedEdge != null || controls.arcs?.delta?.let { it[1].radius > 0 || it[3].radius > 0 } == true)
+            (slopedEdge?.shapedRight == true || controls.arcs?.delta?.let { it[1].radius > 0 || it[3].radius > 0 } == true)
 
     /** Grid display pixels, including the dock only when it shares this display. */
     internal fun gridBand(
@@ -1242,6 +1277,26 @@ object VirtualLauncher {
         } else {
             RectF(appLeftPx.toFloat(), 0f, appRightPx.toFloat(), streamHeightPx.toFloat())
         }
+    }
+
+    /**
+     * Where a notification banner may sit: the app area minus the car's side bands at the banner's height. It stays at
+     * the top (owner's choice, 2026-12-16); centred on the whole app area it ran into the Cadillac CT5's curved right
+     * shoulder (issue #4).
+     */
+    fun bannerArea(): RectF? {
+        val area = appAreaRect() ?: return null
+        val c =
+            controls.band(0, (area.height() * 2 / 3).toInt(), slopedEdge).within(
+                area.left.toInt(),
+                0,
+                area.width().toInt(),
+                area.height().toInt(),
+                streamWidthPx,
+                streamHeightPx,
+            )
+        val inner = RectF(area.left + c.left, area.top, area.right - c.right, area.bottom)
+        return if (inner.width() >= area.width() / 2) inner else area
     }
 
     /** Canvas UI density **scale** (dpi/160; same baseline as the dock display: 420dpi @ 540 short side). */
@@ -1397,7 +1452,8 @@ object VirtualLauncher {
     fun isNotificationOverlayVisible(): Boolean = hintOverlay == null && miniPlayerOverlay == null && notificationOverlay != null
 
     fun refreshOverlayCard() {
-        composer?.overlayCard = hintOverlay ?: miniPlayerOverlay ?: notificationOverlay ?: MediaReturnControl.card()
+        composer?.overlayCard =
+            calibrationOverlay ?: hintOverlay ?: miniPlayerOverlay ?: notificationOverlay ?: MediaReturnControl.card()
         composer?.pageDots = pageDotsCard
     }
 
@@ -1595,7 +1651,9 @@ object VirtualLauncher {
         val router = io.github.ezn24.droidcar.input.TouchRouter
         val safety = DisplayPrefs.safety(context)
         val inner = safety.canvas(totalWidth, totalHeight, router.reportedArea)
-        slopedEdge = SlopedEdge.from(safety.mode, totalWidth, totalHeight, router.reportedArea, router.advisoryArea)
+        slopedEdge =
+            SlopedEdge.from(safety.mode, totalWidth, totalHeight, router.reportedArea, router.advisoryArea)
+                ?: safety.sideSlope(totalWidth, totalHeight)
         controls = safety.controls(totalWidth, totalHeight, router.reportedArea, router.advisoryArea)
         log("DISPLAY: canvas=$inner controls=$controls")
         if (inner.width < totalWidth || inner.height < totalHeight) {
@@ -2305,11 +2363,14 @@ object VirtualLauncher {
      * one. The navigation map is parked and comes back as on a reconnect; other apps on the car close (their tasks
      * are removed with the displays). Several changes within [RELAYOUT_SETTLE_MS] make one rebuild.
      */
-    fun requestRelayout(reason: String) {
+    fun requestRelayout(
+        reason: String,
+        settleMs: Long = RELAYOUT_SETTLE_MS,
+    ) {
         if (lastAttach == null || composer == null) return
         val gen = relayoutGeneration.incrementAndGet()
         Bg.run("car-relayout") {
-            Thread.sleep(RELAYOUT_SETTLE_MS)
+            Thread.sleep(settleMs)
             if (gen != relayoutGeneration.get()) return@run
             synchronized(relayoutLock) {
                 val a = lastAttach ?: return@run
@@ -2318,12 +2379,190 @@ object VirtualLauncher {
                 a.log("LAUNCHER: rebuilding the car screen live ($reason)")
                 val ok = attach(a.context, a.surface, a.width, a.height, a.densityDpi, a.receiverFps, a.log)
                 if (ok && dimmerActive) ScreenDimmer.setSessionActive(true)
+                // A safe-area outline still showing goes onto the new compositor too.
+                if (ok) refreshOverlayCard()
                 a.log("LAUNCHER: live rebuild ${if (ok) "done" else "FAILED - reconnect to recover"}")
             }
         }
     }
 
     private const val RELAYOUT_SETTLE_MS = 600L
+
+    /** Safe-area changes come in runs (a slider dragged, then nudged): one rebuild after the run, not one per release. */
+    internal const val SAFETY_SETTLE_MS = 2_000L
+
+    @Volatile
+    private var calibrationOverlay: OverlayCard? = null
+    private val calibrationGeneration =
+        java.util.concurrent.atomic
+            .AtomicInteger()
+
+    /**
+     * Live preview of unsaved safe-area values on the car (null clears it): the band controls avoid (orange, inside a green
+     * line that follows the screen's corners) and what a rounded screen corner cuts off (red). Nothing is rebuilt until
+     * the values are applied ([DisplayPrefs.applySafety]); the preview goes away after [CALIBRATION_MS] without a change.
+     * Owner's request 2026-12-16: the first version showed for 6 s after each slider release, drew only a square frame
+     * and rebuilt the car screen 2 s later, so the corners were never visible.
+     */
+    internal fun previewSafety(
+        context: Context,
+        safety: ScreenSafety?,
+    ) {
+        calibrationGeneration.incrementAndGet()
+        previewTimeout.removeCallbacks(clearPreview)
+        if (safety == null) {
+            previewPending.set(null)
+            clearPreview.run()
+            return
+        }
+        if (lastAttach == null || composer == null) return
+        previewPending.set(context.applicationContext to safety)
+        previewTimeout.postDelayed(clearPreview, CALIBRATION_MS)
+        // One worker draws the newest values; slider ticks that arrive meanwhile only replace them (a thread and a 4 MB
+        // bitmap per tick made dragging slow)
+        if (!previewRunning.compareAndSet(false, true)) return
+        Bg.run("safety-preview") {
+            try {
+                while (true) {
+                    val (ctx, wanted) = previewPending.getAndSet(null) ?: break
+                    val gen = calibrationGeneration.get()
+                    val a = lastAttach ?: break
+                    val router = io.github.ezn24.droidcar.input.TouchRouter
+                    val inner = wanted.canvas(a.width, a.height, router.reportedArea)
+                    val c = wanted.controls(a.width, a.height, router.reportedArea, router.advisoryArea)
+                    val radii =
+                        FloatArray(4) { k ->
+                            if (wanted.mode == SafetyMode.MANUAL) {
+                                minOf(a.width, a.height) * (wanted.corners.getOrNull(k) ?: 0).coerceIn(0, 100) / 100f
+                            } else {
+                                0f
+                            }
+                        }
+                    val slope = wanted.sideSlope(a.width, a.height)
+                    val bitmap = calibrationBitmap(ctx, inner.width, inner.height, c.arcs?.edges ?: c, radii, slope) ?: continue
+                    if (gen != calibrationGeneration.get()) continue
+                    calibrationOverlay = OverlayCard(bitmap, 0f, 0f, inner.width.toFloat(), inner.height.toFloat())
+                    refreshOverlayCard()
+                }
+            } finally {
+                previewRunning.set(false)
+            }
+        }
+    }
+
+    private val previewPending =
+        java.util.concurrent.atomic
+            .AtomicReference<Pair<Context, ScreenSafety>?>()
+    private val previewRunning =
+        java.util.concurrent.atomic
+            .AtomicBoolean(false)
+    private val previewTimeout = android.os.Handler(android.os.Looper.getMainLooper())
+    private val clearPreview =
+        Runnable {
+            if (calibrationOverlay != null) {
+                calibrationOverlay = null
+                refreshOverlayCard()
+            }
+        }
+
+    private fun calibrationBitmap(
+        context: Context,
+        w: Int,
+        h: Int,
+        edges: ControlInsets,
+        screenRadii: FloatArray,
+        slope: EdgeShape? = null,
+    ): android.graphics.Bitmap? {
+        if (w <= 0 || h <= 0) return null
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+
+        fun roundRect(
+            rect: android.graphics.RectF,
+            r: FloatArray,
+        ) = android.graphics.Path().apply {
+            // A single corner may take the whole short side (100 %); Skia scales radii down where two do not fit a side
+            val lim = minOf(rect.width(), rect.height())
+            val (tl, tr, bl, br) = r.map { it.coerceIn(0f, lim) }
+            addRoundRect(rect, floatArrayOf(tl, tl, tr, tr, br, br, bl, bl), android.graphics.Path.Direction.CW)
+        }
+        val whole = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
+        val screen = roundRect(whole, screenRadii)
+        val inside =
+            android.graphics.RectF(
+                edges.left.toFloat(),
+                edges.top.toFloat(),
+                (w - edges.right).toFloat(),
+                (h - edges.bottom).toFloat(),
+            )
+        // The controls' line runs parallel to a rounded screen corner (concentric), like the cards beside it
+        val lineRadii =
+            FloatArray(4) { k ->
+                val dx = if (k % 2 == 0) inside.left else w - inside.right
+                val dy = if (k < 2) inside.top else h - inside.bottom
+                (screenRadii[k] - maxOf(dx, dy)).coerceAtLeast(0f)
+            }
+        val controls =
+            roundRect(inside, lineRadii).apply {
+                if (slope == null) return@apply
+
+                // Sloped sides: the line runs straight from each side's top end to its bottom end
+                fun l(y: Float) = (slope.leftAt(y.toInt()) ?: edges.left).toFloat()
+
+                fun r(y: Float) = w - (slope.rightAt(y.toInt()) ?: edges.right).toFloat()
+                val sides =
+                    android.graphics.Path().apply {
+                        moveTo(l(0f), 0f)
+                        lineTo(r(0f), 0f)
+                        lineTo(r(h.toFloat()), h.toFloat())
+                        lineTo(l(h.toFloat()), h.toFloat())
+                        close()
+                    }
+                val bounds =
+                    android.graphics.RectF(
+                        minOf(l(0f), l(h.toFloat())),
+                        inside.top,
+                        maxOf(r(0f), r(h.toFloat())),
+                        inside.bottom,
+                    )
+                reset()
+                addPath(roundRect(bounds, lineRadii))
+                op(sides, android.graphics.Path.Op.INTERSECT)
+                // A slope's top end can still lie in what a large screen corner cuts off
+                op(screen, android.graphics.Path.Op.INTERSECT)
+            }
+        val cut =
+            android.graphics.Path().apply {
+                addRect(whole, android.graphics.Path.Direction.CW)
+                op(screen, android.graphics.Path.Op.DIFFERENCE)
+            }
+        val band =
+            android.graphics.Path(screen).apply { op(controls, android.graphics.Path.Op.DIFFERENCE) }
+        canvas.drawPath(band, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FF9500.toInt() })
+        canvas.drawPath(cut, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFF3B30.toInt() })
+        val stroke = maxOf(3f, h / 180f)
+        canvas.drawPath(
+            controls,
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = stroke
+                color = 0xFF30D158.toInt()
+            },
+        )
+        val text =
+            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = h / 18f
+                setShadowLayer(4f, 0f, 1f, android.graphics.Color.BLACK)
+            }
+        val label = context.getString(io.github.ezn24.droidcar.R.string.safety_preview_label)
+        // Centred at the bottom: at the top left it covered the dock's clock
+        text.textAlign = android.graphics.Paint.Align.CENTER
+        canvas.drawText(label, inside.centerX(), inside.bottom - stroke * 4, text)
+        return bitmap
+    }
+
+    private const val CALIBRATION_MS = 60_000L
 
     /**
      * The user changed [pkg]'s map size (Map settings): applied to the map on the car right away when it is the one

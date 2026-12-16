@@ -290,11 +290,21 @@ internal fun CoveredPreview(
                         ) { drawPath(path, shade) }
                     }
                 }
-                drawRect(
+                // Sloped sides run from their top end to their bottom end (percent of the width)
+                val sideBottoms = safety.sideBottoms
+                val leftTop = if (sideBottoms.isEmpty()) left else safety.edges.left.toFloat()
+                val leftBottom = sideBottoms.getOrNull(0)?.toFloat() ?: left
+                val rightTop = if (sideBottoms.isEmpty()) right else safety.edges.right.toFloat()
+                val rightBottom = sideBottoms.getOrNull(1)?.toFloat() ?: right
+                drawPath(
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width * leftTop / 100f, 0f)
+                        lineTo(size.width * leftBottom / 100f, size.height)
+                        lineTo(0f, size.height)
+                        close()
+                    },
                     shade,
-                    size =
-                        androidx.compose.ui.geometry
-                            .Size(size.width * left / 100f, size.height),
                 )
                 drawRect(
                     shade,
@@ -302,11 +312,15 @@ internal fun CoveredPreview(
                         androidx.compose.ui.geometry
                             .Size(size.width, size.height * top / 100f),
                 )
-                drawRect(
+                drawPath(
+                    androidx.compose.ui.graphics.Path().apply {
+                        moveTo(size.width, 0f)
+                        lineTo(size.width * (1 - rightTop / 100f), 0f)
+                        lineTo(size.width * (1 - rightBottom / 100f), size.height)
+                        lineTo(size.width, size.height)
+                        close()
+                    },
                     shade,
-                    topLeft =
-                        androidx.compose.ui.geometry
-                            .Offset(size.width * (1 - right / 100f), 0f),
                 )
                 drawRect(
                     shade,

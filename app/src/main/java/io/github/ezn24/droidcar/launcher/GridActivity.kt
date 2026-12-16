@@ -151,6 +151,63 @@ class GridActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * The dashboard card's outline on a shaped screen, in this view's pixels (null = a plain rounded rectangle): corners
+     * beside a rounded screen corner follow it (concentric), and a sloped side cuts the card parallel to it at the
+     * card margin, so the card's edge runs along the screen's instead of being cut off by it (owner, 2026-12-16).
+     */
+    private fun cardShape(
+        w: Int,
+        h: Int,
+        base: Float,
+    ): android.graphics.Path? {
+        if (w <= 0 || h <= 0) return null
+        val scale = VirtualLauncher.gridScale().coerceAtLeast(0.01f)
+        val pane = VirtualLauncher.mediaPaneBounds()
+        val r = VirtualLauncher.concentricCorners(pane.left, pane.top, pane.right, pane.bottom, base / scale)
+        val edge = VirtualLauncher.slopedEdge
+        val rounded = r.any { it * scale > base + 0.5f }
+        if (!rounded && edge == null) return null
+        val limit = minOf(w, h).toFloat() // one corner may take the whole side; Skia scales down where two do not fit
+        val (tl, tr, bl, br) = r.map { (it * scale).coerceIn(0f, limit) }
+        val path =
+            android.graphics.Path().apply {
+                addRoundRect(
+                    android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                    floatArrayOf(tl, tl, tr, tr, br, br, bl, bl),
+                    android.graphics.Path.Direction.CW,
+                )
+            }
+        if (edge == null) return path
+        val margin = io.github.ezn24.droidcar.render.CARD_MARGIN_PX
+        val streamW = VirtualLauncher.streamWidthPx
+
+        // Card x (view pixels) of the screen side at stream row y, kept off the side by the card margin
+        fun leftX(y: Float) = edge.leftAt(y.toInt())?.let { ((it + margin - pane.left) * scale).coerceIn(0f, w * 0.45f) } ?: 0f
+
+        fun rightX(y: Float) =
+            edge.rightAt(y.toInt())?.let { ((streamW - it - margin - pane.left) * scale).coerceIn(w * 0.2f, w.toFloat()) }
+                ?: w.toFloat()
+        val sides =
+            android.graphics.Path().apply {
+                moveTo(leftX(pane.top), 0f)
+                lineTo(rightX(pane.top), 0f)
+                // The CT5 model is a curve: a few points down the side. A manual slope is straight: its two ends
+                val steps = if (edge is SideSlope) 1 else 8
+                for (k in 1..steps) lineTo(rightX(pane.top + (pane.bottom - pane.top) * k / steps), h * k / steps.toFloat())
+                for (k in steps downTo 0) lineTo(leftX(pane.top + (pane.bottom - pane.top) * k / steps), h * k / steps.toFloat())
+                close()
+            }
+        // The corners a slope cuts get the card's usual radius instead of a sharp point
+        val soft = android.graphics.Path()
+        android.graphics
+            .Paint()
+            .apply { pathEffect = android.graphics.CornerPathEffect(base) }
+            .getFillPath(sides, soft)
+        path.op(soft, android.graphics.Path.Op.INTERSECT)
+        return path
+    }
+
     /** Full-canvas bitmap ready (called back after WallpaperStore's first build / rebuild). */
     private val canvasReadyListener = { _: Long -> runOnUiThread { refreshDashWallpaper() } }
 
@@ -573,17 +630,17 @@ class GridActivity : AppCompatActivity() {
         val safe = VirtualLauncher.paneInsets(pane)
         val edge = VirtualLauncher.slopedEdge
         val c =
-            if (edge ==
-                null
-            ) {
+            if (edge == null) {
                 safe
             } else {
+                // A shaped side at a third of the pane's height (the controls sit about there)
+                val y = pane.top.toInt() + pane.height / 3
                 safe.copy(
+                    left = edge.leftAt(y)?.let { (it - pane.left.toInt()).coerceIn(0, safe.left) } ?: safe.left,
                     right =
-                        (
-                            edge.rightAt(pane.top.toInt() + pane.height / 3) -
-                                (VirtualLauncher.streamWidthPx - pane.left.toInt() - pane.width)
-                        ).coerceIn(0, safe.right),
+                        edge.rightAt(y)?.let {
+                            (it - (VirtualLauncher.streamWidthPx - pane.left.toInt() - pane.width)).coerceIn(0, safe.right)
+                        } ?: safe.right,
                 )
             }
         // Keep the wallpaper and scrim flush with the rounded outline. Only move interactive content.
@@ -1119,7 +1176,16 @@ class GridActivity : AppCompatActivity() {
                         view: View,
                         outline: android.graphics.Outline,
                     ) {
-                        outline.setRoundRect(0, 0, view.width, view.height, cardMargin * 1.4f)
+                        val base = cardMargin * 1.4f
+                        // Beside a rounded screen corner the card's corner follows it (concentric; Outline paths clip
+                        // from Android 13). Radii come in stream pixels for the pane, this view is in grid pixels.
+                        if (android.os.Build.VERSION.SDK_INT >= 33) {
+                            cardShape(view.width, view.height, base)?.let {
+                                outline.setPath(it)
+                                return
+                            }
+                        }
+                        outline.setRoundRect(0, 0, view.width, view.height, base)
                     }
                 }
             panel.clipToOutline = true
@@ -1195,7 +1261,7 @@ class GridActivity : AppCompatActivity() {
                     val scale = VirtualLauncher.gridScale()
                     val y = ((grid.paddingTop + index / COLUMNS * cellHeightPx) / scale).toInt()
                     extra =
-                        ((edge.rightAt(y) - edge.rightAt(edge.height * 2 / 3)).coerceAtLeast(0) * scale)
+                        (((edge.rightAt(y) ?: 0) - (edge.rightAt(edge.height * 2 / 3) ?: 0)).coerceAtLeast(0) * scale)
                             .toInt()
                             .coerceIn(0, (cellWidthPx - fit.icon - view.paddingLeft - view.paddingRight).coerceAtLeast(0))
                 }

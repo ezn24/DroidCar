@@ -1523,10 +1523,21 @@ private fun CoveredEdges() {
                 R.string.corner_tr,
                 R.string.corner_bl,
                 R.string.corner_br,
+                R.string.covered_left_bottom,
+                R.string.covered_right_bottom,
             ),
         )
     var mode by remember { mutableIntStateOf(DisplayPrefs.safety(context).mode.ordinal) }
     val values = remember { sides.map { (side, _) -> mutableFloatStateOf(DisplayPrefs.covered(context, side).toFloat()) } }
+    // Saved values; the sliders only preview on the car until Apply (owner's request 2026-12-16)
+    var saved by remember { mutableStateOf(DisplayPrefs.manualValues(context)) }
+    val current = values.map { it.floatValue.toInt() }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            io.github.ezn24.droidcar.launcher.VirtualLauncher
+                .previewSafety(context, null)
+        }
+    }
     SectionTitle(stringResource(R.string.covered_title))
     SettingsGroup(
         listOf { shape ->
@@ -1548,22 +1559,12 @@ private fun CoveredEdges() {
         },
     )
     PageNote(stringResource(R.string.covered_note))
-    val safety =
-        DisplayPrefs.safety(context).copy(
-            mode = io.github.ezn24.droidcar.launcher.SafetyMode.entries[mode],
-            edges =
-                io.github.ezn24.droidcar.airplay.VisibleArea.Insets(
-                    values[2].floatValue.toInt(),
-                    values[0].floatValue.toInt(),
-                    values[3].floatValue.toInt(),
-                    values[1].floatValue.toInt(),
-                ),
-            corners = values.drop(4).map { it.floatValue.toInt() },
-        )
+    val safety = DisplayPrefs.manualSafety(current).copy(mode = io.github.ezn24.droidcar.launcher.SafetyMode.entries[mode])
     CoveredPreview(safety, Modifier.padding(bottom = Defaults.SpaceMedium))
     if (mode != 1) return
     SettingsGroup(
-        sides.mapIndexed { i, (side, label) ->
+        DisplayPrefs.safetySliderOrder.map<Int, @Composable (androidx.compose.ui.graphics.Shape) -> Unit> { i ->
+            val (side, label) = sides[i]
             { shape ->
                 SettingsSliderItem(
                     title = stringResource(label),
@@ -1573,11 +1574,35 @@ private fun CoveredEdges() {
                     range = 0f..DisplayPrefs.maxMargin(side).toFloat(),
                     steps = 0,
                     valueText = "${values[i].floatValue.toInt()}%",
-                    onChange = { values[i].floatValue = it },
-                    onFinished = { DisplayPrefs.setCovered(context, side, values[i].floatValue.toInt()) },
+                    onChange = {
+                        // A side whose bottom end still equals its top is straight: the bottom follows the top
+                        DisplayPrefs.linkedBottom(i)?.let { b ->
+                            if (values[b].floatValue.toInt() == values[i].floatValue.toInt()) values[b].floatValue = it
+                        }
+                        values[i].floatValue = it
+                        io.github.ezn24.droidcar.launcher.VirtualLauncher.previewSafety(
+                            context,
+                            DisplayPrefs.manualSafety(values.map { v -> v.floatValue.toInt() }),
+                        )
+                    },
+                    onFinished = {},
                     shape = shape,
                 )
             }
-        },
+        } +
+            listOf { shape ->
+                SettingsItem(
+                    title = stringResource(R.string.safety_apply),
+                    subtitle = stringResource(if (current != saved) R.string.safety_apply_pending else R.string.safety_apply_done),
+                    onClick = {
+                        DisplayPrefs.applySafety(context, current)
+                        saved = current
+                    },
+                    enabled = current != saved,
+                    icon = R.drawable.ic_menu_display,
+                    shape = shape,
+                    trailing = null,
+                )
+            },
     )
 }
