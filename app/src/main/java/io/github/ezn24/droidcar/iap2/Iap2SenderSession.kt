@@ -519,8 +519,9 @@ class Iap2SenderSession(
         // must be fire-and-forget,
         // otherwise the retransmit watchdog kills the whole Bluetooth link at +20s (the EA session / touch carrier is lost with it).
         if (cfMotoEarlyAvailability) {
-            // slipstream's answer to the FA85's 0x4301: the phone's language (two letters; "zh-CN" for every phone put a
+            // slipstream's answer to the FA85's 0x4301: the time, the phone's language (two letters; "zh-CN" for every phone put a
             // Chinese prompt on the bike, issue #1) and the wireless CarPlay update, no 0x4E0E.
+            send(Iap2MessageIds.DEVICE_TIME_UPDATE, deviceTime())
             send(
                 Iap2MessageIds.DEVICE_LANGUAGE_UPDATE,
                 Iap2Csm.string(
@@ -532,7 +533,7 @@ class Iap2SenderSession(
                 ),
             )
             send(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE, Iap2Csm.u8(0, 1))
-            log("iap2 CFMOTO FA85: tx=0x4e0a/0x4e0d after 0x4301 (slipstream's order)")
+            log("iap2 CFMOTO FA85: tx=0x4e0b/0x4e0a/0x4e0d after 0x4301 (slipstream's order)")
         } else if (!leftOut(Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER)) {
             sendFireAndForget(
                 Iap2MessageIds.DEVICE_TRANSPORT_IDENTIFIER,
@@ -1111,11 +1112,11 @@ class Iap2SenderSession(
         if (greetingsSent && !force) return
         greetingsSent = true
         if (cfMotoEarlyAvailability) {
-            // FA85 (issue #1): slipstream, which runs on this bike, sends only the time before 0x4300 and the language
-            // and wireless update after 0x4301 (sizes in its log: 25, then 13 and 11 bytes); no device name, UUID or
-            // transport identifier. The bike lists only 0x4E09 and 0x4300 as messages it takes.
-            send(Iap2MessageIds.DEVICE_TIME_UPDATE, deviceTime())
-            log("iap2 CFMOTO FA85: tx=0x4e0b time only before 0x4300 (slipstream's order)")
+            // FA85 (issue #1): an iPhone and slipstream send the device name (0x4E09) before 0x4300, the only two messages
+            // the bike lists. 1.48.295 sent the time instead, misread from message sizes, and the bike never answered
+            // with 0x4301 (2 of 2, 2026-12-16; it had come 0.3 s after the name in every earlier round).
+            send(Iap2MessageIds.DEVICE_INFORMATION_UPDATE, Iap2Csm.string(0, deviceName))
+            log("iap2 CFMOTO FA85: tx=0x4e09 device name only before 0x4300 (iPhone's order)")
             return
         }
         val announced = !leftOut(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE)

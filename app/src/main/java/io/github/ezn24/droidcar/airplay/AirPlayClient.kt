@@ -876,6 +876,7 @@ class AirPlayClient(
                 timingServer.port,
                 encrypted = cipher != null,
                 macAddress = adapterMac ?: DEFAULT_SETUP_MAC_ADDRESS,
+                bike = scopedBike,
             )
         log(
             "AIRPLAY: initial SETUP body=${body.size}B timingPort=${timingServer.port} " +
@@ -1536,7 +1537,7 @@ class AirPlayClient(
             return null
         }
         val channelEnabled = "iAPChannel" in sessionEnabledFeatures
-        if (!TunnelPolicy.askForTunnelStream(headUnit, receiverVersion(), workedBefore, channelEnabled)) {
+        if (!TunnelPolicy.askForTunnelStream(headUnit, receiverVersion(), probeTunnel(), channelEnabled)) {
             log("TUNNEL: not asking this head unit for stream type 130 ($headUnit, AirPlay ${receiverVersion()})")
             return null
         }
@@ -1655,6 +1656,10 @@ class AirPlayClient(
 
     private fun screenProfile() = selectedProfile() ?: HeadUnitProfile.identify(negotiatedInfo?.get("manufacturer"), receiverModel())
 
+    private fun probeTunnel() = workedBefore && !screenProfile().tunnelLinkOnly()
+
+    internal fun recordsWithFirstFrame() = screenProfile().recordsWithFirstFrame()
+
     internal fun armsInput() = screenProfile().armsInput()
 
     internal fun sendsAudio() = screenProfile().sendsAudio()
@@ -1709,6 +1714,7 @@ class AirPlayClient(
                     sendControlIap = ::postControlIap,
                     tunnelWriter = { iapTunnel },
                     alive = { socket?.isClosed == false },
+                    linkOnly = { screenProfile().tunnelLinkOnly() },
                 ).also {
                     it.onMediaKey = { keyCode -> onMediaKey?.invoke(keyCode) }
                     it.onNavKey = { keyCode -> onNavKey?.invoke(keyCode) }
@@ -1746,7 +1752,7 @@ class AirPlayClient(
         }
         val generation = linkGeneration ?: ReceiverProfile.LinkGeneration.EVENT_LINK
         obtainIapLink().setGeneration(generation)
-        val detect = TunnelPolicy.detect(headUnit, receiverVersion(), workedBefore, bmwMgu35 = isBmwMgu35())
+        val detect = TunnelPolicy.detect(headUnit, receiverVersion(), probeTunnel(), bmwMgu35 = isBmwMgu35())
         if (detect != TunnelPolicy.Detect.AT_ONCE) log("IAPLINK: waiting for the head unit's own marker ($detect)")
         obtainIapLink().armMib3(detect)
     }
@@ -3703,13 +3709,18 @@ class AirPlayClient(
         encrypted: Boolean = true,
         /** Adapter mode passes the Wi-Fi interface MAC; everyone else keeps the legacy value. */
         macAddress: String = DEFAULT_SETUP_MAC_ADDRESS,
+        /**
+         * CFMOTO FA85 (issue #1): the values of catplay, which slipstream runs on this bike. It proposes no features at
+         * all; with our list the bike enabled five of them and closed its hotspot 0.2-0.3 s later (3 of 3, 2026-12-15).
+         */
+        bike: Boolean = false,
     ): ByteArray {
         val fields =
             linkedMapOf<String, Any?>(
                 "deviceID" to deviceId,
                 "macAddress" to macAddress,
                 "name" to "iPhone",
-                "model" to "iPhone14,2",
+                "model" to if (bike) "iPhone8.1" else "iPhone14,2",
                 "osName" to "iPhone OS",
                 "osBuildVersion" to "19A404",
                 "osVersion" to "15.0.2",
@@ -3729,8 +3740,9 @@ class AirPlayClient(
                 "statsCollectionEnabled" to false,
                 "updateSessionRequest" to false,
                 "keepAliveLowPower" to true,
-                "features" to CONTROLLER_FEATURES,
+                "features" to if (bike) emptyList() else CONTROLLER_FEATURES,
             )
+        if (bike) fields["isScreenMirroringSession"] = false
         if (!encrypted) {
             // AirPlayEncryptionType::NONE = 1<<0 (catplay's downgrade value when /pair-setup was not used).
             // Without this key a strict receiver may treat the session as "encrypted but keyless" and reject it.

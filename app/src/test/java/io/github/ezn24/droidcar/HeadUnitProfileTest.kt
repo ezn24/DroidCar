@@ -93,4 +93,10 @@ class HeadUnitProfileTest {
         assertFalse(VwCaptureGuard.starved(1000, 8))
         assertTrue(VwCaptureGuard.starved(400, 8))
     }
+
+    @Test
+    fun onlyTheBikeFollowsSlipstreamsStart() {
+        assertEquals(listOf(HeadUnitProfile.CFMOTO_FA85), HeadUnitProfile.entries.filter { it.recordsWithFirstFrame() })
+        assertEquals(listOf(HeadUnitProfile.CFMOTO_FA85), HeadUnitProfile.entries.filter { it.tunnelLinkOnly() })
+    }
 }

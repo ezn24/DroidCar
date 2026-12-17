@@ -43,6 +43,7 @@ private fun splitLinkFrames(chunk: ByteArray): List<ByteArray> {
 class VirtualIap2LinkTest {
     private class Harness(
         bmwMgu35: Boolean = false,
+        linkOnly: Boolean = false,
     ) {
         val controlSent = ArrayList<ByteArray>()
         val allControl = ArrayList<ByteArray>()
@@ -65,6 +66,7 @@ class VirtualIap2LinkTest {
                 nowMillis = { clock },
                 bmwMgu35 = bmwMgu35,
                 bluetoothSessionUuid = "3C7F657A-B0DC-4776-B5AA-0081CCF1FF11",
+                linkOnly = { linkOnly },
             )
         var clock = 0L
         var now = 1L
@@ -488,6 +490,19 @@ class VirtualIap2LinkTest {
         h.exchangeUntilNormal()
         assertEquals(Iap2LinkEngine.State.NORMAL, h.car.state)
         assertTrue(h.controlFrames().map { it.second }.contains(0x1D00))
+    }
+
+    @Test
+    fun aLinkOnlyCarGetsTheLinkAndNoMessages() {
+        val h = Harness(linkOnly = true)
+        h.link.armMib3(TunnelPolicy.Detect.ANSWER_ONLY)
+        h.link.onCarBytes(Iap2LinkEngine.MARKER)
+        h.controlSent.clear()
+        h.car.start(0)
+        h.exchangeUntilNormal()
+        assertEquals(Iap2LinkEngine.State.NORMAL, h.car.state)
+        assertEquals(emptyList<Int>(), h.carSends(0x5000))
+        assertTrue(h.controlFrames().isEmpty())
     }
 
     @Test

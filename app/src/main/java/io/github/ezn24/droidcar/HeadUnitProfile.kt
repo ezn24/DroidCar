@@ -54,6 +54,18 @@ internal enum class HeadUnitProfile(
      */
     fun sendsAudio(): Boolean = this != CFMOTO_FA85
 
+    /**
+     * RECORD goes out once the first key frame is ready, right before it. slipstream does so on the FA85 (issue #1): RECORD
+     * starts the unit's watchdog. Elsewhere RECORD comes first (Audi gives 2 s after the screen SETUP, section 9).
+     */
+    fun recordsWithFirstFrame(): Boolean = this == CFMOTO_FA85
+
+    /**
+     * The iAP2 link over Wi-Fi is only kept alive: no identification, MFi or burst of ours, and never our own detect
+     * marker, also not after the car worked once. That is all slipstream does on the FA85 (issue #1).
+     */
+    fun tunnelLinkOnly(): Boolean = this == CFMOTO_FA85
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(

@@ -78,6 +78,11 @@ class VideoSender(
     private val receiverModel: String? = null,
     private val bmwMgu35: Boolean = false,
     private val publishFrame: () -> Unit = {},
+    /**
+     * Run once, right before the first bytes on the data port, when the first key frame is ready or after
+     * [FIRST_FRAME_WAIT_MS] (the receiver gives up about 2 s after the screen SETUP). Null = nothing to wait for.
+     */
+    private val beforeFirstFrame: (() -> Unit)? = null,
     chairPlay: Boolean = false,
 ) {
     /** HEVC actually in use (becomes false when the encoder is unavailable and we fall back to H.264). */
@@ -91,6 +96,23 @@ class VideoSender(
     private var inputSurface: Surface? = null
     internal val flow = if (chairPlay) ChairPlayFlow() else null
     private val running = AtomicBoolean(false)
+    private val startLock = Any()
+
+    @Volatile
+    private var startOpen = beforeFirstFrame == null
+
+    /** Codec config that came before [startOpen]. */
+    private var heldConfig: ByteArray? = null
+
+    private fun openStart(reason: String) {
+        synchronized(startLock) {
+            if (startOpen) return
+            log("VIDEO: starting the stream - $reason")
+            beforeFirstFrame?.invoke()
+            startOpen = true
+        }
+    }
+
     private var frameCounter = 0L
     private var configSent = false
     private var framesDroppedBeforeConfig = 0
@@ -275,6 +297,15 @@ class VideoSender(
             running.set(true)
             lastKeepAliveAt = android.os.SystemClock.uptimeMillis()
             statWindowStartAt = lastKeepAliveAt
+            if (!startOpen) {
+                Thread({
+                    Thread.sleep(FIRST_FRAME_WAIT_MS)
+                    if (running.get()) openStart("no key frame within ${FIRST_FRAME_WAIT_MS}ms")
+                }, "video-start").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
 
             onSurfaceReady(surface)
 
@@ -387,6 +418,16 @@ class VideoSender(
                     index >= 0 -> {
                         val buffer = codec.getOutputBuffer(index) ?: continue
                         val flags = bufferInfo.flags
+                        if (!startOpen && flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
+                            heldConfig = ByteArray(bufferInfo.size).also(buffer::get)
+                            codec.releaseOutputBuffer(index, false)
+                            continue
+                        }
+                        if (!startOpen && bufferInfo.size > 0) openStart("first frame ready")
+                        heldConfig?.let {
+                            heldConfig = null
+                            sendVideoConfig(java.nio.ByteBuffer.wrap(it), it.size, output)
+                        }
                         if (flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                             sendVideoConfig(buffer, bufferInfo.size, output)
                         } else if (bufferInfo.size > 0) {
@@ -479,7 +520,7 @@ class VideoSender(
      * (f32 LE), byte-for-byte identical to catplay.
      */
     private fun maybeSendKeepAlive(output: java.io.OutputStream) {
-        if (!running.get()) return
+        if (!running.get() || !startOpen) return
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastKeepAliveAt < KEEPALIVE_INTERVAL_MS) return
         val elapsedNanos = (now - lastKeepAliveAt).coerceAtLeast(1L) * 1_000_000.0
@@ -814,6 +855,7 @@ class VideoSender(
 
         /** In-stream keepAlive interval (catplay `DEFAULT_KEEP_ALIVE` = 1s). */
         private const val KEEPALIVE_INTERVAL_MS = 1_000L
+        private const val FIRST_FRAME_WAIT_MS = 1_500L
 
         /**
          * Builds the in-stream keepAlive frame (plaintext header + optional bplist stats body).

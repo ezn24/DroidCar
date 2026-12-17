@@ -46,6 +46,15 @@ class SessionSetupBodyTest {
     }
 
     @Test
+    fun theBikeGetsCatplaysValuesAndNoFeatureProposal() {
+        val body = client().buildSessionSetupBody("10:C1:97:1A:C7:44", timingPort = 35449, bike = true)
+        val root = BinaryPlist.parse(body) as Map<*, *>
+        assertEquals(emptyList<Any>(), root["features"])
+        assertEquals("iPhone8.1", root["model"])
+        assertEquals(false, root["isScreenMirroringSession"])
+    }
+
+    @Test
     fun bodyKeepsTheFieldsReceiversNegotiateOn() {
         val port = 35449
         val body = client().buildSessionSetupBody("10:C1:97:1A:C7:44", port)

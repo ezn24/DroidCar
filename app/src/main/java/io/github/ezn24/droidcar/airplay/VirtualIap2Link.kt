@@ -51,6 +51,8 @@ class VirtualIap2Link(
     private val nowMillis: () -> Long = { System.nanoTime() / 1_000_000L },
     private val bmwMgu35: Boolean = false,
     private val bluetoothSessionUuid: String? = null,
+    /** Keep the link up and answer nothing on it (`HeadUnitProfile.tunnelLinkOnly`). */
+    private val linkOnly: () -> Boolean = { false },
 ) {
     private val lock = Any()
     private val diagnostics = TunnelDiagnostics()
@@ -641,7 +643,7 @@ class VirtualIap2Link(
      * (root cause measured on DiPlay 2026-10-11; MIB3's teardown window is much shorter, ~10 s).
      */
     private fun maybeStartControlCsmLocked() {
-        if (engine.state != Iap2LinkEngine.State.NORMAL) return
+        if (engine.state != Iap2LinkEngine.State.NORMAL || linkOnly()) return
         val onTunnel = tunnelWriter() != null
         if (onTunnel) {
             if (tunnelCsmStarted || !tunnelEchoDelivered) return
@@ -678,6 +680,10 @@ class VirtualIap2Link(
         messageId: Int,
         body: ByteArray = ByteArray(0),
     ) {
+        if (linkOnly()) {
+            log("IAPLINK: link only for this head unit - 0x${messageId.toString(16)} not sent")
+            return
+        }
         val frame = Iap2Csm.encode(messageId, body)
         val ok = engine.sendControl(frame, System.nanoTime() / 1_000_000L)
         log(
@@ -718,6 +724,7 @@ class VirtualIap2Link(
 
     /** Delivers a complete CSM frame directly (byte-exact constants captured with Frida; do not re-encode). */
     private fun sendRawCsmLocked(frame: ByteArray): Boolean {
+        if (linkOnly()) return false
         val ok = engine.sendControl(frame, System.nanoTime() / 1_000_000L)
         // CSM frame layout: FF 5A [len:2] [msgId:2] ... - the message ID is at [4..5], [2..3] is the payload length.
         // It was once read from [2..3], so the log printed 0xFFFA as 0x32, 0xFFF0 as 0x0E and 0x4158 as 0x64

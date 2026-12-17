@@ -729,6 +729,24 @@ object SessionController {
     @Volatile
     private var hotspotProfile: HotspotProfile? = null
 
+    /**
+     * Our `_carplay-ctrl._tcp` advertisement on the car's network, for the invitation. The CFMOTO names its address in
+     * 0x4301 and slipstream then advertises nothing (issue #1), so it is taken down there.
+     */
+    private fun advertiseCtrl(
+        ssid: String,
+        force: Boolean = false,
+        network: android.net.Network? = null,
+    ) {
+        val advertiser = ctrlAdvertiser ?: return
+        if (!isBikeHotspot(ssid)) {
+            advertiser.ensureForNetwork(ssid, force, network)
+        } else if (advertiser.port > 0) {
+            appendLog("CTRL: the bike named its address - no advertisement on its hotspot")
+            advertiser.stop()
+        }
+    }
+
     private fun isBikeHotspot(ssid: String): Boolean = hotspotProfile?.let { it.ssid == ssid && it.bike } == true
 
     /** Attached-UI hook: on SSID change, tells the current Activity to backfill the input field (nullable). */
@@ -1705,7 +1723,7 @@ object SessionController {
         // Here we record the SSID and align the registration once (if the phone is already manually on the head-unit hotspot and Shizuku is
         // unavailable, this is the only re-registration chance); after joining the hotspot bindCarWifiAndRegister force
         // re-registers again, putting multicast on the head unit's network (needed on a real car, measured).
-        ctrlAdvertiser?.ensureForNetwork(wifi.ssid)
+        advertiseCtrl(wifi.ssid)
         appendLog("CTRL: advertisement already published at start-connection; aligning to hotspot ${wifi.ssid} here")
         // Binding and switching both go through the auto-join flow: bindCurrentWifi is a blind bind that "succeeds on any WiFi",
         // and with the phone on a corporate WiFi it would misjudge being on the head-unit hotspot (ctrl advertisement lands on the wrong network -> mutual-wait deadlock),
@@ -2026,7 +2044,7 @@ object SessionController {
             boundCarSsid = wifi.ssid
             phaseHint = UiStrings.text(R.string.phase_09)
             // Timing is critical: register only after bindProcessToNetwork completes, so the head unit can see the ctrl advertisement
-            ctrlAdvertiser?.ensureForNetwork(wifi.ssid, force = true, network = connector.currentNetwork)
+            advertiseCtrl(wifi.ssid, force = true, network = connector.currentNetwork)
             appendLog(
                 ">>> WiFi joined the head-unit hotspot (app-specific network), ctrl advertisement re-registered, waiting for the head unit's ctrl invitation",
             )
@@ -2044,7 +2062,7 @@ object SessionController {
                 if (bindExistingCarWifi(connector, wifi.ssid) != null) {
                     boundCarSsid = wifi.ssid
                     phaseHint = UiStrings.text(R.string.phase_10)
-                    ctrlAdvertiser?.ensureForNetwork(wifi.ssid, force = true, network = connector.currentNetwork)
+                    advertiseCtrl(wifi.ssid, force = true, network = connector.currentNetwork)
                     appendLog(">>> WiFi bound to the existing \"$currentSsid\" connection, ctrl advertisement re-registered")
                     return WifiCarPlayConnector.JoinResult.Joined(connector.currentNetwork!!)
                 }
@@ -2476,7 +2494,7 @@ object SessionController {
         if (bound && !connectCancelled) {
             phaseHint = UiStrings.text(R.string.phase_26)
             // Timing is critical: register only after bindProcessToNetwork completes, so the head unit can see the ctrl advertisement
-            ctrlAdvertiser?.ensureForNetwork(ssid, force = true, network = wifiConnector?.currentNetwork)
+            advertiseCtrl(ssid, force = true, network = wifiConnector?.currentNetwork)
             appendLog(
                 ">>> WiFi bound to the head-unit hotspot, ctrl advertisement re-registered, waiting for the head unit's ctrl invitation (0x4301 is answered after that)",
             )
@@ -3337,7 +3355,7 @@ object SessionController {
             }
             // Network bind done: re-register the ctrl advertisement (landing on the head unit's network) and start background mDNS discovery.
             // Both happen while waiting for the invitation, taking no extra time.
-            ctrlAdvertiser?.ensureForNetwork(endpoint.ssid, force = true, network = wifiConnector?.currentNetwork)
+            advertiseCtrl(endpoint.ssid, force = true, network = wifiConnector?.currentNetwork)
             endpointBrowser?.resetCache()
             endpointBrowser?.start()
             // A 0x4301 that carries a full address + port = the receiver has stated explicitly "connect here", no need to wait for the invitation
@@ -3423,7 +3441,7 @@ object SessionController {
                                 // periodically force a rebroadcast and write the current mDNS state to the log - otherwise only
                                 // the "port not open" retry spam is visible, and one cannot tell whether the head unit never invited or the
                                 // address is wrong (the 2026-10-19 Audi 0.1.7 log lacked exactly these two pieces of information).
-                                ctrlAdvertiser?.ensureForNetwork(
+                                advertiseCtrl(
                                     endpoint.ssid,
                                     force = true,
                                     network = wifiConnector?.currentNetwork,
@@ -4038,6 +4056,18 @@ object SessionController {
                                                     ?: client.receiverModel(),
                                             bmwMgu35 = client.isBmwMgu35(),
                                             chairPlay = client.isChairPlay(),
+                                            beforeFirstFrame =
+                                                if (client.recordsWithFirstFrame()) {
+                                                    {
+                                                        if (!client.record()) {
+                                                            appendLog(
+                                                                "AIRPLAY: initial RECORD not acknowledged; trying video",
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    null
+                                                },
                                             publishFrame = {
                                                 if (currentClient === client && !client.cancelled) VirtualLauncher.requestDecoderRefresh()
                                             },
@@ -4125,7 +4155,9 @@ object SessionController {
                                         appendLog("AIRPLAY: this head unit takes RECORD once - audio SETUP first")
                                         audioStarted = startAudioChannel(context, client, sessionKey, host)
                                     }
-                                    if (!client.record()) appendLog("AIRPLAY: initial RECORD not acknowledged; trying video")
+                                    if (!client.recordsWithFirstFrame() && !client.record()) {
+                                        appendLog("AIRPLAY: initial RECORD not acknowledged; trying video")
+                                    }
                                     streamingEndpoint = endpoint
                                     streamingSince = android.os.SystemClock.elapsedRealtime()
                                     if (host != null) {

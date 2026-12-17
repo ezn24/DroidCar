@@ -452,7 +452,8 @@ class Iap2SenderSessionTest {
             }
 
             if (shape == Shape.CFMOTO_FA85) {
-                // slipstream's answer to 0x4301 on the real bike: language, then the wireless update; no 0x4E0E
+                // slipstream's answer to 0x4301 on the real bike: time, language, wireless update; no 0x4E0E
+                expect(Iap2MessageIds.DEVICE_TIME_UPDATE)
                 expect(Iap2MessageIds.DEVICE_LANGUAGE_UPDATE)
                 expect(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE)
                 return
@@ -468,8 +469,8 @@ class Iap2SenderSessionTest {
         /** Device status greeting quintet (0x4E0D/0x4E0A/0x4E09/0x4E0B/0x4E0C). */
         private fun expectDeviceStateGreetings() {
             if (shape == Shape.CFMOTO_FA85) {
-                // slipstream sends the bike only the time before 0x4300
-                expect(Iap2MessageIds.DEVICE_TIME_UPDATE)
+                // The bike answers 0x4300 with 0x4301 only after the device name (1.48.295 sent the time: no answer)
+                expect(Iap2MessageIds.DEVICE_INFORMATION_UPDATE)
                 return
             }
             expect(Iap2MessageIds.WIRELESS_CARPLAY_UPDATE)
