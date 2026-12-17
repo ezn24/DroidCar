@@ -3354,6 +3354,29 @@ object VirtualLauncher {
         if (mediaPaneOpen) closeMediaPane()
     }
 
+    /**
+     * An app that keeps a single task ignores `am start --display` while that task is on the phone: it stays there and the
+     * car shows an empty black display (Douyin Lite on a Pixel 9 Pro XL, issue #9, 2026-12-17). Its task is moved over.
+     */
+    private fun bringFromPhone(
+        pkg: String,
+        target: Int,
+    ) {
+        Bg.run("app-from-phone") {
+            for (delayMs in longArrayOf(900, 1_800)) {
+                Thread.sleep(delayMs)
+                if (frontPackage != pkg || appAreaDisplay != target) return@run
+                val tasks = taskIdsByDisplayPkg()
+                if (tasksOf(tasks, pkg, target).isNotEmpty()) return@run
+                val onPhone = tasksOf(tasks, pkg, 0)
+                if (onPhone.isEmpty()) continue
+                val moved = onPhone.count { Shell.exec("am display move-stack $it $target", timeoutMs = 4000).ok }
+                logSink?.invoke("LAUNCH($pkg): its task stayed on the phone, moved $moved of ${onPhone.size} to display $target")
+                return@run
+            }
+        }
+    }
+
     fun moveCallAppToPhone(pkg: String): Int {
         val displays = listOf(appDisplayId, appHiDisplayId, gridDisplayId).filter { it >= 0 }.distinct()
         if (displays.isEmpty()) return 0
@@ -4190,6 +4213,7 @@ object VirtualLauncher {
                 "out=${result.output.take(80)}",
         )
         if (ok) {
+            if (!onTarget && !staged) bringFromPhone(component.packageName, targetDisplay)
             recordSessionApp(component, targetDisplay)
             AppWindowLog.schedule(component.packageName, targetDisplay) {
                 // Not desktopInFront: on its own display the desktop can stay resumed while an app is shown on the other
