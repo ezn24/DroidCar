@@ -659,15 +659,19 @@ class AirPlayClient(
      * emitting a malformed line "OK 200 OK"; we reply again -> endless echo, a log avalanche and a needlessly busy encrypted channel.
      * Channel writes share one lock with postEventCommand so that encrypted frames of two threads do not interleave.
      */
-    private fun respondEventRequest(cseq: String?) {
+    private fun respondEventRequest(
+        cseq: String?,
+        payload: ByteArray = ByteArray(0),
+    ) {
         val socket = eventCommandSocket ?: return
         val cipher = eventCommandCipher
         try {
             synchronized(eventCommandLock) {
                 val head =
-                    "RTSP/1.0 200 OK\r\nContent-Length: 0\r\n" +
+                    "RTSP/1.0 200 OK\r\nContent-Length: ${payload.size}\r\n" +
+                        (if (payload.isEmpty()) "" else "Content-Type: application/x-apple-binary-plist\r\n") +
                         (cseq?.let { "CSeq: $it\r\n" } ?: "") + "\r\n"
-                val plaintext = head.toByteArray(Charsets.US_ASCII)
+                val plaintext = head.toByteArray(Charsets.US_ASCII) + payload
                 socket.getOutputStream().apply {
                     write(cipher?.encrypt(plaintext) ?: plaintext)
                     flush()
@@ -677,56 +681,27 @@ class AirPlayClient(
         }
     }
 
+    /** Takes the car's changeModes into [modes] and builds the reply it waits for: status 0 and the new state. */
+    private fun answerChangeModes(params: Any?): ByteArray {
+        modes = modes.after(params, android.os.SystemClock.uptimeMillis())
+        return BinaryPlist.encode(linkedMapOf("status" to 0L, "params" to modes.toParams()))
+    }
+
     fun assertModes(): Boolean {
         if (screenHandedToCar) {
             log("AIRPLAY: modesChanged re-assertion skipped - the screen is handed to the car (home button)")
             return true
         }
-        val ok = postModes(screenEntity = 1L, screenPermanent = 1L, audioEntity = 1L, audioPermanent = 1L)
+        val ok = postModes(modes)
         diagnostics.modesAck = ok
         log("AIRPLAY: modesChanged (declaring ownership of main screen/main audio resources) ok=$ok")
         if (ok) modesAsserted = true
         return ok
     }
 
-    /**
-     * modesChanged on the control channel. Entities: 1 = phone (controller), 2 = car (accessory).
-     * appStates stay "none" (phone call / navigation 0, speech -1).
-     */
-    private fun postModes(
-        screenEntity: Long,
-        screenPermanent: Long,
-        audioEntity: Long,
-        audioPermanent: Long,
-    ): Boolean {
-        val body =
-            BinaryPlist.encode(
-                linkedMapOf(
-                    "type" to "modesChanged",
-                    "params" to
-                        linkedMapOf(
-                            "appStates" to
-                                listOf(
-                                    linkedMapOf<String, Any?>("appStateID" to 2L, "entity" to 0L),
-                                    linkedMapOf<String, Any?>("appStateID" to 3L, "entity" to 0L),
-                                    linkedMapOf<String, Any?>("appStateID" to 1L, "entity" to 0L, "speechMode" to -1L),
-                                ),
-                            "resources" to
-                                listOf(
-                                    linkedMapOf<String, Any?>(
-                                        "resourceID" to 1L,
-                                        "entity" to screenEntity,
-                                        "permanentEntity" to screenPermanent,
-                                    ),
-                                    linkedMapOf<String, Any?>(
-                                        "resourceID" to 2L,
-                                        "entity" to audioEntity,
-                                        "permanentEntity" to audioPermanent,
-                                    ),
-                                ),
-                        ),
-                ),
-            )
+    /** modesChanged on the control channel with [next] (see [CarModes]). */
+    private fun postModes(next: CarModes): Boolean {
+        val body = BinaryPlist.encode(linkedMapOf("type" to "modesChanged", "params" to next.toParams()))
         return try {
             val (statusLine, _) =
                 request("POST", "/command", body, contentType = "application/x-apple-binary-plist")
@@ -742,10 +717,11 @@ class AirPlayClient(
     @Volatile
     private var modesAsserted = false
 
-    /** The home button gave the screen back to the car; modesChanged re-assertions hold off until it is taken back. */
     @Volatile
-    var screenHandedToCar = false
-        private set
+    private var modes = CarModes()
+
+    /** The screen is the car's for now; modesChanged re-assertions hold off until it is taken back. */
+    val screenHandedToCar get() = modes.screen.withCar
 
     /**
      * Home button on our launcher: show the car's own UI and keep the session (ported from upstream
@@ -774,8 +750,10 @@ class AirPlayClient(
             log("OEM: requestUI ok=$ui (screen never declared ours, no modesChanged handover)")
             return ui
         }
-        val handed = postModes(screenEntity = 2L, screenPermanent = 2L, audioEntity = 2L, audioPermanent = 1L)
-        if (handed) screenHandedToCar = true
+        val now = android.os.SystemClock.uptimeMillis()
+        val next = modes.copy(screen = modes.screen.after(ModeTransfer.TAKE, now), audio = modes.audio.after(ModeTransfer.BORROW, now))
+        val handed = postModes(next)
+        if (handed) modes = next
         log("OEM: requestUI ok=$ui + modesChanged screen -> car ok=$handed")
         return ui
     }
@@ -786,17 +764,28 @@ class AirPlayClient(
      * own button and the steering-wheel switch bounce straight back to CarPlay (Jetour T-1, issue #9: ten round trips,
      * each 8-15 ms after our requestUI).
      */
-    fun yieldScreen(reason: String): Boolean {
-        val handed = postModes(screenEntity = 2L, screenPermanent = 2L, audioEntity = 2L, audioPermanent = 1L)
-        if (handed) screenHandedToCar = true
-        log("OEM: screen left to the car ($reason) ok=$handed")
-        return handed
+    internal fun confirmTransfer(transfer: ModeTransfer): Boolean {
+        val screen = modes.screen
+        val ok = postModes(modes)
+        log(
+            "OEM: changeModes $transfer answered, screen ${if (screen.withCar) "left to the car" else "back to CarPlay"} " +
+                "(permanent=${screen.permanentEntity}) ok=$ok",
+        )
+        return ok
+    }
+
+    /** A finger went down on the CarPlay picture, see [ScreenOwnership.touchReclaims]. */
+    fun onCarTouch() {
+        if (!modes.screen.touchReclaims(android.os.SystemClock.uptimeMillis())) return
+        adapterUiTx.execute {
+            if (modes.screen.touchReclaims(android.os.SystemClock.uptimeMillis())) takeScreenBack("touched while the car shows CarPlay")
+        }
     }
 
     /** The car gives the screen back (its CarPlay button sends requestUI, or it asks with changeModes). */
     fun takeScreenBack(reason: String): Boolean {
         val wasHanded = screenHandedToCar
-        screenHandedToCar = false
+        modes = modes.copy(screen = ScreenOwnership(since = android.os.SystemClock.uptimeMillis()), audio = ScreenOwnership())
         val ok = assertModes()
         if (wasHanded) log("OEM: screen taken back ($reason) ok=$ok")
         return ok
@@ -3052,10 +3041,10 @@ class AirPlayClient(
                             val tokens = firstLine.split(" ")
                             val isRequest = tokens.size >= 2 && tokens[1].startsWith("/")
                             if (!isRequest) continue
-                            // Head unit request: reply 200 immediately (echoing the request CSeq); /command is dispatched, the rest is throttled and logged
+                            // Head unit request: reply 200 (echoing the request CSeq) before acting on it; /command is dispatched, the rest is throttled and logged
                             val cseq = CSEQ_REGEX.find(message.head)?.groupValues?.get(1)
-                            respondEventRequest(cseq)
                             if (!firstLine.contains("/command")) {
+                                respondEventRequest(cseq)
                                 unknownEventRequests++
                                 if (unknownEventRequests <= 10) {
                                     log("EVENT: unknown request [$firstLine] body=${message.body.size}B")
@@ -3077,6 +3066,11 @@ class AirPlayClient(
                                     null
                                 }
                             val command = parsed as? Map<*, *>
+                            if (command?.get("type") == "changeModes") {
+                                respondEventRequest(cseq, answerChangeModes(command["params"]))
+                            } else {
+                                respondEventRequest(cseq)
+                            }
                             if (command == null) {
                                 // The head unit POSTs an undecodable /command every second: deduplicate by "body fingerprint",
                                 // keep one full dump per shape (cause + message head + full hex), and only count the rest.

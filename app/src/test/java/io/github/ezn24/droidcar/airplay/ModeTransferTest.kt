@@ -25,4 +25,49 @@ class ModeTransferTest {
         assertNull(ModeTransfer.screenTransfer(mapOf("appStates" to emptyList<Any>())))
         assertNull(ModeTransfer.screenTransfer(null))
     }
+
+    @Test
+    fun borrowedScreenStaysThePhonesForGood() {
+        val camera = ScreenOwnership().after(ModeTransfer.BORROW, 0)
+        assertEquals(2L to 1L, camera.entity to camera.permanentEntity)
+        assertEquals(false, camera.touchReclaims(60_000))
+        assertEquals(false, camera.after(ModeTransfer.UNBORROW, 5).withCar)
+    }
+
+    @Test
+    fun aTouchLongAfterTheCarTookTheScreenMeansItShowsCarPlay() {
+        val car = ScreenOwnership().after(ModeTransfer.BORROW, 0).after(ModeTransfer.TAKE, 2_000)
+        assertEquals(2L to 2L, car.entity to car.permanentEntity)
+        assertEquals(false, car.touchReclaims(2_500))
+        assertEquals(true, car.touchReclaims(3_100))
+    }
+
+    @Test
+    fun aBorrowOfTheCarsOwnScreenReturnsItToTheCar() {
+        val voice = ScreenOwnership().after(ModeTransfer.TAKE, 0).after(ModeTransfer.BORROW, 10)
+        assertEquals(false, voice.touchReclaims(60_000))
+        assertEquals(true, voice.after(ModeTransfer.UNBORROW, 20).carOwns)
+    }
+
+    private fun resource(
+        modes: CarModes,
+        id: Long,
+    ) = (modes.toParams()["resources"] as List<*>).map { it as Map<*, *> }.first { it["resourceID"] == id }
+
+    @Test
+    fun theReplyToATakeGivesTheScreenAndKeepsTheMusic() {
+        val modes = CarModes().after(params(mapOf("resourceID" to 1L, "transferType" to 1L)), 0)
+        assertEquals(listOf<Any?>(2L, 2L), listOf(resource(modes, 1)["entity"], resource(modes, 1)["permanentEntity"]))
+        assertEquals(listOf<Any?>(1L, 1L), listOf(resource(modes, 2)["entity"], resource(modes, 2)["permanentEntity"]))
+    }
+
+    @Test
+    fun theCarsAssistantBorrowsScreenAudioAndSpeech() {
+        val both = arrayOf(mapOf("resourceID" to 1L, "transferType" to 3L), mapOf("resourceID" to 2L, "transferType" to 3L))
+        val speaking = mapOf("appStates" to listOf(mapOf("appStateID" to 1L, "speechMode" to 1L)))
+        val modes = CarModes().after(params(*both), 0).after(speaking, 1)
+        assertEquals(listOf<Any?>(2L, 1L), listOf(resource(modes, 2)["entity"], resource(modes, 2)["permanentEntity"]))
+        val speech = (modes.toParams()["appStates"] as List<*>).map { it as Map<*, *> }.first { it["appStateID"] == 1L }
+        assertEquals(listOf<Any?>(2L, 1L), listOf(speech["entity"], speech["speechMode"]))
+    }
 }
