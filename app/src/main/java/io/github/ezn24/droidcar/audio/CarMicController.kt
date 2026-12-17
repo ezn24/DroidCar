@@ -37,7 +37,7 @@ object CarMicController {
         val client: AirPlayClient,
         val info: AirPlayClient.MicStreamInfo,
         val socket: DatagramSocket,
-        val output: ParcelFileDescriptor.AutoCloseOutputStream,
+        @Volatile var output: ParcelFileDescriptor.AutoCloseOutputStream,
         val startedAt: Long,
         /**
          * Do not wind down for "nobody recording" before this time (the voice button just summoned the assistant, which
@@ -49,6 +49,13 @@ object CarMicController {
         val phoneCall: Boolean = false,
     ) {
         @Volatile var lastPcmAt = 0L
+
+        /** When the running write into [output] began, 0 = none: a phone call's uplink can stop taking audio. */
+        @Volatile var writingSince = 0L
+
+        @Volatile var reopens = 0
+
+        @Volatile var reopenedAt = 0L
 
         @Volatile var lastDownlinkAt = 0L
 
@@ -73,6 +80,9 @@ object CarMicController {
         private var start = 0
         private var size = 0
 
+        /** Last audio from the service; silence counts, a stalled capture delivers nothing. */
+        @Volatile var lastAt = SystemClock.uptimeMillis()
+
         @Volatile var dropped = 0
 
         @Synchronized
@@ -80,6 +90,7 @@ object CarMicController {
             src: ByteArray,
             length: Int,
         ) {
+            lastAt = SystemClock.uptimeMillis()
             for (i in 0 until length) {
                 if (size == buffer.size) {
                     // Keep the newest audio: a call must not drift behind
@@ -552,6 +563,8 @@ object CarMicController {
                         isDaemon = true
                         start()
                     }
+                } else if (wanted && session.phoneCall && current != null && phoneAudioStalled(session, current)) {
+                    if (!reopenPhoneAudio(session)) return
                 } else if (!wanted && current != null) {
                     closeCallAudio(session, "call ended")
                 }
@@ -563,10 +576,55 @@ object CarMicController {
         }
     }
 
+    /**
+     * Four of five calls on a Pixel 9 Pro XL got half a second of audio and then nothing, in both directions (issue #9,
+     * 2026-12-17; why is not known, the fifth ran 22 s). Nothing for a second = open both again.
+     */
+    private fun phoneAudioStalled(
+        session: Active,
+        audio: CallAudio,
+    ): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val writing = session.writingSince
+        return now - audio.lastAt > CALL_STALL_MS || (writing != 0L && now - writing > CALL_STALL_MS)
+    }
+
+    /** False = given up: the call goes back to the phone rather than staying silent on both ends. */
+    private fun reopenPhoneAudio(session: Active): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - session.reopenedAt > CALL_STABLE_MS) session.reopens = 0
+        session.reopens++
+        session.reopenedAt = now
+        val rate = session.info.format.sampleRate
+        val service = CarInputClient.service
+        val up = if (session.reopens > MAX_REOPENS) null else runCatching { service?.startPhoneCallUplink(rate) }.getOrNull()
+        val down = if (up == null) null else runCatching { service?.startPhoneCallDownlink(rate) }.getOrNull()
+        if (up == null || down == null || active !== session) {
+            runCatching { up?.close() }
+            runCatching { down?.close() }
+            if (active !== session) return false
+            phoneCallFailed = true
+            log("CARMIC: the phone call's audio keeps stopping - back to the phone")
+            stop("phone call audio stalled", session)
+            return false
+        }
+        val old = session.output
+        session.output = ParcelFileDescriptor.AutoCloseOutputStream(up)
+        runCatching { old.close() }
+        val audio = CallAudio(down, rate)
+        session.callAudio = audio
+        log("CARMIC: phone call audio stopped, opened again (try ${session.reopens})")
+        Thread({ readCallAudio(session, audio) }, "car-call-audio-rx").apply {
+            isDaemon = true
+            start()
+        }
+        return true
+    }
+
     /** The service's own reason for a refusal: its log is in no export otherwise. */
     private fun logService() {
         val lines = runCatching { CarInputClient.service?.recentLog() }.getOrNull().orEmpty().lines()
-        lines.filter { "phone call" in it }.takeLast(4).forEach { log("SERVICE: $it") }
+        lines.filter { "phone call" in it }.takeLast(12).forEach { log("SERVICE: $it") }
     }
 
     private fun readCallAudio(
@@ -629,7 +687,14 @@ object CarMicController {
                     continue
                 }
                 val pcm = if (decoder == null) payload else decoder.process(payload) ?: continue
-                session.output.write(pcm)
+                if (session.phoneCall) {
+                    // A write fails while the call's audio is being opened again (callAudioLoop): that packet is lost
+                    session.writingSince = SystemClock.uptimeMillis()
+                    runCatching { session.output.write(pcm) }
+                    session.writingSince = 0L
+                } else {
+                    session.output.write(pcm)
+                }
                 session.packets++
                 firstPacket.countDown()
                 session.lastPcmAt = SystemClock.uptimeMillis()
@@ -720,5 +785,8 @@ object CarMicController {
     private const val MAX_SESSION_MS = 30 * 60_000L
     private const val RETRY_BACKOFF_MS = 15_000L
     private const val CALL_POLL_MS = 300L
+    private const val CALL_STALL_MS = 1_000L
+    private const val CALL_STABLE_MS = 10_000L
+    private const val MAX_REOPENS = 4
     private const val MAX_CALL_BUFFER_MS = 200
 }

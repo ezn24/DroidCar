@@ -3355,9 +3355,11 @@ object VirtualLauncher {
     }
 
     fun moveCallAppToPhone(pkg: String): Int {
+        val displays = listOf(appDisplayId, appHiDisplayId, gridDisplayId).filter { it >= 0 }.distinct()
+        if (displays.isEmpty()) return 0
         val byDisplay = taskIdsByDisplayPkg()
         var moved = 0
-        for (display in listOf(appDisplayId, appHiDisplayId, gridDisplayId).filter { it >= 0 }.distinct()) {
+        for (display in displays) {
             for (task in tasksOf(byDisplay, pkg, display)) {
                 if (Shell.exec("am display move-stack $task 0", timeoutMs = 4000).ok) moved++
             }

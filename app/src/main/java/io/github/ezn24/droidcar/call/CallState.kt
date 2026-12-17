@@ -88,8 +88,41 @@ object CallState {
         mode: Int?,
     ): Boolean = phoneApp && mode == android.media.AudioManager.MODE_RINGTONE
 
+    /** Ringing phone calls whose notification went away while the phone still rings, see [onRemoved]. */
+    private val goneWhileRinging = HashSet<String>()
+
+    @Volatile
+    private var modeListener: android.media.AudioManager.OnModeChangedListener? = null
+
+    /**
+     * A phone call began: the dialer's in-call screen moves to the phone now. Its notification came 2 s after dialling on a
+     * Pixel (issue #9), and the car showed that black screen until then.
+     */
+    private fun onMode(mode: Int) {
+        if (mode != android.media.AudioManager.MODE_IN_CALL) return
+        val dialer = runCatching { telecom?.defaultDialerPackage }.getOrNull() ?: return
+        io.github.ezn24.droidcar.util.Bg.run("call-started") {
+            for (delayMs in longArrayOf(0, 400, 800)) {
+                Thread.sleep(delayMs)
+                if (VirtualLauncher.moveCallAppToPhone(dialer) > 0) {
+                    VirtualLauncher.showDashboardForCall()
+                    break
+                }
+            }
+        }
+    }
+
     /** The notification listener's context (for the audio mode). */
     fun attach(context: android.content.Context) {
+        if (modeListener == null) {
+            val listener = android.media.AudioManager.OnModeChangedListener { onMode(it) }
+            runCatching {
+                context.applicationContext
+                    .getSystemService(android.media.AudioManager::class.java)
+                    .addOnModeChangedListener(context.applicationContext.mainExecutor, listener)
+                modeListener = listener
+            }
+        }
         audioManager = context.applicationContext.getSystemService(android.media.AudioManager::class.java)
         telecom = context.applicationContext.getSystemService(android.telecom.TelecomManager::class.java)
     }
@@ -103,7 +136,10 @@ object CallState {
         val mode = audioManager?.mode ?: return
         polledAt = android.os.SystemClock.uptimeMillis()
         if (mode == android.media.AudioManager.MODE_IN_CALL) releasePhoneCall()
-        val inCall = mode == android.media.AudioManager.MODE_IN_COMMUNICATION || mode == android.media.AudioManager.MODE_IN_CALL
+        if (mode != android.media.AudioManager.MODE_RINGTONE) dropGone()
+        // MODE_IN_CALL is the phone app's own call: whoever records then is not in it (Amap, recording all the time, took
+        // over the call card of every phone call, issue #9)
+        val inCall = mode == android.media.AudioManager.MODE_IN_COMMUNICATION
         val now = if (inCall) packages.toSet() else emptySet()
         val changed =
             synchronized(calls) {
@@ -132,6 +168,26 @@ object CallState {
                 left.isNotEmpty() || joined.isNotEmpty()
             }
         if (changed) update()
+    }
+
+    /** The phone stopped ringing: calls whose notification had gone by then are over. */
+    private fun dropGone() {
+        val changed =
+            synchronized(calls) {
+                val gone = goneWhileRinging.toList()
+                goneWhileRinging.clear()
+                gone.count { calls.remove(it) != null } > 0
+            }
+        if (changed) update()
+    }
+
+    /** Google's dialer took its ringing notification down and up 66 times in 25 s (issue #9): the card flickered with it. */
+    private fun keepWhileRinging(key: String): Boolean {
+        val call = calls[key] ?: return false
+        if (call.phase != Phase.RINGING || android.os.SystemClock.uptimeMillis() - polledAt > POLL_FRESH_MS) return false
+        if (!phoneStillRings(isPhoneApp(call.pkg), audioManager?.mode)) return false
+        goneWhileRinging.add(key)
+        return true
     }
 
     /** The phone call was answered (no app records in one, so the recorders never say so). */
@@ -211,9 +267,10 @@ object CallState {
             }
         synchronized(calls) {
             if (call == null) {
-                if (calls.remove(sbn.key) == null) return
+                if (keepWhileRinging(sbn.key) || calls.remove(sbn.key) == null) return
             } else {
                 if (call.phase == Phase.RINGING && isPhoneApp(call.pkg)) calls.values.removeAll { it.fromRingtone }
+                goneWhileRinging.remove(sbn.key)
                 calls[sbn.key] = call
             }
         }
@@ -225,6 +282,7 @@ object CallState {
             ongoing.remove(sbn.key)
             // An adopted call of an app still in a call outlives a removed / re-posted notification
             if (sbn.key in adopted && sbn.packageName in inCallApps) return
+            if (keepWhileRinging(sbn.key)) return
             adopted.remove(sbn.key)
             heldRinging.remove(sbn.key)
             val removed = calls.remove(sbn.key) ?: return
@@ -292,6 +350,7 @@ object CallState {
             lastRinging.clear()
             ongoing.clear()
             heldRinging.clear()
+            goneWhileRinging.clear()
             inCallApps.clear()
             ringers.clear()
         }
