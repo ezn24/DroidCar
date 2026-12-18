@@ -3817,10 +3817,14 @@ object SessionController {
                                     "requestSiri" -> {
                                         // Head-unit voice key (steering wheel / on-screen mic key): siriAction 2 = press, 3 = release
                                         // (DiPlay's head-unit side sends 2+3 back to back). Only the press counts: open the head-unit microphone -> wake the assistant.
+                                        // The CFMOTO FA85 sends 1 on press and 3 on release, never 2 (issue #1, 2026-12-17: three presses,
+                                        // nothing happened): a 3 right after a 1 counts as the press, so a car sending 1, 2, 3 still wakes it once.
                                         val action =
                                             ((command["params"] as? Map<*, *>)?.get("siriAction") as? Number)?.toInt()
+                                        val previous = lastSiriAction
+                                        lastSiriAction = action
                                         appendLog("EVENT: head-unit voice key requestSiri siriAction=$action")
-                                        if (action == null || action == 2) {
+                                        if (action == null || action == 2 || (action == 3 && previous == 1)) {
                                             Bg.run("car-voice-button") {
                                                 io.github.ezn24.droidcar.audio.CarMicController
                                                     .onVoiceButton()
@@ -4423,6 +4427,10 @@ object SessionController {
     /** Count of head-unit media-key "release" reports (1-byte reports with value 0, dropped silently and only counted for reference). */
     @Volatile
     private var consumerReleaseCount = 0
+
+    /** Last siriAction of the head unit's voice key (a press may come as 1 + 3 without a 2, see requestSiri). */
+    @Volatile
+    private var lastSiriAction: Int? = null
 
     @Volatile
     private var iapEventMessageCount = 0

@@ -40,6 +40,23 @@ class HidKnobFieldsTest {
     }
 
     @Test
+    fun cfmotoDialButtonsStepOnceAndBackSelectWork() {
+        // CFMOTO FA85 "Knob & Buttons" from /info (issue #1, 2026-12-17): [select|back][Dial s8]
+        val bike =
+            (
+                "05 01 09 08 a1 01 05 09 09 01 15 00 25 01 75 01 95 01 81 02 05 0c 0a 24 02 95 01 81 02 95 06 81 01 " +
+                    "05 01 09 37 15 81 25 7f 75 08 95 01 81 06 c0"
+            ).split(" ").map { it.toInt(16).toByte() }.toByteArray()
+        assertEquals(true, HidNavigation.isNavigationDevice(bike))
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_UP), HidNavigation.handle("b1", bike, report(0x00, 0x81)))
+        assertEquals(emptyList<Int>(), HidNavigation.handle("b1", bike, report(0x00, 0x00)))
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_DOWN), HidNavigation.handle("b1", bike, report(0x00, 0x7f)))
+        assertEquals(listOf(KeyEvent.KEYCODE_BACK), HidNavigation.handle("b1", bike, report(0x02, 0x00)))
+        HidNavigation.handle("b1", bike, report(0x00, 0x00))
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_CENTER), HidNavigation.handle("b1", bike, report(0x01, 0x00)))
+    }
+
+    @Test
     fun telephonyArrayMapsAnswerAndEnd() {
         val phone =
             (

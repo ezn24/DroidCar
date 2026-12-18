@@ -7,7 +7,7 @@ import android.view.KeyEvent
  *
  * Division of labor with [ConsumerKeys]:
  *  - Consumer page (0x0C) = media keys -> `AudioManager.dispatchMediaKeyEvent`, global, needs no focus;
- *  - Generic Desktop page (0x01) Wheel(0x38)/Hat(0x39) = knob/direction -> **DPAD_***,
+ *  - Generic Desktop page (0x01) Wheel(0x38)/Dial(0x37)/Hat(0x39) = knob/direction -> **DPAD_***,
  *    must be injected into the virtual display and handled by the focus system (`CarInputBridge.injectNavigationKey`).
  *
  * **Not hard-coded per head-unit model**: decide from the HID descriptor first (Wheel/Hat present and not a
@@ -28,6 +28,12 @@ object HidNavigation {
     private const val PAGE_BUTTON = 0x09
     private const val PAGE_DIGITIZER = 0x0D
     private const val USAGE_WHEEL = 0x38
+
+    /**
+     * CFMOTO FA85 "Knob & Buttons" (issue #1, 2026-12-17): `[select|back bits][Dial s8]`, its up / down buttons send
+     * Dial -127 / +127 once per press. Read as one step per report, never the value (127 steps).
+     */
+    private const val USAGE_DIAL = 0x37
     private const val USAGE_HAT_SWITCH = 0x39
 
     /** Maximum steps per report (so a fast knob turn does not inject dozens of keys at once and choke the UI). */
@@ -152,6 +158,7 @@ object HidNavigation {
         var x = 0
         var y = 0
         var wheel = 0
+        var dial = 0
         for (field in fields) {
             val value = valueOf(report, field)
             when {
@@ -161,6 +168,7 @@ object HidNavigation {
                 field.page == PAGE_GENERIC_DESKTOP && field.usage == USAGE_X -> x = value
                 field.page == PAGE_GENERIC_DESKTOP && field.usage == USAGE_Y -> y = value
                 field.page == PAGE_GENERIC_DESKTOP && field.usage == USAGE_WHEEL -> wheel = value
+                field.page == PAGE_GENERIC_DESKTOP && field.usage == USAGE_DIAL -> dial = value
             }
         }
         val pressed = mask and lastButtonMask[uuid].orZero().inv()
@@ -183,6 +191,7 @@ object HidNavigation {
             val key = if (wheel > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
             repeat(kotlin.math.abs(wheel).coerceAtMost(MAX_STEPS)) { keys += key }
         }
+        if (dial != 0) keys += if (dial > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP
         return keys
     }
 
@@ -191,7 +200,11 @@ object HidNavigation {
         if (descriptor == null || descriptor.isEmpty()) return false
         if (hasPage(descriptor, PAGE_DIGITIZER)) return false
         return hasPage(descriptor, PAGE_GENERIC_DESKTOP) &&
-            (hasUsage(descriptor, USAGE_WHEEL) || hasUsage(descriptor, USAGE_HAT_SWITCH))
+            (
+                hasUsage(descriptor, USAGE_WHEEL) ||
+                    hasUsage(descriptor, USAGE_DIAL) ||
+                    hasUsage(descriptor, USAGE_HAT_SWITCH)
+            )
     }
 
     /**
