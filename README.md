@@ -9,6 +9,12 @@
   <b>English</b> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
+<p align="center">
+  DroidCar is built with AI assistance. Sponsor some tokens to keep development going.<br>
+  <a href="https://github.com/sponsors/ezn24"><img src="https://img.shields.io/badge/GitHub%20Sponsors-ezn24-EA4AAA?logo=githubsponsors&logoColor=white" alt="GitHub Sponsors"></a>
+  <a href="https://ko-fi.com/ezn24"><img src="https://img.shields.io/badge/Ko--fi-ezn24-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
 ---
 
 DroidCar lets an Android phone take the iPhone's place in wireless CarPlay: the car connects as usual, with no dongle and no changes. Its screen shows DroidCar's launcher with maps, music and your phone's apps, run by the car's touchscreen and knob. No root, only [Shizuku](https://shizuku.rikka.app/). CarLife, ICCOA CarLink and Android Auto head units are experimental.

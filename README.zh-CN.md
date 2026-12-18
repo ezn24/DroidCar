@@ -9,6 +9,12 @@
   <a href="README.md">English</a> · <a href="README.zh-TW.md">繁體中文</a> · <b>简体中文</b>
 </p>
 
+<p align="center">
+  DroidCar 由 AI 辅助开发，欢迎赞助一些 token 支持后续开发。<br>
+  <a href="https://github.com/sponsors/ezn24"><img src="https://img.shields.io/badge/GitHub%20Sponsors-ezn24-EA4AAA?logo=githubsponsors&logoColor=white" alt="GitHub Sponsors"></a>
+  <a href="https://ko-fi.com/ezn24"><img src="https://img.shields.io/badge/Ko--fi-ezn24-FF5E5B?logo=ko-fi&logoColor=white" alt="Ko-fi"></a>
+</p>
+
 ---
 
 DroidCar 让 Android 手机在无线 CarPlay 里取代 iPhone：车机照常连接，不用转接盒也不用改车。车机上是 DroidCar 的桌面，有地图、音乐和手机上的 App，用车机触控与旋钮操作。无需 root，只需要 [Shizuku](https://shizuku.rikka.app/)。CarLife、ICCOA CarLink 与 Android Auto 车机为实验性支持。
