@@ -1599,6 +1599,100 @@ class CarInputServiceImpl(
     }
 
     /**
+     * Keeps the car displays' power group awake while this process holds them (issue #13, Motorola Android 16 with DiPlay,
+     * 2026-12-19): displays made with OWN_DISPLAY_GROUP form their own power group, which goes to Dozing after the
+     * screen-off timeout without user activity (dumpsys power: group 2 POLICY_DIM -> POLICY_OFF, 982 s after the last
+     * touch) and is not woken again by injected touches or `cmd power wakeup`, so every public car display stayed OFF
+     * (black) while the private dock, which the system marks NEVER_BLANK, kept drawing. A long drive with only the map in
+     * front gives the same idle stretch. So user activity is reported on every held display every 10 s
+     * (IPowerManager.userActivity(displayId, ...), Android 12+, DEVICE_POWER: shell has it). It only prevents dozing; a
+     * group that already dozes is not woken by it. Upstream's Honor watchdog (requestDisplayPower(ON)) was the same idea.
+     */
+    @Volatile
+    private var awakeThread: Thread? = null
+
+    private val powerManagerProxy: Any? by lazy {
+        try {
+            val binder =
+                Class
+                    .forName("android.os.ServiceManager")
+                    .getMethod("getService", String::class.java)
+                    .invoke(null, "power")
+            Class
+                .forName("android.os.IPowerManager\$Stub")
+                .getMethod("asInterface", IBinder::class.java)
+                .invoke(null, binder)
+        } catch (t: Throwable) {
+            fileLog("IPowerManager reflection failed (car displays may doze when idle): $t")
+            null
+        }
+    }
+
+    private val userActivityMethod: Method? by lazy {
+        powerManagerProxy?.javaClass?.methods?.firstOrNull {
+            it.name == "userActivity" && it.parameterTypes.size == 4 && it.parameterTypes[0] == Int::class.javaPrimitiveType
+        }
+    }
+
+    /** The display's power / display group (DisplayInfo.displayGroupId, Android 12+), null when it cannot be read. */
+    private fun displayGroupOf(displayId: Int): Int? =
+        runCatching {
+            val global =
+                Class
+                    .forName("android.hardware.display.DisplayManagerGlobal")
+                    .getMethod("getInstance")
+                    .invoke(null)
+            val info = global.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(global, displayId)
+            info?.javaClass?.getField("displayGroupId")?.getInt(info)
+        }.getOrNull()
+
+    @Synchronized
+    private fun keepCarDisplaysAwake() {
+        if (awakeThread?.isAlive == true) return
+        awakeThread =
+            Thread {
+                var failed = false
+                while (true) {
+                    val ids = synchronized(virtualDisplays) { virtualDisplays.keys.toList() }
+                    // Decided under the same lock keepCarDisplaysAwake holds, so a display added right now starts a new loop
+                    if (ids.isEmpty()) {
+                        synchronized(this@CarInputServiceImpl) {
+                            if (synchronized(virtualDisplays) { virtualDisplays.isEmpty() }) awakeThread = null
+                        }
+                        if (awakeThread == null) return@Thread
+                        continue
+                    }
+                    val method = userActivityMethod
+                    if (method == null) {
+                        fileLog("userActivity(displayId) not available - car displays may doze when idle")
+                        return@Thread
+                    }
+                    // Only displays in a group of their own: activity on a display of the phone's group (fallback
+                    // displays) would keep the phone's own screen from timing out
+                    for (id in ids.filter { displayGroupOf(it).let { group -> group != null && group != 0 } }) {
+                        try {
+                            // USER_ACTIVITY_EVENT_OTHER = 0, no flags
+                            method.invoke(powerManagerProxy, id, android.os.SystemClock.uptimeMillis(), 0, 0)
+                        } catch (t: Throwable) {
+                            if (!failed) fileLog("userActivity on display $id failed: ${rootCause(t)}")
+                            failed = true
+                        }
+                    }
+                    try {
+                        Thread.sleep(AWAKE_INTERVAL_MS)
+                    } catch (_: InterruptedException) {
+                        synchronized(this@CarInputServiceImpl) { awakeThread = null }
+                        return@Thread
+                    }
+                }
+            }.apply {
+                name = "car-displays-awake"
+                isDaemon = true
+                start()
+            }
+    }
+
+    /**
      * IWindowManager proxy (reflected by method name, independent of AIDL transaction numbers).
      * On this ROM it goes through ServiceManager+Stub.asInterface; the WindowManagerGlobal.getWindowManagerService
      * path gets the process killed (observed 2026-10-17), do not use it.
@@ -1906,6 +2000,7 @@ class CarInputServiceImpl(
                     .getOrNull() ?: continue
             val id = display.display.displayId
             synchronized(virtualDisplays) { virtualDisplays[id] = display }
+            keepCarDisplaysAwake()
             if (trusted) applyImePolicyLocal(id)
             fileLog("VDM: $name id=$id flags=0x${flags.toString(16)} on the virtual device")
             return id
@@ -2066,6 +2161,7 @@ class CarInputServiceImpl(
                 return -1
             }
             synchronized(virtualDisplays) { virtualDisplays[id] = created }
+            keepCarDisplaysAwake()
             // Only trusted displays can set the IME policy (WMS throws SecurityException for untrusted ones), and they need it:
             // the dock display hosts only its own DockActivity, no input scenario
             if (trusted) applyImePolicyLocal(id)
@@ -2416,6 +2512,9 @@ class CarInputServiceImpl(
 
         /** AudioManager.CALL_REDIRECT_PSTN (@hide). */
         private const val CALL_REDIRECT_PSTN = 1
+
+        /** Well under the shortest screen-off timeout (15 s) that a power group dims after. */
+        private const val AWAKE_INTERVAL_MS = 10_000L
 
         /** AudioAttributes.USAGE_CALL_ASSISTANT (@SystemApi). */
         private const val USAGE_CALL_ASSISTANT = 17
