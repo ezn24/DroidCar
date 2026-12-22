@@ -51,6 +51,17 @@ class HeadUnitProfileTest {
     }
 
     @Test
+    fun onlyTheJetourPausesVideoWhileTheCarHoldsTheScreen() {
+        // Maker and model as the car of issue #9 reports them
+        val jetour = HeadUnitProfile.identify("Chery Commercial Vehicle (Anhui) Company Limited", "JETOUR T-1")
+        assertEquals(HeadUnitProfile.JETOUR_T1, jetour)
+        assertTrue(jetour.pausesVideoWithCarScreen())
+        assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.identify(null, "JETOUR T-1"))
+        assertFalse(HeadUnitProfile.GENERIC.pausesVideoWithCarScreen())
+        assertFalse(HeadUnitProfile.CADILLAC_A2LL.pausesVideoWithCarScreen())
+    }
+
+    @Test
     fun iap2IdentityTextNamesTheSameUnit() {
         assertEquals(HeadUnitProfile.CADILLAC_A2LL, HeadUnitProfile.ofIdentity("General Motors A2LL"))
         assertEquals(HeadUnitProfile.GENERIC, HeadUnitProfile.ofIdentity("Buick A2LL"))

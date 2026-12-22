@@ -388,6 +388,23 @@ class VideoSender(
 
     // ---- Encoder output -> protocol framing and sending ----
 
+    /** No frames go out (keep-alives do), see [HeadUnitProfile.pausesVideoWithCarScreen]. */
+    @Volatile
+    private var paused = false
+
+    /** After a pause, frames are held back until a key frame: the ones in between reference frames the car never got. */
+    @Volatile
+    private var awaitKeyFrame = false
+
+    fun setPaused(pause: Boolean) {
+        if (paused == pause) return
+        paused = pause
+        if (!pause) {
+            awaitKeyFrame = true
+            requestKeyFrame()
+        }
+    }
+
     private fun drainEncoder() {
         val codec = encoder ?: return
         // Buffered wrapper: the 128B header and the frame body go out as one send (they used to be two TCP segments under tcpNoDelay);
@@ -431,7 +448,10 @@ class VideoSender(
                         if (flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) {
                             sendVideoConfig(buffer, bufferInfo.size, output)
                         } else if (bufferInfo.size > 0) {
-                            sendVideoFrame(buffer, bufferInfo.size, flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0, output)
+                            val key = flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                            if (key) awaitKeyFrame = false
+                            // Dropped before encryption, so the ChaCha nonce sequence stays intact
+                            if (!paused && !awaitKeyFrame) sendVideoFrame(buffer, bufferInfo.size, key, output)
                         }
                         codec.releaseOutputBuffer(index, false)
                         maybeSendKeepAlive(output)

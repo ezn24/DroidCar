@@ -4130,6 +4130,7 @@ object SessionController {
                                                 }
                                             },
                                         )
+                                    client.onCarHoldsScreen = { held -> videoSender?.setPaused(held) }
                                     // Connect the port first (head-unit watchdog), the encoder starts after RECORD
                                     dataPortOk = openDataPortWithRetry(videoSender)
                                 }

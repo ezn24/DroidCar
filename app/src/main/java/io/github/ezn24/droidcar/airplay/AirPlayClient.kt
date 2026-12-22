@@ -719,6 +719,19 @@ class AirPlayClient(
 
     @Volatile
     private var modes = CarModes()
+        set(value) {
+            val held = value.screen.carOwns && !value.screen.borrowed
+            val was = field.screen.carOwns && !field.screen.borrowed
+            field = value
+            if (held != was && screenProfile().pausesVideoWithCarScreen()) {
+                log("OEM: video ${if (held) "paused while the car holds the screen" else "resumed"}")
+                onCarHoldsScreen?.invoke(held)
+            }
+        }
+
+    /** Video pause / resume for cars that bring CarPlay back when frames arrive ([HeadUnitProfile.pausesVideoWithCarScreen]). */
+    @Volatile
+    var onCarHoldsScreen: ((Boolean) -> Unit)? = null
 
     /** The screen is the car's for now; modesChanged re-assertions hold off until it is taken back. */
     val screenHandedToCar get() = modes.screen.withCar
@@ -751,7 +764,8 @@ class AirPlayClient(
             return ui
         }
         val now = android.os.SystemClock.uptimeMillis()
-        val next = modes.copy(screen = modes.screen.after(ModeTransfer.TAKE, now), audio = modes.audio.after(ModeTransfer.BORROW, now))
+        val audio = if (screenProfile().pausesVideoWithCarScreen()) modes.audio else modes.audio.after(ModeTransfer.BORROW, now)
+        val next = modes.copy(screen = modes.screen.after(ModeTransfer.TAKE, now), audio = audio)
         val handed = postModes(next)
         if (handed) modes = next
         log("OEM: requestUI ok=$ui + modesChanged screen -> car ok=$handed")

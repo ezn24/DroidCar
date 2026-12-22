@@ -20,6 +20,9 @@ internal enum class HeadUnitProfile(
     VW4211("VW4211"),
     CADILLAC_A2LL("A2LL"),
     CFMOTO_FA85("FA85"),
+
+    /** Chery Jetour T-1 (issue #9): the car's own button, see [pausesVideoWithCarScreen]. */
+    JETOUR_T1("JETOUR T-1"),
     HEYINCAR,
     SMARTBOX,
     CARLINKIT,
@@ -65,6 +68,18 @@ internal enum class HeadUnitProfile(
      * marker, also not after the car worked once. That is all slipstream does on the FA85 (issue #1).
      */
     fun tunnelLinkOnly(): Boolean = this == CFMOTO_FA85
+
+    /**
+     * Whether video stops while the car holds the screen (it took it after our requestUI). The Jetour T-1 (issue #9,
+     * test build of 2026-12-17) answered every press of the car's button with changeModes TAKE within ~0.1 s, got the
+     * full reply catplay's receiver expects, and still showed CarPlay and sent its touches: many Chinese projection layers
+     * bring CarPlay to the front when new video arrives, and we kept sending it. Apple's reference receiver
+     * (WirelessCarPlay) and LIVI only show their own UI on requestUI and leave the rest to the head unit, so nothing on
+     * the wire is wrong. Experiment for this car only: Audi went to MMI and back with the video running (upstream).
+     * The modesChanged after requestUI also leaves main audio with the phone here (it lent it to the car before, which
+     * the car never asked for).
+     */
+    fun pausesVideoWithCarScreen(): Boolean = this == JETOUR_T1
 
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
@@ -112,6 +127,7 @@ internal enum class HeadUnitProfile(
                 VW3260.isModel(unit) -> VW3260
                 brand.equals("General Motors", true) && CADILLAC_A2LL.isModel(unit) -> CADILLAC_A2LL
                 brand.contains("CHUANGRUI", true) && CFMOTO_FA85.isModel(unit) -> CFMOTO_FA85
+                brand.contains("Chery", true) && JETOUR_T1.isModel(unit) -> JETOUR_T1
                 else -> GENERIC
             }
         }
