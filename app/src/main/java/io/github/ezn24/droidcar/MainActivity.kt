@@ -1115,7 +1115,10 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (granted && pendingShizukuThenConnect) {
                             pendingShizukuThenConnect = false
-                            ensureShizukuReady { showAudioChoiceDialog() }
+                            // Same checks as the button: skipping the Bluetooth one started a connection without
+                            // BLUETOOTH_CONNECT, whose Bluetooth side never came up although the permission was granted
+                            // 1.7 s later (issue #11, Xiaomi Android 17)
+                            ensureShizukuReady { ensureBluetoothReady { showAudioChoiceDialog() } }
                         } else if (!granted) {
                             snack(
                                 UiStrings
