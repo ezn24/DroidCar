@@ -387,6 +387,44 @@ object CarInputClient {
     }
 
     /**
+     * The service never answered a bind for [STUCK_PROCESS_TIMEOUTS] tries (issue #4, Galaxy S9310 Android 16, 2026-12-19:
+     * Shizuku itself ready, 14 binds over 2 min without a callback, so no trusted displays, no touch and no sound; the same
+     * phone did it on 2026-12-14). Rebinding only reaches a `:car_input` process that is already running, so one that hangs
+     * (or an old one Shizuku keeps for this version) stays in the way forever, and [reapStaleUserServices] runs only after
+     * a successful bind. Lists the processes once per app process and kills them; Shizuku starts a fresh one on the next
+     * bind. Any displays such a process holds (a parked map) are lost with it, but nothing can use them while it does not
+     * answer. Whether a hung process is what blocks that phone is inferred; the `ps` line says what was there.
+     */
+    @Volatile private var stuckKillDone = false
+
+    private fun killUnansweringService() {
+        if (stuckKillDone || service != null) return
+        stuckKillDone = true
+        val procName = (appContext?.packageName ?: return) + ":car_input"
+        val ps = Shell.exec("ps -A -o PID,ETIME,ARGS", 5_000L)
+        if (!ps.ok) {
+            diag("service never answered; ps failed (${ps.output.take(60)})", force = true)
+            return
+        }
+        val found =
+            ps.output
+                .lineSequence()
+                .map { it.trim().split(Regex("\\s+"), limit = 3) }
+                .filter { it.size == 3 && it[2] == procName }
+                .toList()
+        if (found.isEmpty()) {
+            diag("service never answered and no $procName process is running (Shizuku did not start it)", force = true)
+            return
+        }
+        val killed = found.count { Shell.exec("kill -9 ${it[0]}", 3_000L).ok }
+        diag(
+            "service never answered: killed $killed/${found.size} $procName process(es) " +
+                found.joinToString { "pid=${it[0]} up=${it[1]}" } + "; the next bind starts a new one",
+            force = true,
+        )
+    }
+
+    /**
      * Powers the physical main display off/on (true screen-off, like scrcpy `-S`). Returns false on failure:
      * the ROM did not give the shell the needed permission, or no display token is obtainable on SDK 34+.
      */
@@ -589,6 +627,7 @@ object CarInputClient {
                 "bind wait ${waited}ms still no callback - reissuing (service process not killed)",
                 force = true,
             )
+            if (timeouts == STUCK_PROCESS_TIMEOUTS) Bg.run("car-input-stuck") { killUnansweringService() }
         }
         lastBindAttemptAt = now
         val gate = ShizukuGate.state(app)
@@ -686,6 +725,9 @@ object CarInputClient {
      * line every 2~3 seconds).
      */
     private const val BIND_STUCK_TIMEOUT_MS = 8_000L
+
+    /** Binds without a callback (about 8 s each) before a hung service process is killed, see killUnansweringService. */
+    private const val STUCK_PROCESS_TIMEOUTS = 6
 }
 
 /**
