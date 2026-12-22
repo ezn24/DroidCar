@@ -100,6 +100,12 @@ object ComposeDialogs {
             setWindowAnimations(0)
         }
         dialog.show()
+        // AlertDialog looks for an EditText in its custom view when it is created, finds only the ComposeView and sets
+        // ALT_FOCUSABLE_IM, which keeps the keyboard away from any text field inside (ICCOA PIN dialog, issue #12,
+        // Motorola Android 16: "showSoftInput() ... is not served"). A dialog without a field just never asks for one.
+        dialog.window?.clearFlags(
+            WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        )
         return dialog
     }
 
