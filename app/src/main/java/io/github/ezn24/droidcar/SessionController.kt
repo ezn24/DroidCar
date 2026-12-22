@@ -801,6 +801,9 @@ object SessionController {
             CarNetwork.connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
             CarNetwork.log = { line -> appendLog(line) }
             CarNetwork.onVpnBlocked = { uiHintSink?.invoke(UiStrings.text(R.string.hint_vpn_blocks_car)) }
+            io.github.ezn24.droidcar.shizuku.CarInputClient.onServerKeepsStopping = {
+                uiHintSink?.invoke(UiStrings.text(R.string.hint_shizuku_keeps_stopping))
+            }
             // Now playing for the head unit's cluster / media widget (iAP2 0x5000 subscriptions)
             CarNowPlaying.init(context)
             CarNowPlaying.log = { line -> appendLog(line) }

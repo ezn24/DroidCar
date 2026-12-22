@@ -338,6 +338,7 @@
     <string name="phase_36">手机不在车机热点——请到 WLAN 设置加入 %1$s</string>
     <string name="phase_37">车机未开放影像通道，本轮结束（等待车机重新邀请）</string>
     <string name="hint_vpn_blocks_car">VPN 正在拦截车机连线——请在 VPN App 中排除 DroidCar（分应用代理）或允许绕过局域网</string>
+    <string name="hint_shizuku_keeps_stopping">Shizuku 一再被系统关闭——请在手机设置中把 Shizuku 的耗电设为无限制并允许自启动，然后重新启动 Shizuku</string>
     <string name="nav_accessibility_label">DroidCar 导航资讯</string>
     <string name="nav_accessibility_description">让车机仪表盘/抬头显示显示 Waze、高德地图的转弯提示：只在连接车机时读取这两个 App 导航画面上的距离、转弯与到达时间文字，不读取其他 App，也不会记录或上传。</string>
     <string name="ui_nav_cluster_title">仪表盘导航资讯</string>

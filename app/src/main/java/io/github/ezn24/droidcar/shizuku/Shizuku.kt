@@ -567,6 +567,34 @@ object CarInputClient {
         ensureInternal(app)
     }
 
+    /**
+     * Called when the Shizuku server itself stopped [STOPS_FOR_HINT] times within [STOPS_WINDOW_MS] (at most once per
+     * [STOPS_HINT_GAP_MS]): the phone keeps killing it. On the Xiaomi of issue #11 (Android 17, 2026-12-18) it exited
+     * every 20-50 s for hours, so DroidCar had no touch service, no phone visibility and no audio route most of the
+     * time; the log said only that the server restarted. The hint says what the owner can change in the phone settings.
+     */
+    @Volatile
+    var onServerKeepsStopping: (() -> Unit)? = null
+
+    private val serverDeaths = ArrayDeque<Long>()
+    private var lastStopsHint = 0L
+
+    private fun noteServerDeath() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val tell =
+            synchronized(serverDeaths) {
+                serverDeaths.addLast(now)
+                while (serverDeaths.isNotEmpty() && now - serverDeaths.first() > STOPS_WINDOW_MS) serverDeaths.removeFirst()
+                val due = serverDeaths.size >= STOPS_FOR_HINT && (lastStopsHint == 0L || now - lastStopsHint > STOPS_HINT_GAP_MS)
+                if (due) lastStopsHint = now
+                due
+            }
+        if (tell) {
+            diag("the Shizuku server stopped ${serverDeaths.size} times within 10 min - the phone keeps killing it", force = true)
+            onServerKeepsStopping?.invoke()
+        }
+    }
+
     @Synchronized
     private fun addBinderListeners() {
         if (binderListenerAdded) return
@@ -585,6 +613,7 @@ object CarInputClient {
                 service = null
                 binding = false
                 bindingSince = 0L
+                noteServerDeath()
             }
         } catch (_: Throwable) {
         }
@@ -725,6 +754,10 @@ object CarInputClient {
      * line every 2~3 seconds).
      */
     private const val BIND_STUCK_TIMEOUT_MS = 8_000L
+
+    private const val STOPS_FOR_HINT = 3
+    private const val STOPS_WINDOW_MS = 10 * 60_000L
+    private const val STOPS_HINT_GAP_MS = 30 * 60_000L
 
     /** Binds without a callback (about 8 s each) before a hung service process is killed, see killUnansweringService. */
     private const val STUCK_PROCESS_TIMEOUTS = 6

@@ -338,6 +338,7 @@
     <string name="phase_36">Join %1$s in Wi-Fi settings to connect to your car</string>
     <string name="phase_37">The car did not open the video channel; ending this attempt (waiting for the car to invite again)</string>
     <string name="hint_vpn_blocks_car">A VPN is blocking the connection to the car. Exclude DroidCar in your VPN app (per-app / split tunnel) or let it bypass the local network</string>
+    <string name="hint_shizuku_keeps_stopping">Shizuku keeps being stopped by the phone. In the phone settings set Shizuku\'s battery use to No restrictions and allow it to start automatically, then start Shizuku again</string>
     <string name="nav_accessibility_label">DroidCar navigation info</string>
     <string name="nav_accessibility_description">Shows Waze and Amap turn-by-turn prompts on the car\'s instrument cluster / HUD: only while connected to a car, it reads the distance, turn and arrival text on those two apps\' navigation screens. No other app is read, and nothing is logged or uploaded.</string>
     <string name="ui_nav_cluster_title">Cluster navigation info</string>
