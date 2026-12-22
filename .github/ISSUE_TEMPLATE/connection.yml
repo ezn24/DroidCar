@@ -7,10 +7,18 @@ body:
     attributes:
       value: |
         Thanks for testing DroidCar. A connection problem can almost only be solved from the log, so please attach one.
-        **Title:** your car (model, year) and where it stops, e.g. `[Connection] Toyota RAV4 2023: stays on waiting for the car`.
+        **Title:** filled in for you from the car and the summary below, e.g. `[Connection] Toyota RAV4 2023: stays on waiting for the car`.
         **Easiest:** in DroidCar open the **Diagnostics** tab and tap **Report a problem**: it opens this form with protocol, phone and version filled in and puts the log on the clipboard (Bluetooth addresses and names hidden unless you turn that off).
         **How to get the log:** reproduce the problem, then open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, and paste it in the Log field below. If it is too long, tap **Export log file** in the same card instead and drag the file from `Download/DroidCar/` here.
         The log contains your car's Bluetooth address and Wi-Fi network name. Replace them before uploading if you prefer (the Wi-Fi password is never written).
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: "Where it stops, in a few words. Becomes the issue title together with the car, whatever is typed in the title box."
+      placeholder: "stays on waiting for the car"
+    validations:
+      required: true
   - type: input
     id: protocol
     attributes:

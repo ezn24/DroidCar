@@ -1,0 +1,131 @@
+# Puts a new issue's form fields in order, then rebuilds its title from them (owner's request 2026-12-22: titles like
+# "[Connection]" alone, logs pasted into "What happens", the Log field holding only "copied to the clipboard", empty
+# version or phone fields while the log names both). Only issues opened from one of the forms are touched; later edits
+# are left alone, so the owner can still correct anything by hand.
+name: Issue form
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const original = issue.body || "";
+            const labels = issue.labels.map((l) => l.name);
+            const type = labels.includes("connection") ? "Connection"
+              : labels.includes("bug") ? "Bug"
+              : labels.includes("enhancement") ? "Feature" : null;
+
+            // Issue forms render every field as "### Label", a blank line and its value; "_No response_" = empty
+            const parts = original.split(/^### /m);
+            const preamble = parts.shift();
+            const sections = parts.map((p) => {
+              const nl = p.indexOf("\n");
+              const label = (nl < 0 ? p : p.slice(0, nl)).trim();
+              const value = (nl < 0 ? "" : p.slice(nl + 1)).trim();
+              return { label, value: value === "_No response_" ? "" : value };
+            });
+            const get = (label) => sections.find((s) => s.label === label);
+            if (!type || !get("Summary")) {
+              core.info("Not opened from a form with a summary; left as it is");
+              return;
+            }
+            const value = (label) => get(label)?.value ?? "";
+            const set = (label, v) => { const s = get(label); if (s) s.value = v; };
+            const notes = [];
+
+            const TIMESTAMP = /^\[\d\d:\d\d:\d\d\.\d{3}\] /m;
+            const isLog = (text) => (text.match(/^\[\d\d:\d\d:\d\d\.\d{3}\] /gm) || []).length >= 3;
+            const unfence = (text) => text.replace(/^```[a-z]*\s*\n?/, "").replace(/\n?```\s*$/, "").trim();
+
+            // 1. A log pasted into a text field goes to the Log field
+            let log = unfence(value("Log"));
+            for (const label of ["What happens", "What you would like", "Summary"]) {
+              const text = value(label);
+              const header = text.indexOf("DroidCar runtime log");
+              const first = TIMESTAMP.exec(text);
+              const start = header >= 0 ? header : first ? first.index : -1;
+              if (start < 0 || !isLog(text.slice(start))) continue;
+              const moved = unfence(text.slice(start).replace(/^```[a-z]*\s*$/m, ""));
+              const kept = text.slice(0, start).replace(/```[a-z]*\s*$/, "").trim();
+              set(label, kept || "(see the log below)");
+              if (!isLog(log)) log = moved;
+              notes.push(`moved the log from "${label}" to "Log"`);
+            }
+            const hasLogText = isLog(log);
+            const attachments = /user-attachments\/files\/|\.txt\)/.test(value("Log file") + "\n" + value("Log") + "\n" + value("What happens"));
+            if (get("Log")) set("Log", hasLogText ? "```text\n" + log + "\n```" : value("Log"));
+
+            // 2. Version and phone from the log header, which is always right
+            const header = hasLogText ? log.slice(0, 600) : "";
+            const appVersion = /App version:\s*(\S+)/.exec(header)?.[1];
+            if (appVersion && get("DroidCar version") && value("DroidCar version").replace(/^v/i, "") !== appVersion) {
+              set("DroidCar version", appVersion);
+              notes.push("DroidCar version taken from the log");
+            }
+            const device = /Device:\s*(.+?)\s*\|\s*(Android \d+)/.exec(header);
+            if (device && get("Phone and Android version") && !value("Phone and Android version")) {
+              set("Phone and Android version", `${device[1]}, ${device[2]}`);
+              notes.push("phone taken from the log");
+            }
+
+            // 3. Protocol in one spelling, plus its label
+            const protocolText = value("Protocol");
+            const protocol = /android\s*auto|\baa\b/i.test(protocolText) ? ["Android Auto", "android-auto"]
+              : /carplay/i.test(protocolText) ? ["CarPlay", "carplay"]
+              : /carlife/i.test(protocolText) ? ["CarLife", "carlife"]
+              : /iccoa|carlink/i.test(protocolText) ? ["CarLink (ICCOA)", "carlink"] : null;
+            if (protocol && get("Protocol")) set("Protocol", protocol[0]);
+
+            // 4. Title "[Type] Car: summary": the car up to its first comma, without brackets
+            const oneLine = (text, max) => {
+              let line = (text || "").split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("```") && l !== "_No response_") || "";
+              line = line.replace(/\s+/g, " ").replace(/[.。]+$/, "");
+              return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
+            };
+            const carField = value("Car or head unit") || value("Car or head unit (if it matters)");
+            // Company words and "N/A"-style answers say nothing about the car
+            const carText = carField.split(/[,，;；]/)[0]
+              .replace(/\s*[（(][^)）]*[)）]/g, "")
+              .replace(/\b(company limited|co\.?,? ?ltd\.?|inc\.?|gmbh)\b|有限公司/gi, "");
+            const car = /^\s*(n\/?a|none|no|-+|无|無|不知道|unknown)?\s*$/i.test(carText) ? "" : oneLine(carText, 50);
+            // The summary field is required; without it (an old form, a link) the typed title stays as it is.
+            // Never the first line of "What happens": people paste the log there (issue #11 would read "DroidCar runtime log")
+            const summary = oneLine(value("Summary"), 90);
+            const useSummary = summary && !isLog(summary);
+            const title = !useSummary ? issue.title : car ? `[${type}] ${car}: ${summary}` : `[${type}] ${summary}`;
+
+            const body = preamble + sections.map((s) => `### ${s.label}\n\n${s.value || "_No response_"}\n\n`).join("");
+            const update = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number };
+            if (title !== issue.title) update.title = title;
+            if (notes.length && body !== original) update.body = body;
+            if (update.title || update.body) {
+              await github.rest.issues.update(update);
+              core.info(`title: ${update.title ?? "(kept)"}; ${notes.join("; ") || "body kept"}`);
+            }
+            if (protocol && !labels.includes(protocol[1])) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: [protocol[1]] });
+            }
+
+            // 5. Connection and bug reports without any log: ask once and mark it
+            if (type !== "Feature" && !hasLogText && !attachments) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: ["needs log"] });
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: issue.number,
+                body: [
+                  "No log was found in this report. Please reproduce the problem, then in DroidCar open **Diagnostics** > **Session logs** > **Copy logs** and paste it in a comment, or attach the file from **Export log file** (`Download/DroidCar/`).",
+                  "",
+                  "未找到日志。请重现问题后，在 DroidCar 的 **诊断** > **运行日志** 点 **复制日志** 并粘贴到评论中，或上传 **导出日志文件**（`Download/DroidCar/`）。",
+                ].join("\n"),
+              });
+            }

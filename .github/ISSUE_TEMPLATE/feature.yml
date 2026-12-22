@@ -6,8 +6,16 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Title:** the feature in a few words, e.g. `[Feature] Show the speed limit on the dashboard`.
+        **Title:** filled in for you from the summary below (and the car, if you name one), e.g. `[Feature] Show the speed limit on the dashboard`.
         One idea per request makes it easier to track.
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: "The feature, in a few words. Becomes the issue title together with the car, whatever is typed in the title box."
+      placeholder: "show the speed limit on the dashboard"
+    validations:
+      required: true
   - type: textarea
     id: want
     attributes:

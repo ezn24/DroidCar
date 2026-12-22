@@ -6,10 +6,18 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Title:** what goes wrong in a few words, e.g. `[Bug] Touch is off by a few centimetres on the map`.
+        **Title:** filled in for you from the car and the summary below, e.g. `[Bug] Audi Q5 2022: touch is off by a few centimetres on the map`.
         **Easiest:** in DroidCar open the **Diagnostics** tab and tap **Report a problem**: it opens this form with protocol, phone and version filled in and puts the log on the clipboard (Bluetooth addresses and names hidden unless you turn that off).
         Please get the log right after the problem: open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, then paste it in the Log field below (or tap **Export log file** in the same card and drag the file from `Download/DroidCar/` here).
         The log contains your car's Bluetooth address and Wi-Fi network name; replace them before uploading if you prefer. Notification and call contents are never written.
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: "What goes wrong, in a few words. Becomes the issue title together with the car, whatever is typed in the title box."
+      placeholder: "touch is off by a few centimetres on the map"
+    validations:
+      required: true
   - type: input
     id: protocol
     attributes:
