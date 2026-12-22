@@ -50,7 +50,16 @@ internal data class ScreenSafety(
     ): ControlInsets {
         val canvas = canvas(w, h, reported)
         if (mode == SafetyMode.OFF || w <= 0 || h <= 0) return ControlInsets()
-        if (mode == SafetyMode.AUTO) return controlInsets(canvas, advisory ?: canvas).keepingRoom(canvas.width, canvas.height)
+        if (mode == SafetyMode.AUTO) {
+            val base = controlInsets(canvas, advisory ?: canvas)
+            // The CT5 reports a rectangular safe area (178 / 74 / 374 / 6 px in from left / top / right / bottom) for a
+            // screen whose only unusable part is the right shoulder and slope. The left, top and bottom sides are straight
+            // and fully visible: keeping controls out of them left an empty column of wallpaper left of the dock (owner,
+            // issue #4 photo, 2026-12-22). Only the right side keeps its inset; SlopedEdge shapes it per row, and above the
+            // safe area's top it stays at its widest, which keeps the top-right corner clear.
+            val ct5 = SlopedEdge.from(mode, w, h, reported, advisory) != null
+            return (if (ct5) ControlInsets(right = base.right) else base).keepingRoom(canvas.width, canvas.height)
+        }
         return manualControls(w, h, canvas).keepingRoom(canvas.width, canvas.height)
     }
 
