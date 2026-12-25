@@ -28,6 +28,8 @@ class SystemAudioTap(
         capture = input
         running = true
         AssistantAudio.attach(this, sampleRate, log)
+        io.github.ezn24.droidcar.call.CallWatch
+            .start(this)
         pacer.start(canSend = canSend, onWindowFull = onWindowFull) deliver@{
             if (!running || capture !== input) return@deliver false
             try {
@@ -79,6 +81,8 @@ class SystemAudioTap(
         if (!running) return
         running = false
         AssistantAudio.detach(this)
+        io.github.ezn24.droidcar.call.CallWatch
+            .stop(this)
         thread?.interrupt()
         thread = null
         pacer.stop()

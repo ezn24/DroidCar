@@ -244,15 +244,9 @@ object CarMicController {
         log("CARMIC: the car refused the microphone stream - not asking this car again")
     }
 
-    private fun foreignRecorders(bound: Binding): List<String> {
-        val raw = runCatching { CarInputClient.service?.activeMicApps() }.getOrNull().orEmpty()
-        return raw
-            .split(',')
-            .filter { it.isNotBlank() }
-            .map { it.substringAfter(':') }
-            .filter { it != bound.ownPackage && it != "com.android.shell" && it != "android" }
-            .distinct()
-    }
+    private fun foreignRecorders(bound: Binding): List<String> =
+        io.github.ezn24.droidcar.call.CallWatch
+            .recorders(bound.ownPackage)
 
     private fun activeCall() =
         io.github.ezn24.droidcar.call.CallState.current
@@ -266,22 +260,8 @@ object CarMicController {
             while (binding === bound) {
                 Thread.sleep(WATCH_INTERVAL_MS)
                 val recorders = foreignRecorders(bound)
-                // Outgoing calls never ring: recording in call mode is what tells the call card a call is on
-                runCatching {
-                    io.github.ezn24.droidcar.call.CallState
-                        .onRecorders(recorders)
-                }
-                // Apps ringing without a call notification (WeChat while its screen is up)
-                runCatching {
-                    val ringing =
-                        CarInputClient.service
-                            ?.ringingApps()
-                            .orEmpty()
-                            .split(',')
-                            .filter { it.isNotBlank() && it != bound.ownPackage }
-                    io.github.ezn24.droidcar.call.CallState
-                        .onRingers(ringing)
-                }
+                io.github.ezn24.droidcar.call.CallWatch
+                    .poll(recorders, bound.ownPackage)
                 val now = SystemClock.uptimeMillis()
                 val current = active
                 val wanting =
