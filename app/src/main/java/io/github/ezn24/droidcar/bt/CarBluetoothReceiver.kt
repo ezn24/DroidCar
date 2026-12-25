@@ -135,6 +135,15 @@ class CarBluetoothReceiver : BroadcastReceiver() {
     ): Boolean {
         val target = TargetDevicePrefs.get(context)
         if (target != null) return TargetDevicePrefs.matches(target, address)
+        // A car that projected before is a car whatever its name: "VW BT 2831" (issue #14) matched no keyword, so getting
+        // in never started a connection
+        val known =
+            runCatching {
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .list(context)
+                    .any { it.key.equals(address, ignoreCase = true) }
+            }.getOrDefault(false)
+        if (known) return true
         val label = name ?: return false
         return CAR_KEYWORDS.any { label.contains(it, ignoreCase = true) }
     }
