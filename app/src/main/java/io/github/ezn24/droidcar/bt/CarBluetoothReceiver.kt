@@ -52,6 +52,8 @@ class CarBluetoothReceiver : BroadcastReceiver() {
             val orders = LinkOrders.of(app)
             if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
                 orders.linkUp(linkAddress)
+                io.github.ezn24.droidcar.SessionController
+                    .startStandby(app)
                 val kind = runCatching { device.bluetoothClass }.getOrNull()
                 if (!AutoCandidates.isPersonal(kind?.majorDeviceClass, kind?.deviceClass)) {
                     io.github.ezn24.droidcar.bt.capture.BluetoothCapture

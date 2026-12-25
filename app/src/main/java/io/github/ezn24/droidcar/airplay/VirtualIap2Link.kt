@@ -1063,7 +1063,8 @@ class VirtualIap2Link(
 
         fun text(value: String): ByteArray = if (captured) Iap2Csm.param(0, value.toByteArray(Charsets.UTF_8)) else Iap2Csm.string(0, value)
         val sessionId =
-            bluetoothSessionUuid?.takeIf { bmwMgu35 }
+            // Given only for the MGU-35-P and VW: same UUID as on Bluetooth, as a real iPhone
+            bluetoothSessionUuid
                 ?: mib3WirelessSessionId
                 ?: UUID
                     .randomUUID()

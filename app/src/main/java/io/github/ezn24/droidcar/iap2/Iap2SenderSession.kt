@@ -1369,6 +1369,8 @@ class Iap2SenderSession(
         val carMaker: String? = null,
         val carModel: String? = null,
         val candidateUuid: String? = null,
+        /** The device UUID of this Bluetooth session, for a car that should see the same one over Wi-Fi (VW). */
+        val tunnelUuid: String? = null,
     )
 
     private fun parseWifiConfiguration(frame: Iap2Csm.Frame): WifiConfiguration {
@@ -1379,6 +1381,11 @@ class Iap2SenderSession(
             carModel = carModel,
             candidateUuid = if (carModel?.startsWith("MGU", true) == true) deviceUuid() else null,
             mguUuid = if (vehicleProfile == HeadUnitProfile.BMW_MGU_35_P) deviceUuid() else null,
+            tunnelUuid =
+                deviceUuid().takeIf {
+                    io.github.ezn24.droidcar.airplay.TunnelPolicy
+                        .isVw("${carMaker.orEmpty()} ${carModel.orEmpty()}")
+                },
             recheckWifi = vehicleProfile.recheckHotspot(),
             ssid = params[1]?.value?.asStringOrEmpty() ?: "",
             passphrase = params[2]?.value?.asStringOrEmpty() ?: "",

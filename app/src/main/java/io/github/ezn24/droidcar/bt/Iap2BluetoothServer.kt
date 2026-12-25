@@ -69,6 +69,10 @@ class Iap2BluetoothServer(
          */
         val WIRELESS_IAP_V2_UUID: UUID = UUID.fromString("02030302-1d19-415f-86f2-22a2106a0a77")
         private const val WIRELESS_IAP_V2_NAME = "Wireless iAP v2"
+
+        /** An iPhone's services in the order it lists them, for [StandbyServices]. */
+        internal val PHONE_SERVICES =
+            listOf(SDP_NAME to IPHONE_IAP2_UUID, WIRELESS_IAP_V2_NAME to WIRELESS_IAP_V2_UUID, CARPLAY_SDP_NAME to CARPLAY_PHONE_UUID)
         private const val SESSION_TIMEOUT_MILLIS = 60_000L
         private const val RELISTEN_MILLIS = 100L
         private val CHANNEL_REGEX = Regex("Channel:\\s*(-?\\d+)")
@@ -132,6 +136,7 @@ class Iap2BluetoothServer(
             return false
         }
         return try {
+            StandbyServices.stop()
             val listener = adapter.listenUsingRfcommWithServiceRecord(wantedName, IPHONE_IAP2_UUID)
             serverSocket.set(listener)
             running = true

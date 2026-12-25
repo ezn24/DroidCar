@@ -1032,11 +1032,21 @@ object SessionController {
         )
     }
 
+    /** CarPlay services for a known Volkswagen while nothing runs, see [io.github.ezn24.droidcar.bt.StandbyServices]. */
+    fun startStandby(context: Context) {
+        val app = context.applicationContext
+        Bg.run("bt-standby") {
+            io.github.ezn24.droidcar.bt.StandbyServices
+                .start(app) { isSessionRunning() || publishedForPairing }
+        }
+    }
+
     /** The picker was closed without starting a connection. */
     fun endPublishForPairing() {
         if (!publishedForPairing) return
         publishedForPairing = false
         bluetoothServer?.stop()
+        appContext?.let(::startStandby)
         io.github.ezn24.droidcar.bt.Discoverable
             .wake()
     }
@@ -1337,6 +1347,7 @@ object SessionController {
         senderLinkGenerationCache = null
         io.github.ezn24.droidcar.bt.capture.BluetoothCapture
             .onEnded(context)
+        startStandby(context)
         if (keepOtherProtocols) {
             // Another protocol's head unit took over: nothing was disconnected from the user's point of view
             appendLog("SESSION: CarPlay side stopped, the other protocol's session goes on")
@@ -3432,6 +3443,7 @@ object SessionController {
                                         compatibility?.attempt == HeadUnitProfile.BMW_MGU_35_P
                                     },
                             scopedBike = isBikeHotspot(effectiveEndpoint.ssid),
+                            tunnelUuid = hotspot?.credentials?.tunnelUuid,
                             headUnit =
                                 io.github.ezn24.droidcar.iap2.HeadUnitIdentity.last
                                     .orEmpty(),

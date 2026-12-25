@@ -69,6 +69,11 @@ class AirPlayClient(
     private val retryTick: ((attempt: Int) -> Unit)? = null,
     private val mguUuid: String? = null,
     private val scopedBike: Boolean = false,
+    /**
+     * Device UUID of the Bluetooth session, sent again in the Wi-Fi tunnel's 0x4E0C (VW, issue #14). A real iPhone has
+     * one; the tunnel made up a new random one every session, so the car saw a different phone over Wi-Fi each time.
+     */
+    private val tunnelUuid: String? = null,
 ) {
     /**
      * The receiver endpoint currently in use. Hot-updated by the controller when 0x4301 arrives late / mDNS comes online later;
@@ -1713,7 +1718,7 @@ class AirPlayClient(
                     log = { line -> log(line) },
                     sendEventIap = ::sendIap,
                     bmwMgu35 = isBmwMgu35(),
-                    bluetoothSessionUuid = mguUuid?.takeIf { initialSsid == endpoint.ssid },
+                    bluetoothSessionUuid = (mguUuid ?: tunnelUuid)?.takeIf { initialSsid == endpoint.ssid },
                     sendControlIap = ::postControlIap,
                     tunnelWriter = { iapTunnel },
                     alive = { socket?.isClosed == false },

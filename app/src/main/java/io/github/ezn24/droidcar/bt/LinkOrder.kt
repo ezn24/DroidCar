@@ -43,6 +43,8 @@ internal class LinkOrderPolicy(
     private val now: () -> Long,
     private val load: (String) -> LinkOrder,
     private val save: (String, LinkOrder) -> Unit,
+    /** A car that refuses CarPlay for a while after it was switched on and must be called again and again ([nextPatient]). */
+    private val patient: (String) -> Boolean = { false },
 ) {
     sealed interface Step {
         data object Wait : Step
@@ -90,6 +92,9 @@ internal class LinkOrderPolicy(
         /** Since when the car has not been linked while we dial it; 0 = linked or not dialled yet. */
         var awaySince = 0L
         var oldSince = 0L
+
+        /** Since when a [patient] car has been called in this connection without success. */
+        var callingSince = 0L
         var waitUntil = 0L
         var restarts = 0
 
@@ -295,6 +300,7 @@ internal class LinkOrderPolicy(
             return dial(p, if (proven || caller) LISTEN_CAR_FIRST_MILLIS else LISTEN_DIAL_MILLIS)
         }
         val fresh = link >= publishedAt - FRESH_SLACK_MILLIS
+        if (known == LinkOrder.PHONE_DIALS && !caller && patient(address)) return nextPatient(p, t, justPaired, canRestart)
         val atOnce = p.stage == Stage.DIAL_FRESH || known == LinkOrder.PHONE_DIALS
         if (atOnce && fresh && !p.dialledLink && !caller) return dialOnce(p)
         if (justPaired) {
@@ -319,6 +325,32 @@ internal class LinkOrderPolicy(
             return dial(p, LISTEN_CAR_FIRST_MILLIS)
         }
         return if (p.dialledLink) oldWay(address, p, t) else dialOnce(p)
+    }
+
+    /**
+     * A Volkswagen that worked before refuses the phone's call for the first 20-40 s after it was switched on: it hangs up
+     * within 3-60 ms, drops the Bluetooth link 2-3 s later and links again. A Golf (VW3801) with HyperCar took the third
+     * call after 21 s and the sixth after 36 s, on two occasions, without being paired again (fw867/hypercar#428, log of
+     * 2026-12-21). DroidCar called once per link and restarted the phone's Bluetooth after 8 s, so on the VW3263 of issue
+     * #14 it never got through and the owner paired again each time. So: a call every [PATIENT_CALL_MILLIS], also on the
+     * same link, and a Bluetooth restart only once, after [PATIENT_RESTART_MILLIS] of refusals.
+     */
+    private fun nextPatient(
+        p: Peer,
+        t: Long,
+        justPaired: Boolean,
+        canRestart: () -> Boolean,
+    ): Step {
+        if (p.callingSince == 0L) p.callingSince = t
+        if (p.dialledLink && t - p.lastDialEnd < PATIENT_CALL_MILLIS) return Step.Wait
+        val calling = t - p.callingSince
+        if (p.dialledLink) advise(p, Advice.CAR_LINKED)
+        if (calling >= PATIENT_RESTART_MILLIS && !justPaired) {
+            if (p.restarts == 0 && canRestart()) return Step.RestartBluetooth
+            if (calling >= PATIENT_GIVE_UP_MILLIS) advise(p, Advice.PAIR_AGAIN)
+        }
+        p.dialledLink = true
+        return dial(p, LISTEN_CAR_FIRST_MILLIS)
     }
 
     /**
@@ -405,10 +437,14 @@ internal class LinkOrderPolicy(
         carSpokeFirst: Boolean,
         carDialled: Boolean,
     ) {
-        val linkedAt = peers[address.uppercase()]?.linkedAt
+        val old = peers[address.uppercase()]
         peers[address.uppercase()] =
             Peer().also {
-                it.linkedAt = linkedAt
+                it.linkedAt = old?.linkedAt
+                // A link that came up after a pairing still keeps the pairing's quiet time: the VW3263 of issue #14
+                // linked 2 s after it was paired, dropped that link 26 s later, and the Bluetooth restart 3 s after it
+                // cost the new pairing (the next link failed with BREDR_AUTH_FAILURE and Android removed the bond)
+                old?.let { o -> it.pairedAt = o.pairedAt }
                 it.dialledLink = true
                 it.lastDialEnd = now()
             }
@@ -486,9 +522,17 @@ internal class LinkOrderPolicy(
         /** For the car to come back after the phone's Bluetooth was restarted. */
         const val RELINK_MILLIS = 30_000L
 
-        /** After pairing the car keeps its Bluetooth link this long, with a call every [PAIRED_CALL_MILLIS]. */
-        const val PAIRED_MILLIS = 60_000L
+        /**
+         * After pairing the car keeps its Bluetooth link this long, with a call every [PAIRED_CALL_MILLIS] and no
+         * Bluetooth restart. Two minutes (was one): the car may be asking the driver which projection to use.
+         */
+        const val PAIRED_MILLIS = 120_000L
         const val PAIRED_CALL_MILLIS = 20_000L
+
+        /** See [nextPatient]: HyperCar calls every 3 s; the two calls that got through came 21 and 36 s after the first link. */
+        const val PATIENT_CALL_MILLIS = 3_000L
+        const val PATIENT_RESTART_MILLIS = 120_000L
+        const val PATIENT_GIVE_UP_MILLIS = 180_000L
         const val QUIET_AFTER_LINK_MILLIS = 15_000L
         const val AFTER_DIAL_MILLIS = 3_000L
         const val OLD_WAY_MILLIS = 90_000L
@@ -535,6 +579,7 @@ object LinkOrders {
                             ?: if (workedBefore(app, address)) LinkOrder.PHONE_FIRST else LinkOrder.UNKNOWN
                     },
                     save = { address, order -> prefs.edit().putString(address, order.name).apply() },
+                    patient = { address -> StandbyServices.appliesTo(app, address) },
                 ).also { policy = it }
             }
         }

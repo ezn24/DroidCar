@@ -209,6 +209,21 @@ class LinkOrderPolicyTest {
     }
 
     @Test
+    fun aLinkAfterPairingKeepsThePairingQuietTime() {
+        val p = policy()
+        p.linkUp(car)
+        p.paired(car)
+        time += LinkOrderPolicy.PAIRED_CALL_MILLIS
+        assertEquals(silent, p.step())
+        // The car took our call, then dropped the link before CarPlay started (issue #14)
+        p.linked(car, carSpokeFirst = true, carDialled = false)
+        time += 26_000
+        p.dialEnded(car)
+        time += LinkOrderPolicy.GRACE_MILLIS
+        assertFalse(p.step() == Step.RestartBluetooth)
+    }
+
+    @Test
     fun aCarThatIsNotConnectedGetsTimeToConnectItself() {
         val p = policy()
         assertEquals(Step.Wait, p.step())
@@ -470,6 +485,41 @@ class LinkOrderPolicyTest {
         assertEquals(silent, p.step())
         policy().linked(car, carSpokeFirst = false, carDialled = false)
         assertEquals(LinkOrder.PHONE_FIRST, stored[car])
+    }
+
+    /** fw867/hypercar#428, 2026-12-21 16:28: refused at 0.6, 3.7, 11.5, 14.7 and 23 s, got through at 36 s, three links. */
+    @Test
+    fun aVolkswagenIsCalledUntilItLetsThePhoneIn() {
+        stored[car] = LinkOrder.PHONE_DIALS
+        val p =
+            LinkOrderPolicy({ time }, { stored[it] ?: LinkOrder.UNKNOWN }, { a, o -> stored[a] = o }, patient = { true }).also {
+                it.started()
+                it.published()
+            }
+        val patient = Step.Dial(LinkOrderPolicy.LISTEN_CAR_FIRST_MILLIS, dropProfiles = false)
+        val first = time
+        var calls = 0
+        repeat(4) {
+            p.linkUp(car)
+            repeat(2) {
+                assertEquals("call ${++calls}", patient, p.step())
+                p.fails()
+                assertEquals("not at once again", Step.Wait, p.step())
+                time += LinkOrderPolicy.PATIENT_CALL_MILLIS
+            }
+            p.linkDown(car)
+            time += 5_000
+            assertEquals("the car comes back by itself", Step.Wait, p.step())
+        }
+        assertTrue(time - first > 36_000)
+        assertEquals(LinkOrderPolicy.Advice.CAR_LINKED, p.takeAdvice(car))
+        // Bluetooth is restarted once, and only after two minutes
+        time = first + LinkOrderPolicy.PATIENT_RESTART_MILLIS + 1
+        p.linkUp(car)
+        assertEquals(Step.RestartBluetooth, p.step())
+        p.restarted(car, true)
+        p.linkUp(car)
+        assertEquals(patient, p.step())
     }
 
     @Test
