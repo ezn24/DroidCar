@@ -517,6 +517,65 @@ class CarInputServiceImpl(
     // uid; so they are built here with the shell context, like the other captures.
 
     /** A cellular / Wi-Fi-calling call in the phone app (MODE_IN_CALL); VoIP apps use MODE_IN_COMMUNICATION. */
+    private val callQuietLock = Any()
+
+    /**
+     * Silences the phone's own output of a cellular call ([io.github.ezn24.droidcar.audio.CallQuiet.earpieceKey] and the
+     * lowest call volume) or gives it back. The file holds the volume to restore and outlives a killed service, so the
+     * next one gives the sound back.
+     */
+    private fun quietPhoneCall(on: Boolean) {
+        val before =
+            runCatching {
+                CALL_QUIET_FILE
+                    .readText()
+                    .trim()
+                    .toInt()
+            }.getOrNull()
+        if (on == (before != null)) return
+        val stream = android.media.AudioManager.STREAM_VOICE_CALL
+        val audio = context.getSystemService(android.media.AudioManager::class.java)
+        val qualcomm = android.os.Build.SOC_MANUFACTURER == "QTI" || android.os.Build.HARDWARE == "qcom"
+        val key =
+            io.github.ezn24.droidcar.audio.CallQuiet
+                .earpieceKey(android.os.Build.MANUFACTURER, qualcomm, on)
+        val lowest = audio.getStreamMinVolume(stream)
+        val identity = android.os.Binder.clearCallingIdentity()
+        try {
+            if (on) CALL_QUIET_FILE.writeText(audio.getStreamVolume(stream).toString())
+            key?.let { audio.setParameters(it) }
+            // The user's own change during the call stays
+            val volume = if (on) lowest else before?.takeIf { audio.getStreamVolume(stream) <= lowest }
+            volume?.let { setCallVolume(it) }
+            if (!on) CALL_QUIET_FILE.delete()
+            fileLog(
+                "phone call output ${if (on) "off, the car plays it" else "back on the phone"} " +
+                    "(${key ?: "no switch known for this phone"}, call volume ${audio.getStreamVolume(stream)}, lowest $lowest)",
+            )
+        } catch (error: Throwable) {
+            fileLog("phone call output off=$on failed: ${rootMessage(error)}")
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    /** By command: AudioManager would name our own package, which does not belong to the shell uid. */
+    private fun setCallVolume(index: Int) {
+        ProcessBuilder(
+            "cmd",
+            "audio",
+            "set-volume",
+            android.media.AudioManager.STREAM_VOICE_CALL
+                .toString(),
+            index.toString(),
+        ).redirectErrorStream(true)
+            .start()
+            .apply {
+                inputStream.bufferedReader().use { it.readText() }
+                waitFor()
+            }
+    }
+
     private fun inPhoneCall(): Boolean =
         android.os.Build.VERSION.SDK_INT >= 34 &&
             context.getSystemService(android.media.AudioManager::class.java).mode == android.media.AudioManager.MODE_IN_CALL
@@ -566,12 +625,25 @@ class CarInputServiceImpl(
             Thread({
                 var peak = 0
                 var bytes = 0L
+                val quiet =
+                    io.github.ezn24.droidcar.audio
+                        .CallQuiet()
                 try {
                     android.os.ParcelFileDescriptor.AutoCloseOutputStream(writer).use { output ->
                         val pcm = ByteArray(sampleRate / 100 * 2)
                         while (callRecord === activeRecord) {
                             val read = activeRecord.read(pcm, 0, pcm.size)
                             if (read < 0) break
+                            val sound = (0 until read).any { pcm[it].toInt() != 0 }
+                            val step = quiet.next(sound, android.os.SystemClock.uptimeMillis())
+                            if (step != io.github.ezn24.droidcar.audio.CallQuiet.Step.NONE) {
+                                // Not after the call was taken back: stopCallCapture gives the phone its sound first
+                                synchronized(callQuietLock) {
+                                    if (callRecord === activeRecord) {
+                                        quietPhoneCall(step == io.github.ezn24.droidcar.audio.CallQuiet.Step.MUTE)
+                                    }
+                                }
+                            }
                             for (i in 0 until read - 1 step 2) {
                                 peak = maxOf(peak, kotlin.math.abs((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)))
                             }
@@ -672,7 +744,10 @@ class CarInputServiceImpl(
     override fun stopCallCapture() {
         val record = callRecord
         val policy = callPolicy
-        callRecord = null
+        synchronized(callQuietLock) {
+            callRecord = null
+            quietPhoneCall(false)
+        }
         callPolicy = null
         runCatching { record?.stop() }
         runCatching { record?.release() }
@@ -1477,6 +1552,8 @@ class CarInputServiceImpl(
 
     init {
         fileLog("service start: pkg=${context.packageName} lastUpdate=$startupLastUpdateTime pid=${android.os.Process.myPid()}")
+        // A service killed during a call left the phone's call output off
+        quietPhoneCall(false)
         Thread({
             while (true) {
                 try {
@@ -2867,6 +2944,7 @@ class CarInputServiceImpl(
 
         /** AUDIO_DEVICE_OUT_SPEAKER, the device MultiSound's setAppDevice takes. */
         private const val MULTISOUND_SPEAKER = 0x2
+        private val CALL_QUIET_FILE = java.io.File("/data/local/tmp/droidcar_call_quiet")
         private val MULTISOUND_FILE = java.io.File("/data/local/tmp/droidcar_multisound")
 
         /** One uid per line: apps outside the declared media / game categories that played on the phone before. */
