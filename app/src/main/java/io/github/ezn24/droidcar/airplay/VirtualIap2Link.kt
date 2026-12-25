@@ -872,8 +872,14 @@ class VirtualIap2Link(
 
             START_COMMUNICATIONS_UPDATES -> {
                 if (!mib3) return
-                sendRawCsmLocked(MIB3_COMMUNICATIONS_UPDATE_IDLE)
-                log("IAPLINK: MIB3 0x4157 -> 0x4158 (empty state)")
+                // Only the parameters the car asked for, as on Bluetooth (StatusReplies): catplay-labs/catplay#57 crashed
+                // a VW MIB2's mm-ipod with the full capture (params 0-17) when it knew only 0-4. The VW3263 of issue #14
+                // asks for all of them, so its bytes are unchanged.
+                val reply =
+                    io.github.ezn24.droidcar.iap2.StatusReplies
+                        .replyTo(frame.messageId, frame.body, MIB3_COMMUNICATIONS_UPDATE_IDLE, null)
+                sendRawCsmLocked(reply ?: MIB3_COMMUNICATIONS_UPDATE_IDLE)
+                log("IAPLINK: MIB3 0x4157 -> 0x4158 (empty state, ${reply?.size ?: MIB3_COMMUNICATIONS_UPDATE_IDLE.size}B)")
             }
 
             START_CALL_STATE_UPDATES -> {
