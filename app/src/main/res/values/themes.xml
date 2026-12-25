@@ -125,17 +125,6 @@
         <item name="android:navigationBarColor">#000000</item>
     </style>
     <!-- 设置里的选择弹窗：MD3 令牌（深浅色跟随宿主 Activity，主色跟随系统） -->
-    <!-- Phone-side pickers (automation page), Material colours -->
-    <style name="DroidCarPhonePicker" parent="ThemeOverlay.AppCompat.Dialog.Alert">
-        <item name="android:windowBackground">@drawable/bg_picker_dialog</item>
-        <item name="android:colorBackground">@color/m3_surface_high</item>
-        <item name="android:textColorPrimary">@color/m3_on_surface</item>
-        <item name="android:textColorSecondary">@color/m3_on_var</item>
-        <item name="android:textColorAlertDialogListItem">@color/m3_on_surface</item>
-        <item name="colorAccent">@color/m3_primary</item>
-        <item name="colorControlActivated">@color/m3_primary</item>
-        <item name="colorControlNormal">@color/m3_on_var</item>
-    </style>
 
     <style name="DroidCarAppPicker" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <!-- Car pickers (map, notification apps, language, layout): iOS sheet colours since 2026-11-29 -->

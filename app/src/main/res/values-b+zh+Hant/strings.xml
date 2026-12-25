@@ -7,7 +7,6 @@
     <string name="dock_media">媒體</string>
     <string name="dock_volume_media">媒體</string>
     <string name="dock_volume_guidance">導航</string>
-    <string name="dock_volume_guidance_off">導航語音目前混在媒體裡，由媒體音量控制</string>
     <string name="ui_005" formatted="false">未連線</string>
     <string name="ui_006" formatted="false">清理殘留屏</string>
     <string name="ui_007" formatted="false">與車機藍芽完成配對後，點選下方按鈕發起無線連線</string>
@@ -71,7 +70,6 @@
     <string name="ui_097" formatted="false">互動滯後但幀率正常（事件派發堆積）時調高試驗；拖動即時生效</string>
     <string name="ui_098" formatted="false">Dock 後方桌布的暗度，即時生效。模糊在「桌布」的磨砂玻璃。</string>
     <string name="ui_099" formatted="false">暗幕透明度</string>
-    <string name="ui_100" formatted="false">背景模糊程度</string>
     <string name="ui_101" formatted="false">欄寬度</string>
     <string name="ui_102" formatted="false">Dock 整體縮放 50%–100%，連線中立即重排車機畫面（車機上除地圖外開著的 App 會關閉）</string>
     <string name="ui_103" formatted="false">儀表盤地圖屏使用的地圖應用，選中即生效。</string>
@@ -150,7 +148,6 @@
     <string name="screen_031" formatted="false">未獲得 Shizuku 授權——連線仍不可用</string>
     <string name="screen_032" formatted="false">Shizuku 已就緒——虛擬屏與觸控注入可用</string>
     <string name="screen_033" formatted="false">已開啟「常亮+暗幕」。</string>
-    <string name="screen_034" formatted="false">若提示\"無法訪問網際網路\"請選擇保持連線</string>
     <string name="screen_035" formatted="false">暫無熱點密碼——藍芽連上後自動獲取</string>
     <string name="screen_036" formatted="false">暗幕未就緒（連線成功後自動啟用）</string>
     <string name="screen_039" formatted="false">日誌為空</string>
@@ -183,9 +180,7 @@
     <string name="screen_068" formatted="false">掃描啟動失敗——請確認藍芽已開啟後點「重新掃描」</string>
     <string name="screen_069" formatted="false">配對</string>
     <string name="screen_070" formatted="false">無法發起配對——請在系統藍芽設定中手動配對</string>
-    <string name="screen_071" formatted="false">（保持僅配對，避免車機拒絕 CarPlay）</string>
     <string name="screen_072" formatted="false">配對未完成——可再點「配對」重試，或到系統藍芽設定手動配對</string>
-    <string name="screen_073" formatted="false">——出站只連該裝置、入站拒絕其它裝置</string>
     <string name="screen_074" formatted="false">未知裝置</string>
     <string name="screen_076" formatted="false">正在匯出全部日誌…</string>
     <string name="screen_077" formatted="false">正在匯出本次啟動的日誌…</string>
@@ -382,7 +377,6 @@
     <string name="md_nav_car">車機</string>
     <string name="md_nav_diag">診斷</string>
     <string name="md_quick_settings">快速設定</string>
-    <string name="md_appearance">外觀</string>
     <!-- 车机壁纸：深浅色两套 + 内置图案（2026-11-17） -->
     <string name="wp_dark_title">深色模式</string>
     <string name="wp_light_title">淺色模式</string>
@@ -677,8 +671,6 @@
     <string name="carhost_common_something_went_wrong">發生錯誤</string>
     <string name="carhost_common_try_again">重試</string>
     <string name="carhost_common_unsupported_screen">此畫面暫不支援</string>
-    <string name="carhost_kbd_letters_label">ABC</string>
-    <string name="carhost_kbd_symbols_label">\?123</string>
     <string name="carhost_media_action_search">搜尋</string>
     <string name="carhost_media_playing_from">正在播放：%1$s</string>
     <string name="carhost_msg_message_count_many">%1$d 則訊息</string>
@@ -707,7 +699,6 @@
     <string name="aa_phase_session">建立 Android Auto 工作階段…</string>
     <string name="aa_phase_retry">車機沒有回應，%1$d 秒後重試…</string>
     <string name="car_ui_scale_note">這台車機上各地圖 App 的大小，預設自動。正在顯示的地圖立即套用，高德車機版會重開並丟失路線。</string>
-    <string name="car_ui_scale_done">完成</string>
     <string name="car_ui_scale_none">沒有安裝地圖 App</string>
     <string name="car_ui_scale_auto">自動</string>
     <string name="car_ui_scale_reset">恢復自動</string>

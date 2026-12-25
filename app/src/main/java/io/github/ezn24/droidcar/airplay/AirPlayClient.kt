@@ -710,7 +710,8 @@ class AirPlayClient(
                     flush()
                 }
             }
-        } catch (_: IOException) {
+        } catch (error: IOException) {
+            log("AIRPLAY: answer to the car's request not sent - ${error.message}")
         }
     }
 

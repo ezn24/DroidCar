@@ -398,7 +398,8 @@ class AudioSender(
                 log("AUDIO: no valid original volume recorded, phone media left as is (adjust with the volume keys)")
             }
             prefs.edit().remove(KEY_SAVED_VOLUME).apply()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            log("AUDIO: phone media volume not restored - $error")
         }
         mutedOriginalVolume = -1
     }

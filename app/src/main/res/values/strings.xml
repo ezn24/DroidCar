@@ -7,7 +7,6 @@
     <string name="dock_media">Media</string>
     <string name="dock_volume_media">Media</string>
     <string name="dock_volume_guidance">Nav</string>
-    <string name="dock_volume_guidance_off">Navigation voice is mixed into media right now; the media volume controls it</string>
     <string name="ui_005" formatted="false">Disconnected</string>
     <string name="ui_006" formatted="false">Release leftover displays</string>
     <string name="ui_007" formatted="false">Pair with your car over Bluetooth, then tap below to connect.</string>
@@ -71,7 +70,6 @@
     <string name="ui_097" formatted="false">Increase if touch input lags while video is smooth. Applies immediately.</string>
     <string name="ui_098" formatted="false">Dimming behind the Dock. Applies immediately. The blur is the frosted glass on the Wallpaper page.</string>
     <string name="ui_099" formatted="false">Dimming opacity</string>
-    <string name="ui_100" formatted="false">Background blur</string>
     <string name="ui_101" formatted="false">Dock size</string>
     <string name="ui_102" formatted="false">Scale the Dock from 50% to 100%. During a session the car screen is rebuilt at once (apps open on the car other than the map close).</string>
     <string name="ui_103" formatted="false">Choose the dashboard map. You can also select any other installed app.</string>
@@ -150,7 +148,6 @@
     <string name="screen_031" formatted="false">Shizuku permission is required to connect</string>
     <string name="screen_032" formatted="false">Shizuku ready: virtual displays and touch input available</string>
     <string name="screen_033" formatted="false">Keep awake and dimming enabled.</string>
-    <string name="screen_034" formatted="false">If prompted about no internet access, choose to stay connected</string>
     <string name="screen_035" formatted="false">The hotspot password will be retrieved over Bluetooth</string>
     <string name="screen_036" formatted="false">Dimming will be available after connection</string>
     <string name="screen_039" formatted="false">No logs</string>
@@ -183,9 +180,7 @@
     <string name="screen_068" formatted="false">Could not scan. Turn on Bluetooth, then tap Scan again.</string>
     <string name="screen_069" formatted="false">Pair</string>
     <string name="screen_070" formatted="false">Please pair manually in system Bluetooth settings</string>
-    <string name="screen_071" formatted="false">(Keep paired without other Bluetooth profiles for CarPlay compatibility)</string>
     <string name="screen_072" formatted="false">Pairing incomplete. Tap Pair to retry or pair in system settings.</string>
-    <string name="screen_073" formatted="false"> — only connect to and accept connections from this device</string>
     <string name="screen_074" formatted="false">Unknown device</string>
     <string name="screen_076" formatted="false">Exporting all logs…</string>
     <string name="screen_077" formatted="false">Exporting current session logs…</string>
@@ -382,7 +377,6 @@
     <string name="md_nav_car">Car</string>
     <string name="md_nav_diag">Diagnostics</string>
     <string name="md_quick_settings">Quick settings</string>
-    <string name="md_appearance">Appearance</string>
     <!-- 车机壁纸：深浅色两套 + 内置图案（2026-11-17） -->
     <string name="wp_dark_title">Dark mode</string>
     <string name="wp_light_title">Light mode</string>
@@ -677,8 +671,6 @@
     <string name="carhost_common_something_went_wrong">Something went wrong</string>
     <string name="carhost_common_try_again">Try again</string>
     <string name="carhost_common_unsupported_screen">This screen isn\'t supported yet</string>
-    <string name="carhost_kbd_letters_label">ABC</string>
-    <string name="carhost_kbd_symbols_label">\?123</string>
     <string name="carhost_media_action_search">Search</string>
     <string name="carhost_media_playing_from">Playing from %1$s</string>
     <string name="carhost_msg_message_count_many">%1$d messages</string>
@@ -707,7 +699,6 @@
     <string name="aa_phase_session">Starting the Android Auto session…</string>
     <string name="aa_phase_retry">The car did not answer, retrying in %1$d s…</string>
     <string name="car_ui_scale_note">Size of each map app on this car, automatic by default. The map showing changes at once; Amap car edition restarts and loses its route.</string>
-    <string name="car_ui_scale_done">Done</string>
     <string name="car_ui_scale_none">No map app installed</string>
     <string name="car_ui_scale_auto">Auto</string>
     <string name="car_ui_scale_reset">Back to auto</string>

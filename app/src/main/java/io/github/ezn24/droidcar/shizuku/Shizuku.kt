@@ -76,7 +76,8 @@ object ShizukuGate {
     fun requestPermission() {
         try {
             rikka.shizuku.Shizuku.requestPermission(PERMISSION_REQUEST_CODE)
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            Log.w("ShizukuGate", "permission request failed", error)
         }
     }
 
@@ -615,7 +616,9 @@ object CarInputClient {
                 bindingSince = 0L
                 noteServerDeath()
             }
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            // Without these listeners a restarted server is never bound again
+            diag("Shizuku listeners not registered: $error", force = true)
         }
     }
 
