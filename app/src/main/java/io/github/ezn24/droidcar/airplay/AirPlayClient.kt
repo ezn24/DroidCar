@@ -716,6 +716,7 @@ class AirPlayClient(
 
     /** Takes the car's changeModes into [modes] and builds the reply it waits for: status 0 and the new state. */
     private fun answerChangeModes(params: Any?): ByteArray {
+        if (ModeTransfer.screenTransfer(params) == ModeTransfer.TAKE) carTakes.incrementAndGet()
         modes = modes.after(params, android.os.SystemClock.uptimeMillis())
         return BinaryPlist.encode(linkedMapOf("status" to 0L, "params" to modes.toParams()))
     }
@@ -778,6 +779,8 @@ class AirPlayClient(
      * re-assertions would take the screen straight back.
      */
     fun handScreenToCar(): Boolean {
+        val waits = screenProfile().waitsForCarTake()
+        val takenBefore = carTakes.get()
         val ui =
             try {
                 val (statusLine, _) =
@@ -795,6 +798,15 @@ class AirPlayClient(
         if (!modesAsserted) {
             log("OEM: requestUI ok=$ui (screen never declared ours, no modesChanged handover)")
             return ui
+        }
+        if (waits && ui) {
+            val until = android.os.SystemClock.uptimeMillis() + HeadUnitProfile.CAR_TAKE_WAIT_MS
+            while (carTakes.get() == takenBefore && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(20)
+            if (carTakes.get() != takenBefore) {
+                log("OEM: requestUI ok, the car took the screen itself")
+                return true
+            }
+            log("OEM: requestUI ok, but the car did not take the screen - handing it over")
         }
         val now = android.os.SystemClock.uptimeMillis()
         val audio = if (screenProfile().pausesVideoWithCarScreen()) modes.audio else modes.audio.after(ModeTransfer.BORROW, now)
@@ -820,6 +832,11 @@ class AirPlayClient(
         )
         return ok
     }
+
+    /** How often the car took the main screen, see [HeadUnitProfile.waitsForCarTake]. */
+    private val carTakes =
+        java.util.concurrent.atomic
+            .AtomicInteger()
 
     /** A finger went down on the CarPlay picture, see [ScreenOwnership.touchReclaims]. */
     fun onCarTouch() {
@@ -1697,6 +1714,8 @@ class AirPlayClient(
     internal fun recordsWithFirstFrame() = screenProfile().recordsWithFirstFrame()
 
     internal fun armsInput() = screenProfile().armsInput()
+
+    internal fun voiceKeyOnRelease() = screenProfile().voiceKeyOnRelease()
 
     internal fun sendsAudio() = screenProfile().sendsAudio()
 

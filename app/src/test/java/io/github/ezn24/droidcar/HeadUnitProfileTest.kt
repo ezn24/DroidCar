@@ -110,4 +110,9 @@ class HeadUnitProfileTest {
         assertEquals(listOf(HeadUnitProfile.CFMOTO_FA85), HeadUnitProfile.entries.filter { it.recordsWithFirstFrame() })
         assertEquals(listOf(HeadUnitProfile.CFMOTO_FA85), HeadUnitProfile.entries.filter { it.tunnelLinkOnly() })
     }
+
+    @Test
+    fun onlyTheJetourIsLeftToTakeTheScreenItself() {
+        assertEquals(listOf(HeadUnitProfile.JETOUR_T1), HeadUnitProfile.entries.filter { it.waitsForCarTake() })
+    }
 }

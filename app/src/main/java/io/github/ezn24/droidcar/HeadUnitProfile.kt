@@ -81,6 +81,24 @@ internal enum class HeadUnitProfile(
      */
     fun pausesVideoWithCarScreen(): Boolean = this == JETOUR_T1
 
+    /**
+     * Whether the launcher's car button sends requestUI alone and leaves the handover to the car's changeModes. Xiaomi's
+     * CarWith does only that ("back to car", 0x10021, fw867/hypercar docs/CARWITH-SOURCE.md). On the Jetour T-1 (issue #9,
+     * log of 2026-12-18) our own modesChanged "screen: car" went out within 12 ms of the car's TAKE, before or after it:
+     * a car that has already been told the screen is its own may see nothing left to switch. Still inferred, so only
+     * there; without a TAKE within [CAR_TAKE_WAIT_MS] the old way follows.
+     */
+    fun waitsForCarTake(): Boolean = this == JETOUR_T1
+
+    /**
+     * Whether a voice key release (siriAction 3, ButtonUp) right after a prewarm (1) counts as a press. Apple's values
+     * (CarPlayStation `SiriAction`): 1 = Prewarm, 2 = ButtonDown, 3 = ButtonUp. The FA85 sends 1 on press and 3 on
+     * release, never 2 (issue #1, confirmed 2026-12-18). The Jetour T-1 sends the same 1 + 3 when the driver opens the
+     * car's own assistant from the wheel (issue #9, 2026-12-22): taken as a press there, it opened our assistant and
+     * ended the car's. So only the FA85 reads a release as a press; every other car needs a ButtonDown.
+     */
+    fun voiceKeyOnRelease(): Boolean = this == CFMOTO_FA85
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(
@@ -99,6 +117,9 @@ internal enum class HeadUnitProfile(
     }
 
     companion object {
+        /** The Jetour answered requestUI with its TAKE within 0.1 s every time. */
+        const val CAR_TAKE_WAIT_MS = 1_000L
+
         private val hey = Regex("auto[\\s_-]*link|heyincar", RegexOption.IGNORE_CASE)
         private val smart = Regex("smart\\s*box", RegexOption.IGNORE_CASE)
         private val carlink = Regex("car\\s*link|auto\\s*kit|cpc200", RegexOption.IGNORE_CASE)
