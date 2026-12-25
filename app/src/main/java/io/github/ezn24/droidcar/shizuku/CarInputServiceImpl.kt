@@ -44,7 +44,14 @@ class CarInputServiceImpl(
 
     @Volatile
     private var outputRecorder: android.media.AudioRecord? = null
+
+    @Volatile
     private var outputPipe: android.os.ParcelFileDescriptor? = null
+    private var outputRate = 0
+
+    /** restartOutputRecorder is between stopping the old recorder and handing over the new one. */
+    @Volatile
+    private var outputRestarting = false
 
     /** Shell output capture bypasses the app opt-out of normal playback capture and does not use the microphone source. */
     @SuppressLint("MissingPermission", "WrongConstant", "SoonBlockedPrivateApi", "PrivateApi")
@@ -103,15 +110,23 @@ class CarInputServiceImpl(
             writer = pipe[1]
             outputRecorder = recorder
             outputPipe = writer
-            val activeRecorder = requireNotNull(recorder)
+            outputRate = sampleRate
             val activeWriter = requireNotNull(writer)
             Thread({
                 try {
                     android.os.ParcelFileDescriptor.AutoCloseOutputStream(activeWriter).use { stream ->
                         val pcm = ByteArray(4096)
-                        while (outputRecorder === activeRecorder) {
-                            val read = activeRecorder.read(pcm, 0, pcm.size, android.media.AudioRecord.READ_BLOCKING)
-                            if (read <= 0) break
+                        // Follows a recorder restartOutputRecorder swaps in: the pipe to the app stays the same
+                        while (outputPipe === activeWriter) {
+                            val current = outputRecorder ?: break
+                            val read = current.read(pcm, 0, pcm.size, android.media.AudioRecord.READ_BLOCKING)
+                            if (read <= 0) {
+                                if (outputPipe === activeWriter && (outputRestarting || outputRecorder !== current)) {
+                                    Thread.sleep(20)
+                                    continue
+                                }
+                                break
+                            }
                             stream.write(pcm, 0, read)
                         }
                     }
@@ -119,7 +134,7 @@ class CarInputServiceImpl(
                     fileLog("system audio pipe ended: ${error.message}")
                 } finally {
                     synchronized(this) {
-                        if (outputRecorder === activeRecorder) stopAudioCapture()
+                        if (outputPipe === activeWriter) stopAudioCapture()
                     }
                 }
             }, "shell-audio-output").apply {
@@ -1100,6 +1115,256 @@ class CarInputServiceImpl(
         } catch (t: Throwable) {
             fileLog("recorder watch failed: $t")
         }
+    }
+
+    /**
+     * Apps outside [uids] play on the phone speaker instead of going to the car; null = everything goes to the car as
+     * before. Owner's request 2026-12-22: music on the car while a game or a YouTube video plays on the phone.
+     *
+     * Uses Samsung's own "Separate app sound" (MultiSound: AudioManager.setMultiSoundOn / setAppDevice(uid, device), found
+     * in the S24's framework.jar): every app that plays media or game sound and is not a car app is pinned to the built-in
+     * speaker (AUDIO_DEVICE_OUT_SPEAKER 0x2) while the car keeps recording the rest. Two AOSP ways failed on the S24
+     * (2026-12-22): a loopback of the car apps only needs privileged capture for apps that refuse playback capture
+     * (Spotify), which Android caps at 16 kHz; a render mix to the speaker was registered but not applied, even to a
+     * track created after it. The owner's own MultiSound state (on / off and every app it changed) is noted first and put
+     * back when the option goes off or the connection ends. Not on other makers' phones (logged).
+     */
+    @Synchronized
+    override fun setCarAudioApps(uids: IntArray?) {
+        val identity = android.os.Binder.clearCallingIdentity()
+        try {
+            loadMultiSound()
+            if (uids == null) {
+                if (multiSoundWasOn != null) {
+                    endMultiSound()
+                    fileLog("phone keeps its sound: off")
+                }
+                return
+            }
+            carUidSet = uids.toSet()
+            if (multiSoundWasOn == null) {
+                multiSoundWasOn = audio("isMultiSoundOn") as? Boolean ?: error("no MultiSound on this phone")
+                saveMultiSound()
+            }
+            if (playbackCallback == null) {
+                audio("setMultiSoundOn", true)
+                val callback =
+                    object : android.media.AudioManager.AudioPlaybackCallback() {
+                        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) {
+                            synchronized(this@CarInputServiceImpl) { pinPhonePlayers() }
+                        }
+                    }
+                context
+                    .getSystemService(android.media.AudioManager::class.java)
+                    .registerAudioPlaybackCallback(callback, android.os.Handler(micLooper()))
+                playbackCallback = callback
+            }
+            // Apps that became car apps go back to where they were
+            for (uid in pinnedOriginal.keys.filter { it in uids }) unpin(uid)
+            // Playing ones first: they are moved by restarting the capture
+            pinPhonePlayers()
+            pinAhead()
+            fileLog("phone keeps its sound: car apps ${uids.joinToString()}, MultiSound was $multiSoundWasOn")
+        } catch (error: Throwable) {
+            fileLog("phone sound split not applied: ${rootCause(error)}")
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    @Synchronized
+    override fun setPhoneAudioApps(uids: IntArray?) {
+        val identity = android.os.Binder.clearCallingIdentity()
+        try {
+            likelyPhoneUids = uids?.toSet().orEmpty()
+            if (carUidSet != null) pinAhead()
+        } finally {
+            android.os.Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    @Volatile
+    private var carUidSet: Set<Int>? = null
+
+    /** Media and game apps the app side found, and those caught playing on the phone before ([PHONE_PLAYERS_FILE]). */
+    private var likelyPhoneUids: Set<Int> = emptySet()
+
+    /**
+     * Keeps apps on the phone speaker before they play. One UI has one audio focus stack per output, and an app joins the
+     * car's until it is pinned: YouTube's first play on the phone stopped Spotify on the car, although it was pinned 0.5 s
+     * later; from the second play on both ran together (S24 + ChairPlay, 2026-12-24).
+     */
+    private fun pinAhead() {
+        val car = carUidSet ?: return
+        val seen =
+            runCatching { PHONE_PLAYERS_FILE.readLines().mapNotNull { it.trim().toIntOrNull() } }.getOrDefault(emptyList())
+        val wanted = (likelyPhoneUids + seen).filter { it !in car && it !in pinnedOriginal }
+        if (wanted.isEmpty()) return
+        val done = wanted.count { pin(it) }
+        fileLog("phone keeps its sound: $done of ${wanted.size} app(s) kept on the phone speaker ahead of playing")
+    }
+
+    /** False when One UI refused it (an app that is gone). */
+    private fun pin(uid: Int): Boolean =
+        runCatching {
+            val before = audio("getAppDevice", uid) as? Int ?: 0
+            pinnedOriginal[uid] = before
+            saveMultiSound()
+            audio("setAppDevice", uid, MULTISOUND_SPEAKER)
+        }.onFailure {
+            pinnedOriginal.remove(uid)
+            fileLog("phone keeps its sound: uid $uid not pinned: ${rootCause(it)}")
+        }.isSuccess
+
+    private var multiSoundWasOn: Boolean? = null
+    private var playbackCallback: android.media.AudioManager.AudioPlaybackCallback? = null
+
+    /** Uids we pinned to the speaker and the device they had before (getAppDevice). */
+    private val pinnedOriginal = HashMap<Int, Int>()
+
+    /** Calls a Samsung AudioManager method by name (the 1- and 2-argument forms exist on One UI). */
+    private fun audio(
+        name: String,
+        vararg args: Any,
+    ): Any? {
+        val manager = context.getSystemService(android.media.AudioManager::class.java)
+        val types =
+            args
+                .map {
+                    when (it) {
+                        is Int -> Int::class.javaPrimitiveType
+                        is Boolean -> Boolean::class.javaPrimitiveType
+                        else -> it.javaClass
+                    }
+                }.toTypedArray()
+        return android.media.AudioManager::class.java
+            .getMethod(name, *types)
+            .invoke(manager, *args)
+    }
+
+    /** Pins every non-car app that plays media / game / unknown sound to the speaker (called on every playback change). */
+    private fun pinPhonePlayers() {
+        val car = carUidSet ?: return
+        val manager = context.getSystemService(android.media.AudioManager::class.java)
+        var pinned = false
+        for (config in manager.activePlaybackConfigurations) {
+            val usage = config.audioAttributes.usage
+            if (usage != 1 && usage != 14 && usage != 0) continue
+            val uid =
+                runCatching { config.javaClass.getMethod("getClientUid").invoke(config) as Int }.getOrNull() ?: continue
+            if (uid < android.os.Process.FIRST_APPLICATION_UID || uid in car || uid in pinnedOriginal) continue
+            if (!pin(uid)) continue
+            pinned = true
+            // Too late for this time: its focus request has stopped the car's music already. Next time it is kept ahead
+            runCatching { PHONE_PLAYERS_FILE.appendText("$uid\n") }
+            fileLog("phone keeps its sound: uid $uid -> phone speaker (was 0x${pinnedOriginal[uid]?.toString(16)})")
+        }
+        if (pinned) restartOutputRecorder()
+    }
+
+    private fun unpin(uid: Int) {
+        val before = pinnedOriginal.remove(uid) ?: return
+        runCatching { audio("setAppDevice", uid, before) }
+            .onFailure { fileLog("phone keeps its sound: uid $uid not restored: ${rootCause(it)}") }
+        saveMultiSound()
+    }
+
+    /**
+     * The owner's own settings on disk: One UI keeps the pins, so a service process that dies mid-session would leave
+     * those apps on the phone speaker for good. The next connection reads the file back ([loadMultiSound]) and restores.
+     */
+    private fun saveMultiSound() {
+        val was = multiSoundWasOn
+        runCatching {
+            if (was == null) {
+                MULTISOUND_FILE.delete()
+            } else {
+                MULTISOUND_FILE.writeText("on=$was\n" + pinnedOriginal.entries.joinToString("") { "${it.key}=${it.value}\n" })
+            }
+        }.onFailure { fileLog("phone keeps its sound: state not saved: ${rootCause(it)}") }
+    }
+
+    private fun loadMultiSound() {
+        if (multiSoundWasOn != null || !MULTISOUND_FILE.exists()) return
+        runCatching {
+            for (line in MULTISOUND_FILE.readLines()) {
+                val (key, value) = line.split('=', limit = 2).takeIf { it.size == 2 } ?: continue
+                if (key == "on") multiSoundWasOn = value.toBoolean() else pinnedOriginal[key.toInt()] = value.toInt()
+            }
+            fileLog("phone keeps its sound: found the state of a run that ended early (${pinnedOriginal.size} app(s))")
+        }.onFailure { fileLog("phone keeps its sound: state not read: ${rootCause(it)}") }
+    }
+
+    private fun endMultiSound() {
+        carUidSet = null
+        playbackCallback?.let { cb ->
+            runCatching { context.getSystemService(android.media.AudioManager::class.java).unregisterAudioPlaybackCallback(cb) }
+        }
+        playbackCallback = null
+        for (uid in pinnedOriginal.keys.toList()) unpin(uid)
+        multiSoundWasOn?.let { was -> runCatching { audio("setMultiSoundOn", was) } }
+        val restored = multiSoundWasOn != null
+        multiSoundWasOn = null
+        saveMultiSound()
+        if (restored) restartOutputRecorder()
+    }
+
+    /**
+     * A new mix does not move players that already play: a YouTube video started before the option was switched on kept
+     * going to the car (S24, 2026-12-22: its track from 16:46 stayed on the remote submix after the mix of 17:11). Stopping
+     * the capture for a moment changes where media is routed, which makes Android re-route every playing track, and the
+     * mix applies when it starts again. Same pipe; the car misses a fraction of a second.
+     */
+    @SuppressLint("MissingPermission", "WrongConstant")
+    private fun restartOutputRecorder() {
+        val old = outputRecorder ?: return
+        if (outputPipe == null || outputRate == 0) return
+        outputRestarting = true
+        try {
+            restartOutputRecorder(old)
+        } finally {
+            outputRestarting = false
+        }
+    }
+
+    @SuppressLint("MissingPermission", "WrongConstant")
+    private fun restartOutputRecorder(old: android.media.AudioRecord) {
+        runCatching { old.stop() }
+        Thread.sleep(150)
+        val next =
+            runCatching {
+                val format =
+                    android.media.AudioFormat
+                        .Builder()
+                        .setSampleRate(outputRate)
+                        .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(android.media.AudioFormat.CHANNEL_IN_STEREO)
+                        .build()
+                val builder =
+                    android.media.AudioRecord
+                        .Builder()
+                        .setAudioSource(8)
+                        .setAudioFormat(format)
+                android.media.AudioRecord.Builder::class.java
+                    .getMethod("setContext", Context::class.java)
+                    .invoke(builder, shellContext())
+                val minimum =
+                    android.media.AudioRecord.getMinBufferSize(
+                        outputRate,
+                        android.media.AudioFormat.CHANNEL_IN_STEREO,
+                        android.media.AudioFormat.ENCODING_PCM_16BIT,
+                    )
+                builder.setBufferSizeInBytes(maxOf(minimum, 4096) * 4).build().also {
+                    check(it.state == android.media.AudioRecord.STATE_INITIALIZED)
+                    it.startRecording()
+                }
+            }.onFailure { fileLog("system audio restart failed: ${rootCause(it)}") }.getOrNull()
+        if (next == null) {
+            runCatching { old.startRecording() }
+            return
+        }
+        outputRecorder = next
+        runCatching { old.release() }
     }
 
     @Synchronized
@@ -2512,6 +2777,13 @@ class CarInputServiceImpl(
 
         /** AudioManager.CALL_REDIRECT_PSTN (@hide). */
         private const val CALL_REDIRECT_PSTN = 1
+
+        /** AUDIO_DEVICE_OUT_SPEAKER, the device MultiSound's setAppDevice takes. */
+        private const val MULTISOUND_SPEAKER = 0x2
+        private val MULTISOUND_FILE = java.io.File("/data/local/tmp/droidcar_multisound")
+
+        /** One uid per line: apps outside the declared media / game categories that played on the phone before. */
+        private val PHONE_PLAYERS_FILE = java.io.File("/data/local/tmp/droidcar_phone_players")
 
         /** Well under the shortest screen-off timeout (15 s) that a power group dims after. */
         private const val AWAKE_INTERVAL_MS = 10_000L

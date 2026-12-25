@@ -1359,6 +1359,7 @@ internal fun ConnectionSettings(model: PhoneUiModel) {
     val context = LocalContext.current
     var autoConnect by remember { mutableStateOf(AutoConnectPrefs.enabled(context)) }
     var mute by remember { mutableStateOf(DisplayPrefs.mutePhoneAudio(context)) }
+    var split by remember { mutableStateOf(DisplayPrefs.splitPhoneAudio(context)) }
     SettingsGroup(
         listOf(
             { s ->
@@ -1373,6 +1374,12 @@ internal fun ConnectionSettings(model: PhoneUiModel) {
                     mute = it
                     DisplayPrefs.setMutePhoneAudio(context, it)
                 }, shape = s, icon = R.drawable.ic_volume_off_small, subtitle = stringResource(R.string.mute_phone_audio_note))
+            },
+            { s ->
+                SettingsSwitchItem(stringResource(R.string.split_phone_audio), split, {
+                    split = it
+                    DisplayPrefs.setSplitPhoneAudio(context, it)
+                }, shape = s, icon = R.drawable.ic_volume_off_small, subtitle = stringResource(R.string.split_phone_audio_note))
             },
             { s -> MusicControlRow(s) },
         ),

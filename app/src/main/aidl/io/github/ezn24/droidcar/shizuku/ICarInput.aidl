@@ -182,4 +182,10 @@ interface ICarInput {
     // Ended by stopCallCapture / stopMicInjection or by closing the pipe.
     ParcelFileDescriptor startPhoneCallDownlink(int sampleRate);
     ParcelFileDescriptor startPhoneCallUplink(int sampleRate);
+
+    // Only these apps' media / game sound goes to the car, the rest stays on the phone speaker (appended last); null =
+    // the phone's whole output as before. Applied at once to a running system audio capture.
+    void setCarAudioApps(in int[] uids);
+    // Apps that will probably play on the phone: kept on its speaker before they start (see setCarAudioApps).
+    void setPhoneAudioApps(in int[] uids);
 }

@@ -370,6 +370,31 @@ object DisplayPrefs {
             .getSharedPreferences("settings", Context.MODE_PRIVATE)
             .getBoolean("mutePhoneAudio", false)
 
+    /**
+     * The phone keeps its own sound: only apps opened on the car (and the default music app) are heard in the car, other
+     * apps play on the phone speaker (`audio/CarAudioApps`). Off by default (experimental, needs the Shizuku audio route).
+     */
+    fun splitPhoneAudio(context: Context): Boolean =
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean("splitPhoneAudio", false)
+
+    fun setSplitPhoneAudio(
+        context: Context,
+        enabled: Boolean,
+    ) {
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("splitPhoneAudio", enabled)
+            .apply()
+        io.github.ezn24.droidcar.SessionController.appContext
+            ?.let {
+                io.github.ezn24.droidcar.audio.CarAudioApps
+                    .update(it)
+            }
+    }
+
     fun setMutePhoneAudio(
         context: Context,
         enabled: Boolean,

@@ -325,6 +325,15 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         ) {
             DisplayPrefs.setMutePhoneAudio(ctx, it)
         }
+        Ios.switchRow(
+            conn,
+            getString(R.string.split_phone_audio),
+            DisplayPrefs.splitPhoneAudio(ctx),
+            icon = R.drawable.ic_volume_off_small,
+            tile = R.color.ios_orange,
+        ) {
+            DisplayPrefs.setSplitPhoneAudio(ctx, it)
+        }
         Ios.footer(page, getString(R.string.ui_087))
 
         // ---- Advanced ----
