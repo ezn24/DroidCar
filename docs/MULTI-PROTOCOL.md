@@ -164,7 +164,8 @@ not listen on yet; the tool carries on without it.
   1920 wide. `CarLifeController` attaches the same `HiddenDisplaySource` launcher as CarPlay to the encoder Surface.
 - Audio: Shizuku REMOTE_SUBMIX 48 kHz stereo PCM, 20 ms packets (`CARLIFE: music packets sent` in the log);
   carlife_pc_tool only drains the media channel and never plays it; all-zero packets are skipped so the media stream
-  pauses after 750 ms of silence and the car's own sources can play.
+  pauses after 750 ms of silence and the car's own sources can play. Navigation voice and, when enabled, notification
+  sounds use the TTS channel, the assistant's replies the VR channel (`CarLifeVoiceStream`); carlife_pc_tool drains that channel too.
 - CarPlay and CarLife exclude each other (`startConnection` refuses while CarLife streams, CarLife refuses video while
   CarPlay streams).
 
