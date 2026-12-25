@@ -490,7 +490,9 @@ class WifiCarPlayConnector(
         network: Network,
         owner: ConnectivityManager.NetworkCallback,
     ): Boolean {
-        if (!LinkOrderPolicy.isCfMoto(ssid)) return boundNetwork.compareAndSet(network, null)
+        // By value: Android hands onLost another object than onAvailable, so comparing the objects never matched and no car
+        // but the bike had its lost hotspot reported (S24 + ChairPlay, 2026-12-25)
+        if (!LinkOrderPolicy.isCfMoto(ssid)) return CfMotoPolicy.claimLostNetwork(boundNetwork, network)
         val claimed = callback.get() === owner && CfMotoPolicy.claimLostNetwork(boundNetwork, network)
         log("CFMOTO: onLost network=$network current=${boundNetwork.get()} claimed=$claimed")
         return claimed

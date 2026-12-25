@@ -790,6 +790,8 @@ object SessionController {
                     // instead of letting the hero card flip silently between "connected" and failed
                     connector.onNetworkLost = { ssid ->
                         boundCarSsid = null
+                        lostCarSsid = ssid
+                        lostCarSsidAt = SystemClock.elapsedRealtime()
                         phaseHint = UiStrings.format(R.string.phase_02, ssid)
                         uiHintSink?.invoke("车机热点 \"$ssid\" 已断开——请重新启动连接")
                         appendLog(">>> head-unit hotspot \"$ssid\" disconnected - this session must reconnect")
@@ -1238,6 +1240,74 @@ object SessionController {
 
     private const val ADAPTER_DIAL_AFTER_MS = 20_000L
 
+    @Volatile private var lostCarSsid: String? = null
+
+    @Volatile private var lostCarSsidAt = 0L
+    private val wifiComeBack =
+        io.github.ezn24.droidcar.net
+            .WifiComeBack()
+
+    /** The car's side of the stream is gone: shut everything down, or connect again when only the phone's Wi-Fi left. */
+    private fun endOrComeBack(ctx: Context) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val lost = lostCarSsid
+        val lostAt = lostCarSsidAt
+        if (lost == null || SystemClock.elapsedRealtime() - lostAt > io.github.ezn24.droidcar.net.WifiComeBack.RECENT_MS) {
+            main.post { if (isSessionRunning()) disconnect(ctx) }
+            return
+        }
+        val byCar = startedByCar
+        Bg.run("wifi-come-back") {
+            // Long enough for a car that was switched off to leave Bluetooth too
+            Thread.sleep(COME_BACK_CHECK_MS)
+            val (wifiOn, ssid) = if (shellWifiReady()) shellWifiStatus() else false to null
+            val forced =
+                wifiOn &&
+                    ssid != lost &&
+                    io.github.ezn24.droidcar.net.WifiForcedOff.recent(
+                        Shell.exec(io.github.ezn24.droidcar.net.WifiForcedOff.COMMAND, 5_000L).output,
+                        java.time.LocalDateTime.now(),
+                    )
+            if (!forced) {
+                appendLog(
+                    "SESSION: \"$lost\" is gone (now ${ssid ?: "no Wi-Fi"}) and the system did not drop it - not connecting again",
+                )
+            }
+            val back =
+                forced &&
+                    !userEndedSession &&
+                    wifiComeBack.allow(SystemClock.elapsedRealtime(), lostAt, carBluetoothConnected(ctx), wifiOn, ssid == lost)
+            lostCarSsid = null
+            main.post {
+                if (!isSessionRunning()) return@post
+                // The service stays: Android may refuse to start one from the background
+                disconnect(ctx, keepService = back)
+                if (back) {
+                    appendLog(
+                        "SESSION: the phone left \"$lost\" by itself (now ${ssid ?: "no Wi-Fi"}) and the car is still connected - connecting again",
+                    )
+                    uiHintSink?.invoke(UiStrings.text(R.string.hint_phone_left_hotspot))
+                    startConnection(ctx, byCar = byCar)
+                }
+            }
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun carBluetoothConnected(ctx: Context): Boolean =
+        runCatching {
+            val key =
+                io.github.ezn24.droidcar.cars.KnownCars
+                    .selectedCar(ctx)
+                    ?.key ?: return@runCatching false
+            val adapter = ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+            adapter != null &&
+                io.github.ezn24.droidcar.aa.transport.WirelessConnector
+                    .isConnected(adapter.getRemoteDevice(key))
+        }.getOrDefault(false)
+
+    private const val COME_BACK_CHECK_MS = 2_500L
+
     /** "Disconnect" (callable on any Activity instance - it acts on the real pipeline objects). */
 
     /**
@@ -1286,6 +1356,7 @@ object SessionController {
     fun disconnect(
         context: Context,
         byUser: Boolean = false,
+        keepService: Boolean = false,
     ) {
         // The user gave up on the attempt: Android Auto, switched off to pair again, comes back
         if (byUser) {
@@ -1323,8 +1394,7 @@ object SessionController {
         detachActiveBtSessions()
         if (byUser) VirtualLauncher.releaseParkedMap("user disconnected")
         phaseHint = null
-        CarPlayService
-            .stop(context)
+        if (!keepService) CarPlayService.stop(context)
         bluetoothServer?.stop()
         io.github.ezn24.droidcar.bt.Discoverable
             .wake()
@@ -4154,9 +4224,7 @@ object SessionController {
                                                     appendLog(
                                                         "SESSION: head unit disconnected - \"wait for reconnect\" is off, shutting down Bluetooth/hotspot",
                                                     )
-                                                    android.os
-                                                        .Handler(android.os.Looper.getMainLooper())
-                                                        .post { if (isSessionRunning()) disconnect(ctx) }
+                                                    endOrComeBack(ctx)
                                                 }
                                             },
                                         )
