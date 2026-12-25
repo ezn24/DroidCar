@@ -389,6 +389,12 @@ object AssistiveDot {
      * reach the same app (on the dashboard the last touched map / media pane, not the desktop behind them).
      */
     fun back() {
+        // The assistant is above everything: Back closes it first
+        if (io.github.ezn24.droidcar.assist.AssistOverlayController
+                .closeForBack()
+        ) {
+            return
+        }
         // An open volume panel is the topmost thing: Back closes only that
         if (DockActivity.closeVolume()) return
         val display = backTarget()

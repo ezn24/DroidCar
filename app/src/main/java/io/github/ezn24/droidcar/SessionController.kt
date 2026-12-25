@@ -255,6 +255,13 @@ object SessionController {
      * docs/HID-KNOB.md.
      */
     internal fun injectNavigationKey(keyCode: Int) {
+        // Back while the assistant is up closes it, before the knob focus or the app behind it gets the key
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+            io.github.ezn24.droidcar.assist.AssistOverlayController
+                .closeForBack()
+        ) {
+            return
+        }
         // Knob focus first: it frames dock / desktop / dashboard targets and enters apps on Confirm
         if (io.github.ezn24.droidcar.input.KnobFocus
                 .onKey(keyCode)

@@ -409,6 +409,21 @@ object AssistOverlayController {
         return VirtualLauncher.ensureAssistDisplay()
     }
 
+    /**
+     * Back while the assistant is up closes the assistant, whichever Back it is (knob / steering wheel through any
+     * protocol, the dock or assistive dot button): before, Back went to the app behind the overlay and the assistant
+     * stayed (owner, 2026-12-22). True = handled, the caller sends no Back of its own.
+     */
+    fun closeForBack(): Boolean {
+        if (mode == AssistantMode.OFF || handler == null) return false
+        val now = android.os.SystemClock.uptimeMillis()
+        val up = windowVisible || micActive || requestedUntil > now || currentTaskId >= 0
+        if (!up) return false
+        log("ASSIST: Back -> closing the assistant")
+        cancelFromCar()
+        return true
+    }
+
     fun cancelGlow(): Boolean {
         if (mode != AssistantMode.GLOW || (!polling && !micActive && requestedUntil <= android.os.SystemClock.uptimeMillis())) return false
         cancelFromCar()
