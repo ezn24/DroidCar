@@ -123,7 +123,11 @@ object TouchReports {
 
     /**
      * Touch values in the head unit's view pixels. A range within 3 % of the view size (Audi, DiPlay: values are pixels)
-     * or more than 4x it (a nominal maximum on a report that still carries pixels) leaves the value as it is.
+     * leaves the value as it is. A range more than 4x the view is a nominal maximum on a report that may still carry
+     * pixels, so it is only applied once a value beyond the view proves it real (per [range], i.e. per descriptor and
+     * session): CarlinKit's UC2W box (Magic-Car-Link) sends 0..32767 (zx9597446/DroidCar 9a7ead5, 2026-12-22), and
+     * leaving that alone put every tap far to the top left. Only the first touch near the top-left corner of such a car
+     * goes unscaled.
      */
     fun toView(
         contact: Contact,
@@ -132,19 +136,31 @@ object TouchReports {
         viewH: Int,
     ): Contact {
         if (range == null) return contact
+        val proven = synchronized(provenRanges) { provenRanges.getOrPut(range) { BooleanArray(2) } }
 
         fun scale(
             v: Int,
             max: Int,
             view: Int,
+            axis: Int,
         ): Int {
             if (max <= 0 || view <= 0) return v
             val ratio = max.toFloat() / view
-            if (ratio in 0.97f..1.03f || ratio > 4f || ratio < 0.25f) return v
-            return (v.toLong() * view / max).toInt()
+            if (ratio in 0.97f..1.03f || ratio < 0.25f) return v
+            if (ratio > 4f) {
+                if (v > view) proven[axis] = true
+                if (!proven[axis]) return v
+            }
+            return (v.toLong() * view / max).toInt().coerceIn(0, view - 1)
         }
-        return contact.copy(xPixels = scale(contact.xPixels, range[0], viewW), yPixels = scale(contact.yPixels, range[1], viewH))
+        return contact.copy(
+            xPixels = scale(contact.xPixels, range[0], viewW, 0),
+            yPixels = scale(contact.yPixels, range[1], viewH, 1),
+        )
     }
+
+    /** Axes of a nominal huge range that a value beyond the view proved real, see [toView]. */
+    private val provenRanges = java.util.WeakHashMap<IntArray, BooleanArray>()
 
     private fun countOccurrences(
         haystack: ByteArray,

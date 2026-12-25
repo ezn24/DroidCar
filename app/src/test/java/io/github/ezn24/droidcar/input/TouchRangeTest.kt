@@ -96,4 +96,22 @@ class TouchRangeTest {
         val c = TouchReports.Contact(0, 1100, 500, true)
         assertEquals(c, TouchReports.toView(c, intArrayOf(32767, 32767), 1160, 540))
     }
+
+    @Test
+    fun aHugeRangeIsScaledOnceAValueProvesIt() {
+        // CarlinKit UC2W (Magic-Car-Link): 0..32767 on both axes
+        val range = intArrayOf(32767, 32767)
+        val centre = TouchReports.toView(TouchReports.Contact(0, 16384, 16384, true), range, 1280, 720)
+        assertEquals(640, centre.xPixels)
+        assertEquals(360, centre.yPixels)
+        // From then on small values are scaled too
+        val corner = TouchReports.toView(TouchReports.Contact(0, 512, 256, true), range, 1280, 720)
+        assertEquals(20, corner.xPixels)
+        assertEquals(5, corner.yPixels)
+        // The end of the range stays on the screen
+        assertEquals(1279, TouchReports.toView(TouchReports.Contact(0, 32767, 0, true), range, 1280, 720).xPixels)
+        // Another session's range has learned nothing yet
+        val fresh = TouchReports.Contact(0, 512, 256, true)
+        assertEquals(fresh, TouchReports.toView(fresh, intArrayOf(32767, 32767), 1280, 720))
+    }
 }
