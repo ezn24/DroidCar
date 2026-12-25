@@ -269,6 +269,11 @@ class DualDisplayComposer(
     var targetFps: Int = 30
     internal var flow: io.github.ezn24.droidcar.video.ChairPlayFlow? = null
 
+    @Volatile
+    internal var streamPace =
+        io.github.ezn24.droidcar.video
+            .StreamPace()
+
     companion object {
         /** Solid dock colour before a wallpaper was read (#1C1C1F). */
         const val DEFAULT_DOCK_SOLID = 0xFF1C1C1F.toInt()
@@ -1516,7 +1521,7 @@ class DualDisplayComposer(
             val target = altBound ?: return
             if (altSurface == EGL14.EGL_NO_SURFACE) return
             val now = android.os.SystemClock.uptimeMillis()
-            val altFps = if (AltScreenOutput.shown) target.fps.coerceIn(1, 60) else 1
+            val altFps = if (AltScreenOutput.shown) streamPace.cluster(target.fps).coerceIn(1, 60) else 1
             if (now - altLastAt < 1000L / altFps || target.blocked?.invoke(now) == true) return
             altLastAt = now
             if (!EGL14.eglMakeCurrent(display, altSurface, altSurface, context)) return
@@ -2414,7 +2419,12 @@ class DualDisplayComposer(
                 if (hasNew) lastChangeAt = now
                 // Only the cluster needs the new map frame: compose at the cluster's rate, not the main stream's 60 fps
                 // (the main picture is unchanged then; it used to be re-encoded at full rate just to feed a 30 fps alt stream)
-                val paceFps = if (!mainNew && altNew) altTarget!!.fps.coerceIn(1, targetFps) else targetFps
+                val paceFps =
+                    if (!mainNew && altNew) {
+                        streamPace.cluster(altTarget!!.fps).coerceIn(1, targetFps)
+                    } else {
+                        streamPace.main(targetFps)
+                    }
                 val intervalMs = composeIntervalMs(hasNew, now - lastChangeAt, flow?.pace(now, paceFps) ?: paceFps)
                 val due = intervalMs - (now - lastComposeAt)
                 val waitMs = if (glowActive && !hasNew) minOf(due, nextGlow - now) else due

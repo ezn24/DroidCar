@@ -6,6 +6,8 @@ import android.os.Bundle
 /** Sample one second of transport feedback. Never exceed the codec/receiver's original budget. */
 internal class AdaptiveBitrateController(
     private val maximum: Int,
+    /** Every second with frames: was it congested, and was the bitrate already at its floor. */
+    private val sampled: (congested: Boolean, atFloor: Boolean) -> Unit = { _, _ -> },
 ) {
     private val minimum = minOf(maximum, maxOf(1_500_000, maximum / 2))
     private var rate = maximum
@@ -31,6 +33,7 @@ internal class AdaptiveBitrateController(
         if (now < nextSample) return null
         nextSample = now + 1000
         val congested = slow >= 2 || peakPending >= 3
+        sampled(congested, rate <= minimum)
         healthy = if (slow == 0 && peakPending == 0) healthy + 1 else 0
         slow = 0
         peakPending = 0
@@ -50,10 +53,16 @@ internal class AdaptiveBitrateController(
 /** Owned by a single encoder drain loop. No timers or callbacks survive teardown. */
 internal class ProjectionFlow(
     maximum: Int,
+    /** The main picture, whose link decides the frame rates ([StreamPace]); false for the cluster stream. */
+    main: Boolean = true,
     private val log: (String) -> Unit,
 ) {
     private val watchdog = VideoStallWatchdog()
-    private val rate = AdaptiveBitrateController(maximum)
+    private val rate =
+        AdaptiveBitrateController(maximum) { congested, atFloor ->
+            // An encoder that keeps its bitrate has nothing left to lower either
+            if (main) StreamPace.current.sample(congested, atFloor || !adjustable)
+        }
     private var adjustable = true
 
     fun waiting(requestKey: () -> Unit) {
@@ -76,8 +85,8 @@ internal class ProjectionFlow(
     ) {
         val now = android.os.SystemClock.uptimeMillis()
         watchdog.onFrame(now)
-        if (!adjustable) return
         val next = rate.frame(now, now - started, pending, key) ?: return
+        if (!adjustable) return
         try {
             codec.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next) })
             log("VIDEO: transport feedback adjusted encoder to ${next / 1000} kbps")

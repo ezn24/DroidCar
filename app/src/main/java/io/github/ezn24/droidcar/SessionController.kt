@@ -1627,6 +1627,7 @@ object SessionController {
                 targetFps = fps,
                 log = { line -> appendLog("ALT $line") },
                 chairPlay = client.isChairPlay(),
+                cluster = true,
                 keepAliveWithStats = setup.keepAliveSendStatsAsBody,
             )
         if (!sender.openDataPort()) {

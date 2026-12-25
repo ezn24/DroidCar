@@ -84,6 +84,8 @@ class VideoSender(
      */
     private val beforeFirstFrame: (() -> Unit)? = null,
     chairPlay: Boolean = false,
+    /** The alternate (cluster) stream. */
+    private val cluster: Boolean = false,
 ) {
     /** HEVC actually in use (becomes false when the encoder is unavailable and we fall back to H.264). */
     @Volatile
@@ -289,7 +291,7 @@ class VideoSender(
                     "encoder=${codec.name} clarityFirst=$clarityFirst" +
                     " (actual profile/level: see the VideoConfig line: 66=Baseline 77=Main 100=High)",
             )
-            projectionFlow = ProjectionFlow(chosen.bitrateFrom(bitrate), log)
+            projectionFlow = ProjectionFlow(chosen.bitrateFrom(bitrate), !cluster, log)
             val surface = codec.createInputSurface()
             codec.start()
             encoder = codec

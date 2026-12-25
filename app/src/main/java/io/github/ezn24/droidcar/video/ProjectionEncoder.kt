@@ -95,7 +95,7 @@ class ProjectionEncoder(
 
     private fun drain(c: MediaCodec) {
         val info = MediaCodec.BufferInfo()
-        val flow = ProjectionFlow(bitrate, log)
+        val flow = ProjectionFlow(bitrate, log = log)
         try {
             while (running.get()) {
                 val index = c.dequeueOutputBuffer(info, 100_000)

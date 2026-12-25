@@ -1865,8 +1865,15 @@ object VirtualLauncher {
         // the phone (user report 2026-12-07)
         val power = context.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         val batteryCtx = context.applicationContext
+        val pace =
+            io.github.ezn24.droidcar.video
+                .StreamPace { line -> log(line) }
+        io.github.ezn24.droidcar.video.StreamPace.current = pace
+        composer.streamPace = pace
+        pace.thermal(power?.currentThermalStatus ?: 0)
         composer.statsLog = { line ->
             val thermal = power?.currentThermalStatus ?: -1
+            pace.thermal(thermal)
             val tenths =
                 runCatching {
                     batteryCtx
