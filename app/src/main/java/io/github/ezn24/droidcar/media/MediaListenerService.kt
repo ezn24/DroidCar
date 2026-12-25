@@ -225,10 +225,23 @@ class MediaListenerService : NotificationListenerService() {
             val live = controllers.mapTo(HashSet()) { it.sessionToken }
             metaCache.keys.retainAll(live)
         }
+        val chosen =
+            io.github.ezn24.droidcar.launcher.DefaultMusicPrefs
+                .chosen(this)
+        // While the phone keeps its own sound, a video or game playing on the phone is not the car's music
+        val carApps =
+            io.github.ezn24.droidcar.audio.CarAudioApps
+                .carPackages(this)
+        val shown = if (carApps == null) controllers else controllers.filter { it.packageName in carApps }
         val picked =
-            controllers.firstOrNull {
-                it.playbackState?.state == PlaybackState.STATE_PLAYING
-            } ?: controllers.firstOrNull { metadataOf(it) != null }
+            shown.getOrNull(
+                cardSessionIndex(
+                    pkgs = shown.map { it.packageName },
+                    playing = shown.map { it.playbackState?.state == PlaybackState.STATE_PLAYING },
+                    hasMeta = shown.map { metadataOf(it) != null },
+                    chosen = chosen,
+                ),
+            )
         val now =
             picked?.let { controller ->
                 val meta = metadataOf(controller)
@@ -419,4 +432,22 @@ object MediaSessionsState {
     fun requestResync() {
         resyncHook?.invoke()
     }
+}
+
+/**
+ * Which media session the music card shows: one that plays, else the default music app's (owner's choice in Settings),
+ * else, only when no default is set, the most recent one with track details. With Spotify chosen, a YouTube video paused
+ * on the phone before connecting took the card over until something played (owner, 2026-12-22); now the card then
+ * stays on "not playing" and a tap opens the default app. -1 = show nothing.
+ */
+internal fun cardSessionIndex(
+    pkgs: List<String>,
+    playing: List<Boolean>,
+    hasMeta: List<Boolean>,
+    chosen: String?,
+): Int {
+    val live = playing.indexOfFirst { it }
+    if (live >= 0) return live
+    if (chosen != null) return pkgs.indices.firstOrNull { pkgs[it] == chosen && hasMeta[it] } ?: -1
+    return hasMeta.indexOfFirst { it }
 }

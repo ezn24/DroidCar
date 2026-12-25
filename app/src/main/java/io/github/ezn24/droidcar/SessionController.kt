@@ -243,9 +243,8 @@ object SessionController {
 
     fun dispatchMediaKey(keyCode: Int) {
         val ctx = appContext ?: return
-        val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        io.github.ezn24.droidcar.media.CarMediaKeys
+            .send(ctx, keyCode)
     }
 
     /**

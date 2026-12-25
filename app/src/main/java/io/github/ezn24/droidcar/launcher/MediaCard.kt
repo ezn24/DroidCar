@@ -33,9 +33,8 @@ object MediaCard : DockPopup("media-card") {
 
     private fun mediaKey(code: Int) {
         val ctx = VirtualLauncher.appContext() ?: return
-        val audio = ctx.getSystemService(android.media.AudioManager::class.java) ?: return
-        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
-        audio.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+        io.github.ezn24.droidcar.media.CarMediaKeys
+            .send(ctx, code)
     }
 
     private fun openPlayer() {

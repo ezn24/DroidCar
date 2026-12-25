@@ -1,6 +1,5 @@
 package io.github.ezn24.droidcar.launcher
 
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
@@ -713,11 +712,10 @@ class GridActivity : AppCompatActivity() {
         }
     }
 
-    /** Music control: system media keys (AudioManager routes globally to the active media session, no permission needed). */
+    /** Music control: to the app the card shows (see CarMediaKeys), not to whichever app played last. */
     private fun dispatchMediaKey(keyCode: Int) {
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode))
-        audioManager.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode))
+        io.github.ezn24.droidcar.media.CarMediaKeys
+            .send(this, keyCode)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
