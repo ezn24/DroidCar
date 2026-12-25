@@ -334,6 +334,15 @@ class DisplayPanelFragment : SettingsPanelFragment() {
         ) {
             DisplayPrefs.setSplitPhoneAudio(ctx, it)
         }
+        Ios.switchRow(
+            conn,
+            getString(R.string.car_notification_sounds),
+            DisplayPrefs.carNotificationSounds(ctx),
+            icon = R.drawable.ic_bell,
+            tile = R.color.ios_red,
+        ) {
+            DisplayPrefs.setCarNotificationSounds(ctx, it)
+        }
         Ios.footer(page, getString(R.string.ui_087))
 
         // ---- Advanced ----

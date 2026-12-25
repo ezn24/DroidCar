@@ -114,6 +114,8 @@ class CarLifeSession(
         feed.close()
         media.forget()
         navigation.reset()
+        prompts = voiceStream(CarLifeVoiceStream.Line.NAVI, navigation::voice)
+        replies = voiceStream(CarLifeVoiceStream.Line.VR, ::assistantSpeaking)
         timer?.interrupt()
         timer = null
     }
@@ -132,6 +134,40 @@ class CarLifeSession(
     fun sendAudio(pcm: ByteArray) {
         if (matched) media.data(pcm)
     }
+
+    @Volatile private var prompts = voiceStream(CarLifeVoiceStream.Line.NAVI, navigation::voice)
+
+    @Volatile private var replies = voiceStream(CarLifeVoiceStream.Line.VR, ::assistantSpeaking)
+
+    /** Navigation voice and notification sounds. */
+    internal val promptLane = lane(CarLifeVoiceStream.Line.NAVI) { prompts }
+
+    /** What the assistant says. */
+    internal val replyLane = lane(CarLifeVoiceStream.Line.VR) { replies }
+
+    private fun lane(
+        line: CarLifeVoiceStream.Line,
+        stream: () -> CarLifeVoiceStream,
+    ) = io.github.ezn24.droidcar.audio.CarLane(
+        CarLifeVoiceStream.SAMPLE_RATE,
+        ready = { matched && link.isUp(line.channel) },
+        send = { pcm, audible -> matched && stream().frame(pcm, audible) },
+    )
+
+    private fun voiceStream(
+        line: CarLifeVoiceStream.Line,
+        speaking: (Boolean) -> Unit,
+    ) = CarLifeVoiceStream(
+        line,
+        ready = { link.isUp(line.channel) },
+        send = { serviceId, payload ->
+            if (serviceId != line.data) log("CARLIFE: -> ${CarLifeProtocol.name(serviceId)}")
+            link.send(line.channel, CarLifeFraming.stream(serviceId, if (serviceId == line.data) crypto.encryptOut(payload) else payload))
+        },
+        speaking = speaking,
+    )
+
+    private fun assistantSpeaking(on: Boolean) = moduleUpdate(CarLifeProtocol.MODULE_VR, if (on) 1 else 0)
 
     private fun videoClock() = (System.currentTimeMillis() / 1000).toInt()
 

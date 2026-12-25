@@ -64,6 +64,8 @@ class CarLifeLink(
         listener = null
     }
 
+    fun isUp(channel: Int): Boolean = synchronized(sockets) { writers.containsKey(channel) }
+
     /** Queues [frame] (already framed) on [channel]; false when the channel is not connected or its queue is full. */
     fun send(
         channel: Int,

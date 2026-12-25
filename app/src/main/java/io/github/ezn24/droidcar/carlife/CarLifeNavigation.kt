@@ -20,6 +20,8 @@ class CarLifeNavigation(
     private var shown: Key? = null
     private var total = 0
     private var active = false
+    private var route = false
+    private var voice = false
     private var iconBytes: ByteArray? = null
 
     /** What identifies one maneuver on the HUD; distance and time changes are updates of the same one. */
@@ -48,7 +50,16 @@ class CarLifeNavigation(
         shown = null
         total = 0
         active = false
+        route = false
+        voice = false
         iconBytes = null
+    }
+
+    /** A prompt is being spoken: the car counts navigation as active for it, also without a route on its HUD. */
+    @Synchronized
+    fun voice(on: Boolean) {
+        voice = on
+        updateModule()
     }
 
     private fun publish() {
@@ -59,10 +70,12 @@ class CarLifeNavigation(
             shown = null
             total = 0
             iconBytes = null
-            setActive(false)
+            route = false
+            updateModule()
             return
         }
-        setActive(true)
+        route = true
+        updateModule()
         val turn = turnCode(info.maneuverType, info.junction)
         val road = info.afterRoad.ifBlank { info.instruction }
         val previous = shown
@@ -76,7 +89,8 @@ class CarLifeNavigation(
         shown = key
     }
 
-    private fun setActive(on: Boolean) {
+    private fun updateModule() {
+        val on = route || voice
         if (on == active) return
         active = on
         module(on)

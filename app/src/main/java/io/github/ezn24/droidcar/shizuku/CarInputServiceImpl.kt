@@ -688,7 +688,7 @@ class CarInputServiceImpl(
     }
 
     private class VoiceSink(
-        val usage: Int,
+        @Volatile var usages: List<Int>,
         val label: String,
     ) {
         var policy: Any? = null
@@ -696,8 +696,60 @@ class CarInputServiceImpl(
         @Volatile var record: android.media.AudioRecord? = null
     }
 
-    private val guidance = VoiceSink(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE, "guidance")
-    private val assistant = VoiceSink(android.media.AudioAttributes.USAGE_ASSISTANT, "assistant")
+    /** Assistant speech that One UI put into the navigation loopback, on its way to the running assistant loopback. */
+    @Volatile private var assistantBridge: io.github.ezn24.droidcar.audio.PcmBridge? = null
+
+    private fun whoSpeaks(): io.github.ezn24.droidcar.audio.SpeechSorter.Playing {
+        val usages =
+            runCatching {
+                context
+                    .getSystemService(android.media.AudioManager::class.java)
+                    .activePlaybackConfigurations
+                    .map { it.audioAttributes.usage }
+            }.getOrDefault(emptyList())
+        return when {
+            android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE in usages -> {
+                io.github.ezn24.droidcar.audio.SpeechSorter.Playing.NAVIGATION
+            }
+
+            android.media.AudioAttributes.USAGE_ASSISTANT in usages -> {
+                io.github.ezn24.droidcar.audio.SpeechSorter.Playing.ASSISTANT
+            }
+
+            else -> {
+                io.github.ezn24.droidcar.audio.SpeechSorter.Playing.NEITHER
+            }
+        }
+    }
+
+    private val guidance = VoiceSink(listOf(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), "guidance")
+    private val assistant = VoiceSink(listOf(android.media.AudioAttributes.USAGE_ASSISTANT), "assistant")
+    private val ringtone =
+        VoiceSink(
+            listOf(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE, android.media.AudioAttributes.USAGE_ALARM),
+            "ringtone",
+        )
+
+    override fun startRingtoneCapture(
+        sampleRate: Int,
+        channels: Int,
+    ) = startLoopback(ringtone, sampleRate, channels)
+
+    override fun stopRingtoneCapture() = stopLoopback(ringtone)
+
+    override fun setNotificationsWithGuidance(enabled: Boolean) {
+        val voice = android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+        guidance.usages =
+            if (enabled) {
+                listOf(
+                    voice,
+                    android.media.AudioAttributes.USAGE_NOTIFICATION,
+                    android.media.AudioAttributes.USAGE_NOTIFICATION_EVENT,
+                )
+            } else {
+                listOf(voice)
+            }
+    }
 
     override fun startGuidanceCapture(
         sampleRate: Int,
@@ -732,14 +784,16 @@ class CarInputServiceImpl(
         return try {
             val ruleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
             val ruleBuilder = ruleBuilderClass.getConstructor().newInstance()
-            val attrs =
-                android.media.AudioAttributes
-                    .Builder()
-                    .setUsage(sink.usage)
-                    .build()
-            ruleBuilderClass
-                .getMethod("addRule", android.media.AudioAttributes::class.java, Int::class.java)
-                .invoke(ruleBuilder, attrs, 1) // RULE_MATCH_ATTRIBUTE_USAGE
+            for (usage in sink.usages) {
+                val attrs =
+                    android.media.AudioAttributes
+                        .Builder()
+                        .setUsage(usage)
+                        .build()
+                ruleBuilderClass
+                    .getMethod("addRule", android.media.AudioAttributes::class.java, Int::class.java)
+                    .invoke(ruleBuilder, attrs, 1) // RULE_MATCH_ATTRIBUTE_USAGE
+            }
             val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
             val mixFormat =
                 android.media.AudioFormat
@@ -798,14 +852,43 @@ class CarInputServiceImpl(
             sink.policy = policy
             sink.record = record
             val activeRecord: android.media.AudioRecord = record
+            val incoming =
+                if (sink === assistant) {
+                    io.github.ezn24.droidcar.audio
+                        .PcmBridge(sampleRate)
+                } else {
+                    null
+                }
+            if (incoming != null) assistantBridge = incoming
+            val sorter =
+                if (sink === guidance) {
+                    io.github.ezn24.droidcar.audio
+                        .SpeechSorter()
+                } else {
+                    null
+                }
             val writer = pipe[1]
             Thread({
                 try {
                     android.os.ParcelFileDescriptor.AutoCloseOutputStream(writer).use { output ->
                         val pcm = ByteArray(sampleRate / 50 * 2 * channels)
+                        var diverted = false
                         while (sink.record === activeRecord) {
                             val read = activeRecord.read(pcm, 0, pcm.size)
                             if (read < 0) break
+                            incoming?.mixInto(pcm, read)
+                            // Without an assistant loopback to take it, it stays a prompt: heard is better than lost
+                            val bridge = if (sorter != null) assistantBridge else null
+                            if (sorter != null) {
+                                val voice = (0 until read).any { pcm[it].toInt() != 0 }
+                                val reply = sorter.isAssistant(voice, android.os.SystemClock.uptimeMillis(), ::whoSpeaks)
+                                if (reply && bridge != null) {
+                                    bridge.put(pcm, read, sampleRate, channels)
+                                    pcm.fill(0)
+                                    if (!diverted) fileLog("assistant speech arrived in the navigation loopback -> assistant loopback")
+                                    diverted = true
+                                }
+                            }
                             if (read > 0) output.write(pcm, 0, read)
                         }
                     }
@@ -847,6 +930,7 @@ class CarInputServiceImpl(
         val policy = sink.policy
         sink.record = null
         sink.policy = null
+        if (sink === assistant) assistantBridge = null
         runCatching { record?.stop() }
         runCatching { record?.release() }
         if (policy != null) {

@@ -325,6 +325,12 @@ object CarLifeController : CarLifeSession.Events {
                     CarLifeMediaStream.SAMPLE_RATE,
                     CarLifeMediaStream.CHANNELS,
                     log,
+                    prompts =
+                        session?.promptLane?.let {
+                            io.github.ezn24.droidcar.audio.SystemAudioTap.Prompts
+                                .Lane(it)
+                        } ?: io.github.ezn24.droidcar.audio.SystemAudioTap.Prompts.Mixed,
+                    replies = session?.replyLane,
                 ) { pcm -> session?.sendAudio(pcm) }
                 .also { it.start() }
     }

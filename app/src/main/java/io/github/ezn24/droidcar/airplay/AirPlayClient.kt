@@ -2300,6 +2300,10 @@ class AirPlayClient(
         /** Session SETUP `macAddress` when no Wi-Fi MAC is known (unchanged legacy value). */
         const val DEFAULT_SETUP_MAC_ADDRESS = "aa:bb:cc:dd:ee:ff"
 
+        /** iPhone's duckAudio values (see [duckAudio]). */
+        private const val DUCK_RAMP_MS = 500L
+        private const val DUCK_VOLUME_DB = -20.0
+
         /** Adapter mode: release RFCOMM this long after disableBluetooth even if the tunnel is not up (reference). */
         private const val BLUETOOTH_RELEASE_FALLBACK_MS = 10_000L
 
@@ -2359,6 +2363,8 @@ class AirPlayClient(
         sharedSecret: ByteArray,
         profile: AudioProfile,
         tuning: AudioTuning = AudioTuning.RAW_SPF,
+        /** Check the receiver's volume after the SETUP (main audio only; the navigation stream skips it). */
+        fixVolume: Boolean = true,
     ): AudioStreamInfo? {
         // The profile is chosen by the caller from "candidates declared in the head unit /info + this head unit's history memory" and passed in:
         // the availability of different audioType profiles differs completely on the same head unit (see the AudioProfile comment),
@@ -2468,7 +2474,7 @@ class AirPlayClient(
         // The audio path is built, but one very common cause of "the head unit is receiving data yet the speakers are silent" remains:
         // the receiver's AirPlay volume sits at the mute position (-144dB); a real iPhone proactively SET_PARAMETERs
         // volume. Here we query once first (also recording the value in the log), and raise it to -25dB if it is at the mute position.
-        probeAndFixVolume(host)
+        if (fixVolume) probeAndFixVolume(host)
         return AudioStreamInfo(
             streamConnectionId = connectionId,
             dataPort = dataPort,
@@ -2562,6 +2568,80 @@ class AirPlayClient(
             carDataPort = portOf(stream?.get("dataPort")),
             outputKey = CarMic.outputKey(sharedSecret, connectionId),
         )
+    }
+
+    /** The receiver's navigation or alert tier, see [io.github.ezn24.droidcar.audio.CarPlayGuidance.pickProfile]. */
+    internal fun guidanceProfile(
+        lane: io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane = io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane.GUIDANCE,
+    ): io.github.ezn24.droidcar.audio.CarPlayGuidance.Pick? =
+        io.github.ezn24.droidcar.audio.CarPlayGuidance.pickProfile(negotiatedInfo, lane) { type ->
+            negotiatedInfo?.let { latencyFor(it, type, lane.streamType) }
+                ?: AUDIO_LATENCY_FALLBACK_MS
+        }
+
+    /**
+     * `duckAudio` / `unduckAudio` around a navigation prompt, as an iPhone sends them (`POST /command`, durationMs 500,
+     * volume -20.0 dB on duck; chrzanowy/mhi2-wireless-carplay airplayd/IPC.md "Ducking", which cites Apple's reference
+     * receiver, LIVI and HyperCar). A VW factory receiver lowers the music only on this command; the 101 stream alone
+     * does not.
+     */
+    fun duckAudio(duck: Boolean): Boolean {
+        val params =
+            if (duck) {
+                linkedMapOf<String, Any?>("durationMs" to DUCK_RAMP_MS, "volume" to DUCK_VOLUME_DB)
+            } else {
+                linkedMapOf<String, Any?>("durationMs" to DUCK_RAMP_MS)
+            }
+        return try {
+            val (statusLine, _) =
+                request(
+                    "POST",
+                    "/command",
+                    BinaryPlist.encode(
+                        linkedMapOf("type" to if (duck) "duckAudio" else "unduckAudio", "params" to params),
+                    ),
+                    timeoutMillis = 2_000,
+                    contentType = "application/x-apple-binary-plist",
+                )
+            statusLine.contains("200")
+        } catch (error: IOException) {
+            log("AIRPLAY: ${if (duck) "duckAudio" else "unduckAudio"} failed - ${error.message}")
+            false
+        }
+    }
+
+    /** Ends one audio stream (the navigation stream after a prompt); the session and its other streams stay. */
+    fun teardownAudioStream(
+        info: AudioStreamInfo,
+        profile: AudioProfile,
+    ) {
+        val body =
+            BinaryPlist.encode(
+                linkedMapOf(
+                    "streams" to
+                        listOf(
+                            linkedMapOf<String, Any?>(
+                                "type" to profile.streamType,
+                                "streamConnectionID" to info.streamConnectionId,
+                                "audioType" to profile.audioType,
+                            ),
+                        ),
+                ),
+            )
+        val host = endpoint.ipAddresses.firstOrNull() ?: "receiver"
+        try {
+            val (statusLine, _) =
+                request(
+                    "TEARDOWN",
+                    "rtsp://$host:${endpoint.airPlayPort}/",
+                    body,
+                    timeoutMillis = 2_000,
+                    contentType = "application/x-apple-binary-plist",
+                )
+            log("AIRPLAY: audio stream t${profile.streamType} TEARDOWN [$statusLine]")
+        } catch (error: IOException) {
+            log("AIRPLAY: audio stream t${profile.streamType} TEARDOWN failed - ${error.message}")
+        }
     }
 
     /**

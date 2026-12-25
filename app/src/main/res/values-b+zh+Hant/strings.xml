@@ -352,6 +352,8 @@
     <string name="mute_phone_audio_note">部分手機會連車機一起靜音。下次連線生效。</string>
     <string name="split_phone_audio">手機保留自己的聲音（實驗性）</string>
     <string name="split_phone_audio_note">只有在車機上打開的 App 和預設音樂 App 在車上播放，手機上的遊戲和影片留在手機喇叭。立即生效。</string>
+    <string name="car_notification_sounds">在車上播放通知音</string>
+    <string name="car_notification_sounds_note">每次響起會壓低音樂。下次連線生效。</string>
     <string name="swap_dashboard_panes">對調地圖與音樂位置</string>
     <string name="show_car_notifications">顯示車機通知橫幅</string>
     <string name="car_notifications_note">需要通知使用權。點橫幅開啟 App，鎖屏時隱藏內容。</string>

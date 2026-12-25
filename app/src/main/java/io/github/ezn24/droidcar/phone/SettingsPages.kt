@@ -1360,6 +1360,7 @@ internal fun ConnectionSettings(model: PhoneUiModel) {
     var autoConnect by remember { mutableStateOf(AutoConnectPrefs.enabled(context)) }
     var mute by remember { mutableStateOf(DisplayPrefs.mutePhoneAudio(context)) }
     var split by remember { mutableStateOf(DisplayPrefs.splitPhoneAudio(context)) }
+    var notify by remember { mutableStateOf(DisplayPrefs.carNotificationSounds(context)) }
     SettingsGroup(
         listOf(
             { s ->
@@ -1380,6 +1381,12 @@ internal fun ConnectionSettings(model: PhoneUiModel) {
                     split = it
                     DisplayPrefs.setSplitPhoneAudio(context, it)
                 }, shape = s, icon = R.drawable.ic_volume_off_small, subtitle = stringResource(R.string.split_phone_audio_note))
+            },
+            { s ->
+                SettingsSwitchItem(stringResource(R.string.car_notification_sounds), notify, {
+                    notify = it
+                    DisplayPrefs.setCarNotificationSounds(context, it)
+                }, shape = s, icon = R.drawable.ic_bell, subtitle = stringResource(R.string.car_notification_sounds_note))
             },
             { s -> MusicControlRow(s) },
         ),

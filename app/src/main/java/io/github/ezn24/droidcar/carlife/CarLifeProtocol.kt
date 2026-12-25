@@ -120,6 +120,10 @@ object CarLifeProtocol {
     const val TTS_END = 0x00040002
     const val TTS_DATA = 0x00040003
 
+    const val VR_AUDIO_INIT = 0x00050002
+    const val VR_AUDIO_DATA = 0x00050003
+    const val VR_AUDIO_STOP = 0x00050004
+
     const val TOUCH_ACTION = 0x00068001
     const val TOUCH_DOWN = 0x00068002
     const val TOUCH_UP = 0x00068003
@@ -212,6 +216,9 @@ object CarLifeProtocol {
             TTS_INIT -> "TTS_INIT"
             TTS_END -> "TTS_END"
             TTS_DATA -> "TTS_DATA"
+            VR_AUDIO_INIT -> "VR_AUDIO_INIT"
+            VR_AUDIO_DATA -> "VR_AUDIO_DATA"
+            VR_AUDIO_STOP -> "VR_AUDIO_STOP"
             TOUCH_ACTION -> "TOUCH_ACTION"
             TOUCH_DOWN -> "TOUCH_DOWN"
             TOUCH_UP -> "TOUCH_UP"

@@ -63,12 +63,28 @@ internal class AssistantPcm(
     }
 }
 
+/**
+ * Whether the assistant is still answering, or about to: it was heard just now, or it has not said anything since it
+ * stopped listening (Gemini began 3.3 and 4.3 s after that, S24 2026-12-24). Times are uptime, 0 = never.
+ */
+internal fun assistantReplyPending(
+    now: Long,
+    listenedAt: Long,
+    spokeAt: Long,
+): Boolean =
+    (spokeAt > 0L && now - spokeAt < REPLY_PAUSE_MS) ||
+        (listenedAt > 0L && spokeAt <= listenedAt && now - listenedAt < REPLY_WAIT_MS)
+
+private const val REPLY_PAUSE_MS = 2_000L
+private const val REPLY_WAIT_MS = 8_000L
+
 /** Only route USAGE_ASSISTANT when the session has a working media sender and the assistant was invoked. */
 internal object AssistantAudio {
     private class Stream(
         val owner: Any,
         val rate: Int,
         val log: (String) -> Unit,
+        val lane: CarLane?,
     ) {
         @Volatile var until = 0L
 
@@ -84,9 +100,10 @@ internal object AssistantAudio {
         owner: Any,
         rate: Int,
         log: (String) -> Unit,
+        lane: CarLane? = null,
     ) {
         stream?.let { detach(it.owner) }
-        stream = Stream(owner, rate, log)
+        stream = Stream(owner, rate, log, lane)
     }
 
     @Synchronized
@@ -97,9 +114,33 @@ internal object AssistantAudio {
         current.worker?.interrupt()
     }
 
+    @Volatile private var lastSpokeAt = 0L
+
+    /** The assistant's reply was heard in the last 1.5 s (the car is told "speaking" only then). */
+    fun speakingRecently(): Boolean = SystemClock.uptimeMillis() - lastSpokeAt < 1_500L
+
+    @Volatile private var talkedAt = 0L
+
+    @Volatile private var soundAt = 0L
+
+    /** Any sound of it, a chime too, going on now or in the last 1.5 s. */
+    fun soundingRecently(): Boolean = SystemClock.uptimeMillis() - soundAt < 1_500L
+
+    /** Called (audio thread) when it starts to make a sound. */
+    @Volatile var onSound: (() -> Unit)? = null
+
+    /** A reply, not one of the assistant's chimes: sound for over a second, heard in the last 1.5 s. */
+    fun talkingRecently(): Boolean = SystemClock.uptimeMillis() - talkedAt < 1_500L
+
+    @Volatile private var listenedAt = 0L
+
+    /** The car's voice stream has to stay up for the reply (see [assistantReplyPending]). */
+    fun replyPending(): Boolean = stream?.buffer != null && assistantReplyPending(SystemClock.uptimeMillis(), listenedAt, lastSpokeAt)
+
     @Synchronized
     fun activity() {
         val current = stream ?: return
+        listenedAt = SystemClock.uptimeMillis()
         current.until = SystemClock.uptimeMillis() + 12_000L
         if (current.worker != null || SystemClock.uptimeMillis() < current.retryAt) return
         current.worker =
@@ -111,29 +152,65 @@ internal object AssistantAudio {
 
     private fun capture(current: Stream) {
         val service = CarInputClient.service
+        // The car's own channel for the assistant; without it the reply goes into the media stream
+        val lane = current.lane?.takeIf { it.ready() }
+        val rate = lane?.rate ?: current.rate
         var opened = false
         try {
             val pipe =
                 synchronized(this) {
                     if (stream !== current) return
-                    service?.startAssistantCapture(current.rate)
+                    service?.startAssistantCapture(rate)
                 } ?: error("no assistant loopback")
             opened = true
             ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
-                val pcm = AssistantPcm(current.rate)
-                current.buffer = pcm
-                val frame = ByteArray(current.rate / 50 * 2)
+                val pcm = AssistantPcm(rate)
+                if (lane == null) current.buffer = pcm
+                val frame = ByteArray(rate / 50 * 2)
                 var heard = false
+                var peak = 0
+                var quiet = 0
+                val talk =
+                    io.github.ezn24.droidcar.assist
+                        .SustainedSound(minMs = 1_200L, gapMs = 500L)
                 while (stream === current && SystemClock.uptimeMillis() < current.until) {
                     if (readPcmFrame(input, frame) < 0) break
                     if (frame.any { it.toInt() != 0 }) {
-                        if (!heard) current.log("ASSIST: non-silent assistant audio received at ${current.rate} Hz")
+                        if (!heard) {
+                            current.log(
+                                "ASSIST: non-silent assistant audio received at $rate Hz${if (lane != null) " -> the car's assistant channel" else ""}",
+                            )
+                        }
                         heard = true
                         current.until = SystemClock.uptimeMillis() + 12_000L
                     }
                     if (heard) {
+                        val level = framePeak(frame)
+                        peak = maxOf(peak, level)
+                        quiet = if (level == 0) quiet + 1 else 0
+                        // One line per reply: whether it left the phone quiet or the car plays it quietly
+                        if (quiet == 50 && peak > 0) {
+                            current.log("ASSIST: reply over, peak=$peak of 32767")
+                            peak = 0
+                        }
+                        if (level > 0) lastSpokeAt = SystemClock.uptimeMillis()
+                        if (level > 0) {
+                            val starts = !soundingRecently()
+                            soundAt = SystemClock.uptimeMillis()
+                            if (starts) onSound?.invoke()
+                        }
+                        if (talk.feed(level > 0, SystemClock.uptimeMillis())) talkedAt = SystemClock.uptimeMillis()
+                        // The reply drives the glow too (captured PCM is native little-endian)
+                        io.github.ezn24.droidcar.assist.VoiceLevel
+                            .feed(frame, bigEndian = false)
+                        val voice = level > 0
                         AudioGain.applyGuidance(frame, 0, frame.size)
-                        pcm.put(frame)
+                        if (lane == null) {
+                            pcm.put(frame)
+                        } else if (!lane.send(frame, voice)) {
+                            current.log("ASSIST: the car's assistant channel closed, the next reply goes into the media stream")
+                            break
+                        }
                     }
                 }
             }
@@ -147,6 +224,14 @@ internal object AssistantAudio {
                 current.worker = null
             }
         }
+    }
+
+    private fun framePeak(frame: ByteArray): Int {
+        var peak = 0
+        for (i in 0 until frame.size - 1 step 2) {
+            peak = maxOf(peak, kotlin.math.abs((frame[i].toInt() and 255) or (frame[i + 1].toInt() shl 8)))
+        }
+        return peak
     }
 
     fun mixMedia(

@@ -158,7 +158,10 @@ object MediaCard : DockPopup("media-card") {
 
         // ---- Volume rows ----
         val track = if (night) 0x40FFFFFF else 0x26000000
-        val guidanceOn = io.github.ezn24.droidcar.aa.AndroidAutoController.guidanceSeparated
+        val guidanceOn =
+            io.github.ezn24.droidcar.aa.AndroidAutoController.guidanceSeparated ||
+                io.github.ezn24.droidcar.audio.CarPlayGuidance.active != null ||
+                io.github.ezn24.droidcar.audio.PhoneSoundMix.promptsSeparated
         val labelW = 64f * scale
         val button = 48f * scale
         val rowsTop = card.top + mediaH + (if (now != null) pad / 2f else pad)

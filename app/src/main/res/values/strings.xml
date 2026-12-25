@@ -352,6 +352,8 @@
     <string name="mute_phone_audio_note">On some phones this also mutes the car audio. Applies next connection.</string>
     <string name="split_phone_audio">Phone keeps its own sound (experimental)</string>
     <string name="split_phone_audio_note">Only apps opened on the car and the default music app play in the car; games and videos on the phone stay on the phone speaker. Applies at once.</string>
+    <string name="car_notification_sounds">Notification sounds in the car</string>
+    <string name="car_notification_sounds_note">The music gets quieter for each one. Applies next connection.</string>
     <string name="swap_dashboard_panes">Swap map and music positions</string>
     <string name="show_car_notifications">Show car notification banners</string>
     <string name="car_notifications_note">Requires notification access. Tap a banner to open the app; content is hidden while locked.</string>

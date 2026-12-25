@@ -65,7 +65,20 @@ class AudioSender(
     private val guardVwCapture: Boolean = false,
     private val onUnderrun: (() -> Unit)? = null,
     private val entryEvoClock: Boolean = false,
+    /**
+     * PCM from somewhere other than the phone's whole output (navigation prompts for the alternate audio stream,
+     * [CarPlayGuidance]): no capture is opened, phone volumes and the assistant mix are left alone. Little-endian s16
+     * at [sampleRate] with [channels] channels, frames of [SAMPLES_PER_PACKET].
+     */
+    private val pcmSource: PcmSource? = null,
+    /** PCM channels on the wire (1 for the mono navigation tiers of [CarPlayGuidance]); the AAC path stays stereo. */
+    private val channels: Int = CHANNELS,
 ) {
+    /** One frame: returns its length, 0 when none is there yet (after a short wait), < 0 when the source ended. */
+    fun interface PcmSource {
+        fun read(frame: ByteArray): Int
+    }
+
     companion object {
         const val CHANNELS = 2
 
@@ -258,7 +271,7 @@ class AudioSender(
 
     /** PCM bytes per packet/frame (PCM path = one packet's payload; AAC path = one frame's input). */
     private val framePcmBytes: Int
-        get() = if (codec == AudioCodec.AAC_LC) AacLcEncoder.pcmBytes(CHANNELS) else PACKET_BYTES
+        get() = if (codec == AudioCodec.AAC_LC) AacLcEncoder.pcmBytes(CHANNELS) else SAMPLES_PER_PACKET * channels * 2
 
     /** Samples advanced per packet (AAC frame 1024, PCM packet 352). */
     private val samplesPerPacket: Long
@@ -419,8 +432,10 @@ class AudioSender(
                 if (aacSilenceFrame == null) log("AUDIO: no AAC silence frame - pacer waits for content during gaps")
             }
 
-            systemAudioInput = AudioCaptureRecovery.start(sampleRate, CHANNELS, log)
-            if (systemAudioInput != null) {
+            systemAudioInput = if (pcmSource == null) AudioCaptureRecovery.start(sampleRate, CHANNELS, log) else null
+            if (pcmSource != null) {
+                // Fed by the caller
+            } else if (systemAudioInput != null) {
                 log("AUDIO: using Shizuku system output capture (REMOTE_SUBMIX, microphone not captured)")
             } else {
                 val captureConfig = buildCaptureConfig(requireNotNull(projection) { "system capture unavailable and no projection grant" })
@@ -450,8 +465,13 @@ class AudioSender(
                 record = recorder
             }
             running.set(true)
-            AssistantAudio.attach(this, sampleRate, log)
-            if (systemAudioInput == null &&
+            if (pcmSource == null) {
+                AssistantAudio.attach(this, sampleRate, log)
+                PhoneSoundMix.attach(this, sampleRate)
+            }
+            if (pcmSource != null) {
+                // Leaves the phone's media volume to the main stream
+            } else if (systemAudioInput == null &&
                 context?.let {
                     io.github.ezn24.droidcar.launcher.settings.DisplayPrefs
                         .mutePhoneAudio(it)
@@ -534,6 +554,7 @@ class AudioSender(
         if (!stopped.compareAndSet(false, true)) return
         running.set(false)
         AssistantAudio.detach(this)
+        PhoneSoundMix.detach(this)
         val systemCapture = systemAudioInput != null
         // While the capture still takes the sound off the speaker, and volumes are kept per output: put back the raised one
         if (systemCapture) restorePhoneMedia()
@@ -556,7 +577,7 @@ class AudioSender(
         }
         pacerThread = null
         sendQueue.clear()
-        if (!systemCapture) restorePhoneMedia()
+        if (!systemCapture && pcmSource == null) restorePhoneMedia()
         log("AUDIO: stopped (sent $packetsSent packets / ${bytesSent / 1024}KB)")
     }
 
@@ -651,7 +672,8 @@ class AudioSender(
         var promoted = false
         val recorder = record
         val systemInput = systemAudioInput
-        if (recorder == null && systemInput == null) return
+        val source = pcmSource
+        if (recorder == null && systemInput == null && source == null) return
         val frameBytes = framePcmBytes
         val pcm = ByteArray(frameBytes)
         // Diagnostic sampling cadence: PCM ~125 packets/s (every 20s); AAC ~47 frames/s
@@ -663,7 +685,9 @@ class AudioSender(
             while (running.get()) {
                 val read =
                     try {
-                        if (systemInput != null) {
+                        if (source != null) {
+                            source.read(pcm)
+                        } else if (systemInput != null) {
                             systemInput.read(pcm)
                         } else {
                             recorder!!.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
@@ -673,7 +697,7 @@ class AudioSender(
                         break
                     }
                 if (read < 0) {
-                    if (systemInput != null) break
+                    if (systemInput != null || source != null) break
                     readFailures++
                     if (readFailures == 1 || readFailures % 100 == 0) {
                         log("AUDIO: capture error code $read ($readFailures consecutive)")
@@ -685,7 +709,7 @@ class AudioSender(
                 if (read < frameBytes) continue // Partial packet (buffer tail): drop, wait for the next full one
                 readFailures = 0
                 // Capture anchor for sync packets: once read returns, the last sample of this frame has arrived.
-                capturedSamples += read / (CHANNELS * 2)
+                capturedSamples += read / ((if (codec == AudioCodec.AAC_LC) CHANNELS else channels) * 2)
                 prevAnchorTs = syncAnchorTs
                 prevAnchorNanos = syncAnchorNanos
                 syncAnchorTs = capturedSamples
@@ -710,8 +734,13 @@ class AudioSender(
                 }
                 // Dock volume panel, after the silence check so a muted car stream is not taken for a dead capture
                 // (little-endian s16 here, before the wire swap / AAC encoder)
-                AudioGain.applyMedia(pcm, 0, read)
-                if (AssistantAudio.mixMedia(this, pcm)) silent = false
+                if (source != null) {
+                    AudioGain.applyGuidance(pcm, 0, read)
+                } else {
+                    AudioGain.applyMedia(pcm, 0, read)
+                    if (AssistantAudio.mixMedia(this, pcm)) silent = false
+                    if (PhoneSoundMix.mixMedia(this, pcm, CHANNELS)) silent = false
+                }
                 if (codec == AudioCodec.AAC_LC && !probeStarted && !silent && !isFaint(pcm, read)) {
                     probeStarted = true
                 }
@@ -788,7 +817,11 @@ class AudioSender(
                 for (payload in payloads) {
                     // The PCM buffer is reused for the next read, so the queued copy must be its own array
                     val queued = if (codec == AudioCodec.AAC_LC) payload else payload.copyOf()
-                    if (!sendQueue.offer(queued)) {
+                    if (source != null) {
+                        // What was held while the stream was set up arrives at once: wait for room, dropping the oldest
+                        // here cut off the beginning of every prompt
+                        while (running.get() && !sendQueue.offer(queued, 50, java.util.concurrent.TimeUnit.MILLISECONDS)) Unit
+                    } else if (!sendQueue.offer(queued)) {
                         sendQueue.poll()
                         sendQueue.offer(queued)
                         queueDroppedPackets++

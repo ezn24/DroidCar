@@ -599,6 +599,8 @@ object AndroidAutoController {
                 log,
                 canSend = { media?.let { it.ready && (!it.started || it.hasRoom) } == true },
                 onWindowFull = { media?.noteWindowFull() },
+                // A guidance channel that comes up later takes the capture over
+                prompts = if (guidanceThread != null) SystemAudioTap.Prompts.Elsewhere else SystemAudioTap.Prompts.Mixed,
             ) { pcm ->
                 val ch = media ?: return@SystemAudioTap
                 if (!streaming) return@SystemAudioTap
@@ -655,55 +657,71 @@ object AndroidAutoController {
         val cfg = ch.config ?: return
         val rate = cfg.samplingRate.takeIf { it > 0 } ?: 16_000
         val channels = cfg.numberOfChannels.takeIf { it in 1..2 } ?: 1
+        val service = io.github.ezn24.droidcar.shizuku.CarInputClient.service
         val pipe =
             runCatching {
-                io.github.ezn24.droidcar.shizuku.CarInputClient.service
-                    ?.startGuidanceCapture(rate, channels)
+                service?.let {
+                    io.github.ezn24.droidcar.audio.CarPlayGuidance
+                        .startGuidanceCapture(it, rate, channels)
+                }
             }.getOrNull() ?: return log("AA: navigation voice could not be separated, it stays in the media stream")
         log("AA: navigation voice goes to the car's guidance channel ($rate Hz, $channels ch)")
-        guidanceThread =
-            Thread({
-                val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
-                val frame = ByteArray(rate / 50 * channels * 2)
-                var lastVoiceAt = 0L
-                var prompts = 0
-                try {
-                    while (streaming && guidance === ch) {
-                        if (io.github.ezn24.droidcar.audio
-                                .readPcmFrame(input, frame) < 0
-                        ) {
-                            break
-                        }
-                        val now = System.currentTimeMillis()
-                        if (frame.any { it.toInt() != 0 }) {
-                            if (lastVoiceAt == 0L) {
-                                session?.requestAudioFocus(AudioFocusRequestType.AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                                ch.startPlayback()
-                                if (++prompts <= 3) log("AA: navigation prompt -> car guidance channel")
-                            }
-                            lastVoiceAt = now
-                            val buf = ByteArray(frame.size + HEADROOM)
-                            System.arraycopy(frame, 0, buf, HEADROOM, frame.size)
-                            io.github.ezn24.droidcar.audio.AudioGain
-                                .applyGuidance(buf, HEADROOM, frame.size)
-                            ch.sendPcm(buf, HEADROOM, frame.size, System.nanoTime() / 1000)
-                        } else if (lastVoiceAt > 0 && now - lastVoiceAt > GUIDANCE_IDLE_MS) {
-                            endPrompt(ch)
-                            lastVoiceAt = 0L
-                        }
-                    }
-                } catch (_: Throwable) {
-                } finally {
-                    if (lastVoiceAt > 0) endPrompt(ch)
-                    runCatching { input.close() }
-                }
-            }, "aa-guidance").apply {
-                isDaemon = true
-                start()
-            }
+        guidanceThread = relayPrompts(ch, pipe, rate, channels)
     }
 
-    /** Prompt over: stop the guidance stream and give focus back to the music if it plays, else release it. */
+    /** Copies the loopback to the guidance channel; each prompt asks for transient focus and ends after a pause. */
+    private fun relayPrompts(
+        ch: AudioChannel,
+        pipe: android.os.ParcelFileDescriptor,
+        rate: Int,
+        channels: Int,
+    ): Thread =
+        Thread({
+            val input = android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)
+            val frame = ByteArray(rate / 50 * channels * 2)
+            var lastVoiceAt = 0L
+            var prompts = 0
+            try {
+                while (streaming && guidance === ch) {
+                    if (io.github.ezn24.droidcar.audio
+                            .readPcmFrame(input, frame) < 0
+                    ) {
+                        break
+                    }
+                    val now = System.currentTimeMillis()
+                    if (frame.any { it.toInt() != 0 }) {
+                        if (lastVoiceAt == 0L) {
+                            session?.requestAudioFocus(AudioFocusRequestType.AUDIO_FOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                            ch.startPlayback()
+                            if (++prompts <=
+                                3
+                            ) {
+                                log("AA: navigation prompt -> car guidance channel")
+                            }
+                        }
+                        lastVoiceAt = now
+                        val buf = ByteArray(frame.size + HEADROOM)
+                        System.arraycopy(frame, 0, buf, HEADROOM, frame.size)
+                        io.github.ezn24.droidcar.audio.AudioGain
+                            .applyGuidance(buf, HEADROOM, frame.size)
+                        ch.sendPcm(buf, HEADROOM, frame.size, System.nanoTime() / 1000)
+                    } else if (lastVoiceAt > 0 && now - lastVoiceAt > GUIDANCE_IDLE_MS) {
+                        endPrompt(ch)
+                        lastVoiceAt = 0L
+                    }
+                }
+            } catch (error: Throwable) {
+                if (streaming) log("AA: navigation voice relay ended - $error")
+            } finally {
+                if (lastVoiceAt > 0) endPrompt(ch)
+                runCatching { input.close() }
+            }
+        }, "aa-guidance").apply {
+            isDaemon = true
+            start()
+        }
+
+    /** Prompt over: stop its stream and give focus back to the music if it plays, else release it. */
     private fun endPrompt(ch: AudioChannel) {
         runCatching { ch.stopPlayback() }
         val musicPlaying = lastPcmAt > 0 && android.os.SystemClock.elapsedRealtime() - lastPcmAt < AUDIO_IDLE_MS

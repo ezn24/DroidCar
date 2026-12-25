@@ -5,21 +5,38 @@ package io.github.ezn24.droidcar.audio
  * Delivers 16-bit little-endian interleaved frames of [frameMs]; all-zero frames are skipped so a receiver's media
  * stream can idle while nothing plays.
  */
-class SystemAudioTap(
+internal class SystemAudioTap(
     private val sampleRate: Int,
     private val channels: Int,
     private val log: (String) -> Unit,
     private val frameMs: Int = 20,
     private val canSend: () -> Boolean = { true },
     private val onWindowFull: () -> Unit = {},
+    private val prompts: Prompts = Prompts.Mixed,
+    private val replies: CarLane? = null,
     private val onPcm: (ByteArray) -> Unit,
 ) {
+    /** Where navigation voice and notification sounds go in this protocol. */
+    sealed interface Prompts {
+        /** No channel for them: into the media stream. Only separated when the user wants notifications in the car. */
+        data object Mixed : Prompts
+
+        /** The controller reads them itself. */
+        data object Elsewhere : Prompts
+
+        /** The car's own channel, see [PhoneSoundMix.Relay]. */
+        class Lane(
+            val lane: CarLane,
+        ) : Prompts
+    }
+
     @Volatile private var thread: Thread? = null
 
     @Volatile private var running = false
 
     @Volatile private var capture: AudioCaptureRecovery? = null
     private val pacer = AudioFramePacer(frameMs, log)
+    private var relays = emptyList<PhoneSoundMix.Relay>()
 
     @Synchronized
     fun start(): Boolean {
@@ -27,9 +44,20 @@ class SystemAudioTap(
         val input = AudioCaptureRecovery.start(sampleRate, channels, log) ?: return false
         capture = input
         running = true
-        AssistantAudio.attach(this, sampleRate, log)
+        AssistantAudio.attach(this, sampleRate, log, replies)
         io.github.ezn24.droidcar.call.CallWatch
             .start(this)
+        PhoneSoundMix.attach(this, sampleRate)
+        relays =
+            listOfNotNull(
+                PhoneSoundMix.Relay(PhoneSoundMix.Kind.RINGTONE, log),
+                when (prompts) {
+                    is Prompts.Lane -> PhoneSoundMix.Relay(PhoneSoundMix.Kind.PROMPT, log, prompts.lane)
+                    Prompts.Mixed ->
+                        PhoneSoundMix.Relay(PhoneSoundMix.Kind.PROMPT, log).takeIf { CarPlayGuidance.notificationsWanted() }
+                    Prompts.Elsewhere -> null
+                },
+            ).filter { it.start() }
         pacer.start(canSend = canSend, onWindowFull = onWindowFull) deliver@{
             if (!running || capture !== input) return@deliver false
             try {
@@ -50,6 +78,7 @@ class SystemAudioTap(
                         if (input.read(frame) < 0) break
                         AudioGain.applyMedia(frame, 0, frame.size)
                         AssistantAudio.mixMedia(this, frame)
+                        PhoneSoundMix.mixMedia(this, frame, channels)
                         if (frame.any { it.toInt() != 0 }) {
                             pacer.submit(frame.copyOf())
                             sent++
@@ -83,6 +112,9 @@ class SystemAudioTap(
         AssistantAudio.detach(this)
         io.github.ezn24.droidcar.call.CallWatch
             .stop(this)
+        relays.forEach { it.stop() }
+        relays = emptyList()
+        PhoneSoundMix.detach(this)
         thread?.interrupt()
         thread = null
         pacer.stop()

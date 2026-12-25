@@ -395,6 +395,21 @@ object DisplayPrefs {
             }
     }
 
+    /** Notification sounds play in the car with the navigation voice (the music is lowered for each). Next connection. */
+    fun carNotificationSounds(context: Context): Boolean =
+        context
+            .getSharedPreferences("settings", Context.MODE_PRIVATE)
+            .getBoolean("carNotificationSounds", false)
+
+    fun setCarNotificationSounds(
+        context: Context,
+        enabled: Boolean,
+    ) = context
+        .getSharedPreferences("settings", Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean("carNotificationSounds", enabled)
+        .apply()
+
     fun setMutePhoneAudio(
         context: Context,
         enabled: Boolean,

@@ -233,7 +233,10 @@ object CarMicController {
                 ?.key
         }
 
-    private fun refusedBefore(): Boolean {
+    /** A voice or call stream is up in the car. */
+    internal fun streamUp(): Boolean = active != null
+
+    internal fun refusedBefore(): Boolean {
         val key = refusalKey() ?: return false
         return refusalPrefs()?.getInt(key, 0) == io.github.ezn24.droidcar.BuildConfig.VERSION_CODE
     }
@@ -360,6 +363,7 @@ object CarMicController {
                 socket.close()
                 return false
             }
+        CarPlayGuidance.yieldMainAudio()
         val info = client.runMicStream(bound.sharedSecret, format, socket.localPort)
         if (info == null) {
             if (client.micStreamRefused) rememberRefusal()

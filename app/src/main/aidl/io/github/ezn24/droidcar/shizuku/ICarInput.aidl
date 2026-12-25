@@ -188,4 +188,10 @@ interface ICarInput {
     void setCarAudioApps(in int[] uids);
     // Apps that will probably play on the phone: kept on its speaker before they start (see setCarAudioApps).
     void setPhoneAudioApps(in int[] uids);
+    // Ringtones and alarms taken out of the phone's output, s16le (appended last): played by the car only, not by the
+    // phone speaker as well. Ended by the stop call or by closing the pipe.
+    ParcelFileDescriptor startRingtoneCapture(int sampleRate, int channels);
+    void stopRingtoneCapture();
+    // Notification sounds join the navigation voice from the next startGuidanceCapture on.
+    void setNotificationsWithGuidance(boolean enabled);
 }

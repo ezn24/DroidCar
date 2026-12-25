@@ -1683,6 +1683,9 @@ object SessionController {
         // [currentClient] stays set until the end: VideoSender.onEnded does the end-of-session cleanup only for it.
         io.github.ezn24.droidcar.audio.CarMicController
             .detach("session retired")
+        carGuidance?.stop(endedByCar = false)
+        carGuidance = null
+        stopCarRingtone(endedByCar = false)
         videoSender?.expectStop()
         val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
         currentClient?.let { old ->
@@ -2891,6 +2894,8 @@ object SessionController {
                 if (projection == null) requestProjectionFallback(context)
                 false
             } else {
+                startCarGuidance(client, sharedSecret, host)
+                startCarRingtone(client, sharedSecret, host)
                 true
             }
         } catch (error: Exception) {
@@ -4219,6 +4224,11 @@ object SessionController {
                                                 // Audio teardown attribution: audio was started but the link was torn down soon after -> record that tier
                                                 // as incompatible, and the next connection switches tier automatically (see attributeAudioTeardown).
                                                 attributeAudioTeardown()
+                                                if (currentClient === client) {
+                                                    carGuidance?.stop(endedByCar = byPeer)
+                                                    carGuidance = null
+                                                    stopCarRingtone(endedByCar = byPeer)
+                                                }
                                                 val endedAudio = audioSender
                                                 if (currentClient === client && endedAudio != null) {
                                                     audioSender = null
@@ -4538,6 +4548,116 @@ object SessionController {
     /** Last siriAction of the head unit's voice key (a press may come as 1 + 3 without a 2, see requestSiri). */
     @Volatile
     private var lastSiriAction: Int? = null
+
+    /** Navigation prompts on the car's navigation stream (type 101) while CarPlay media audio runs. */
+    @Volatile private var carGuidance: io.github.ezn24.droidcar.audio.CarPlayGuidance? = null
+
+    /**
+     * Navigation voice on its own stream when the car offers one and the Shizuku service can separate it; Android
+     * Auto does the same on its guidance channel. Not for wireless adapters (a box only relays one audio path).
+     */
+    private fun startCarGuidance(
+        client: AirPlayClient,
+        sharedSecret: ByteArray,
+        host: String,
+    ) {
+        // Cars that take RECORD once (iDrive 6, Magic-Car-Link) get no stream that joins later
+        if (carGuidance != null) return
+        if (AdapterMode.active || client.oneRecord) return startPromptMix(client)
+        if (io.github.ezn24.droidcar.audio.CarPlayGuidance
+                .refusedBefore()
+        ) {
+            appendLog("GUIDANCE: this car refused the navigation stream before - prompts stay in the media stream")
+            return startPromptMix(client)
+        }
+        val profile =
+            client.guidanceProfile() ?: run {
+                appendLog("GUIDANCE: the car lists no navigation stream (type 101) - prompts stay in the media stream")
+                return startPromptMix(client)
+            }
+        Bg.run("carplay-guidance") {
+            val g =
+                io.github.ezn24.droidcar.audio
+                    .CarPlayGuidance(client, sharedSecret, host, profile) { line -> appendLog(line) }
+            if (currentClient === client && g.start()) {
+                carGuidance = g
+                // The session may have been retired while the capture started
+                if (currentClient !== client) g.stop(endedByCar = false)
+            }
+        }
+    }
+
+    private var carRingtone: io.github.ezn24.droidcar.audio.CarPlayGuidance? = null
+    private var ringtoneRelay: io.github.ezn24.droidcar.audio.PhoneSoundMix.Relay? = null
+    private var promptRelay: io.github.ezn24.droidcar.audio.PhoneSoundMix.Relay? = null
+    private val ringtoneLock = Any()
+
+    /**
+     * Ringtones play in the car only: on its alert channel, or in the media stream where that one is not to be had: not
+     * offered, refused before (or the microphone, a stream of the same type), a car that takes RECORD once, or media that
+     * is type 100 itself.
+     */
+    private fun startCarRingtone(
+        client: AirPlayClient,
+        sharedSecret: ByteArray,
+        host: String,
+    ) {
+        val lane = io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane.RINGTONE
+        val ownStream =
+            !AdapterMode.active &&
+                !client.oneRecord &&
+                !client.micStreamRefused &&
+                activeAudioProfile?.streamType != lane.streamType &&
+                !io.github.ezn24.droidcar.audio.CarMicController
+                    .refusedBefore() &&
+                !io.github.ezn24.droidcar.audio.CarPlayGuidance
+                    .refusedBefore(lane)
+        val profile = if (ownStream) client.guidanceProfile(lane) else null
+        Bg.run("carplay-ringtone") {
+            synchronized(ringtoneLock) {
+                if (currentClient !== client || carRingtone != null || ringtoneRelay != null) return@run
+                if (profile != null) {
+                    carRingtone =
+                        io.github.ezn24.droidcar.audio
+                            .CarPlayGuidance(client, sharedSecret, host, profile, lane) { line -> appendLog(line) }
+                            .takeIf { it.start() }
+                } else {
+                    ringtoneRelay =
+                        io.github.ezn24.droidcar.audio.PhoneSoundMix
+                            .Relay(io.github.ezn24.droidcar.audio.PhoneSoundMix.Kind.RINGTONE, { line -> appendLog(line) })
+                            .takeIf { it.start() }
+                }
+            }
+        }
+    }
+
+    private fun stopCarRingtone(endedByCar: Boolean) =
+        synchronized(ringtoneLock) {
+            carRingtone?.stop(endedByCar)
+            carRingtone = null
+            ringtoneRelay?.stop()
+            ringtoneRelay = null
+            promptRelay?.stop()
+            promptRelay = null
+        }
+
+    /** No navigation stream in this car: notification sounds the user wants there go into the media stream, as prompts do. */
+    private fun startPromptMix(client: AirPlayClient) {
+        if (!io.github.ezn24.droidcar.audio.CarPlayGuidance
+                .notificationsWanted()
+        ) {
+            return
+        }
+        Bg.run("carplay-prompt-mix") {
+            synchronized(ringtoneLock) {
+                if (currentClient !== client || promptRelay != null) return@run
+                promptRelay =
+                    io.github.ezn24.droidcar.audio.PhoneSoundMix
+                        .Relay(io.github.ezn24.droidcar.audio.PhoneSoundMix.Kind.PROMPT, { line -> appendLog(line) })
+                        .takeIf { it.start() }
+            }
+        }
+    }
 
     /** The last TEARDOWN started from the UI thread, see [awaitTeardown]. */
     @Volatile private var teardownDone: java.util.concurrent.CountDownLatch? = null
