@@ -1316,7 +1316,7 @@ object SessionController {
         io.github.ezn24.droidcar.util.SessionHooks
             .onDisconnected(context)
         pendingEndpointUpdate = null
-        retireSession()
+        retireSession(forGood = true)
         // The BT control session is retired only here (user terminal state); closing the socket makes the keep-alive read loop exit at once:
         // otherwise it blocks until the peer times out (~24s measured) and after a user cancel the hero card keeps spinning.
         // It must never be dropped during pairing - DiPlay sees RFCOMM drop before the tunnel iAP2 is ready, judges
@@ -1332,6 +1332,8 @@ object SessionController {
         bluetoothClient?.stop()
         ctrlAdvertiser?.stop()
         endpointBrowser?.stop()
+        // The car's TEARDOWN must leave before its Wi-Fi goes (issue #14); bounded: teardownSession gives up after 800 ms
+        awaitTeardown()
         wifiConnector?.release()
         hotspotProfile = null
         boundCarSsid = null
@@ -1595,9 +1597,34 @@ object SessionController {
     }
 
     /** Fully retire the previous session before it ends / a new cycle starts (a leaked old pipeline accumulates encoders/virtual displays and eventually fails dequeueBuffer -19). */
-    fun retireSession() {
+    fun retireSession(forGood: Boolean = false) {
+        // Tell the head unit the session is over first, while video, audio and the car's Wi-Fi are still up
+        // (AirPlayClient.teardownSession, bounded to <1 s). The VW3263 of issue #14 rebooted when the stream was stopped:
+        // the TEARDOWN went out 0.5 s after the hotspot had already been forgotten and never arrived. From the UI thread
+        // the network I/O goes to the background and [disconnect] waits for it before dropping Wi-Fi; on a pairing thread
+        // it runs inline so the old connection is fully closed before the next round connects to the same port.
+        // [currentClient] stays set until the end: VideoSender.onEnded does the end-of-session cleanup only for it.
         io.github.ezn24.droidcar.audio.CarMicController
             .detach("session retired")
+        videoSender?.expectStop()
+        val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        currentClient?.let { old ->
+            old.cancelled = true
+            if (onMain) {
+                val done = java.util.concurrent.CountDownLatch(1)
+                teardownDone = done
+                Bg.run("airplay-teardown") {
+                    try {
+                        old.teardownSession(forGood = forGood)
+                    } finally {
+                        done.countDown()
+                    }
+                    old.release()
+                }
+            } else {
+                old.teardownSession(forGood = forGood)
+            }
+        }
         stopAltScreen()
         videoSender?.stop()
         videoSender = null
@@ -1612,21 +1639,7 @@ object SessionController {
         TouchRouter
             .reset()
         CarNetwork.resetSession()
-        currentClient?.let { old ->
-            old.cancelled = true
-            // Tell the head unit the session is over before closing (AirPlayClient.teardownSession, bounded to <1 s).
-            // From the UI thread the network I/O goes to the background; on a pairing thread it runs inline so the old
-            // connection is fully closed before the next round connects to the same port.
-            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-                Bg.run("airplay-teardown") {
-                    old.teardownSession()
-                    old.release()
-                }
-            } else {
-                old.teardownSession()
-                old.release()
-            }
-        }
+        if (!onMain) currentClient?.release()
         currentClient = null
         // Note: the BT control session must never be detached here. This method also runs at the start of every pairing round,
         // and DiPlay, on seeing RFCOMM drop before the WiFi tunnel is ready, judges bring-up failed and
@@ -2238,6 +2251,7 @@ object SessionController {
         // connection to port 7000 went out on the home network for minutes
         if (boundCarSsid == ssid) boundCarSsid = null
         Bg.run("wifi-fallback-cleanup") {
+            awaitTeardown()
             // forget-network accepts only a netId (the old code passed the SSID, the command failed and the hotspot stayed in the system)
             val ids = savedNetworkIds(ssid)
             val ok = ids.isNotEmpty() && ids.all { Shell.exec("cmd wifi forget-network $it", 5_000L).ok }
@@ -4447,6 +4461,22 @@ object SessionController {
     /** Last siriAction of the head unit's voice key (a press may come as 1 + 3 without a 2, see requestSiri). */
     @Volatile
     private var lastSiriAction: Int? = null
+
+    /** The last TEARDOWN started from the UI thread, see [awaitTeardown]. */
+    @Volatile private var teardownDone: java.util.concurrent.CountDownLatch? = null
+
+    /**
+     * The car's TEARDOWN must leave before its Wi-Fi goes (issue #14). Both ways out take the hotspot down: [disconnect]
+     * and the end of the video stream. Bounded: teardownSession gives up after 1.1 s; at once when none is in flight.
+     */
+    private fun awaitTeardown() {
+        val done = teardownDone ?: return
+        if (!done.await(TEARDOWN_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            appendLog("AIRPLAY: session TEARDOWN still running, dropping the car's Wi-Fi anyway")
+        }
+    }
+
+    private const val TEARDOWN_WAIT_MS = 1_300L
 
     @Volatile
     private var iapEventMessageCount = 0

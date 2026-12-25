@@ -496,9 +496,14 @@ class AirPlayClient(
      * Sent only when a session-level SETUP succeeded on this connection, and bounded by [timeoutMillis] so a head unit
      * that has already gone away cannot stall shutdown. Network I/O: never call on the main thread.
      */
-    fun teardownSession(timeoutMillis: Int = TEARDOWN_TIMEOUT_MS): Boolean {
+    fun teardownSession(
+        timeoutMillis: Int = TEARDOWN_TIMEOUT_MS,
+        /** The connection ends for good (not a rebuild on the same hotspot): see [giveScreenBack]. */
+        forGood: Boolean = false,
+    ): Boolean {
         if (!sessionSetUp || socket?.isClosed != false) return false
         sessionSetUp = false
+        if (forGood && modesAsserted && TunnelPolicy.returnsScreenFirst("$headUnit ${receiverIdentity()}")) giveScreenBack()
         return try {
             val (statusLine, _) =
                 request(
@@ -514,6 +519,29 @@ class AirPlayClient(
             log("AIRPLAY: session TEARDOWN not answered - ${error.message}")
             false
         }
+    }
+
+    /**
+     * Declares screen and main audio the car's, permanently, before the TEARDOWN. HyperCar's fix for the Audi A4L MIB3 that
+     * kept a black CarPlay page after a stop and refused the next connection (fw867/hypercar#397, #427: "exits cleanly,
+     * reconnects normally" from 0.1.0.713 on, two owners' reports). The VW3263 of issue #14 is of the same platform.
+     */
+    private fun giveScreenBack() {
+        modes = modes.givenBack(android.os.SystemClock.uptimeMillis())
+        val ok =
+            try {
+                request(
+                    "POST",
+                    "/command",
+                    BinaryPlist.encode(linkedMapOf("type" to "modesChanged", "params" to modes.toParams())),
+                    timeoutMillis = GIVE_BACK_TIMEOUT_MS,
+                    contentType = "application/x-apple-binary-plist",
+                ).first.contains("200")
+            } catch (error: IOException) {
+                log("AIRPLAY: screen not given back before the end - ${error.message}")
+                false
+            }
+        log("AIRPLAY: screen and sound given back to the car before the end ok=$ok")
     }
 
     /** [close] plus the per-client timing service: for a client that will not be reconnected again. */
@@ -2222,6 +2250,7 @@ class AirPlayClient(
          * away must not hold up the next round (retireSession also runs at the start of every pairing round).
          */
         private const val TEARDOWN_TIMEOUT_MS = 800
+        private const val GIVE_BACK_TIMEOUT_MS = 300
 
         /** Sentinel status line delivered to waiters when the reader thread ends / the connection closes (not a real RTSP reply). */
         private const val RTSP_CLOSED_MARK = "__closed__"

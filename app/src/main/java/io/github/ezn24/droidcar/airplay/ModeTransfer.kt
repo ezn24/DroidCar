@@ -95,6 +95,12 @@ internal data class CarModes(
         )
     }
 
+    /** Everything back to the car, nothing of the phone's left: the last modesChanged of a session. */
+    fun givenBack(now: Long): CarModes {
+        val car = ScreenOwnership(carOwns = true, since = now)
+        return CarModes(screen = car, audio = car)
+    }
+
     private companion object {
         const val SPEECH = 1
         const val CALL = 2

@@ -331,6 +331,14 @@ class VideoSender(
         stopInternal()
     }
 
+    /**
+     * [stop] follows: the receiver may close the data port first, because it is being told now that the session ends
+     * (TEARDOWN). Without this the closed port counts as "the car hung up" and takes the next round down with it.
+     */
+    fun expectStop() {
+        stopRequested = true
+    }
+
     private fun stopInternal() {
         running.set(false)
         runCatching { encoder?.stop() }

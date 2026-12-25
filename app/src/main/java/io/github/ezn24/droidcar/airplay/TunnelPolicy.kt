@@ -55,6 +55,13 @@ object TunnelPolicy {
 
     private fun fragile(sourceVersion: String?) = sourceVersion?.startsWith("475.") == true
 
+    /**
+     * Whether the screen and the sound are given back to the car before the last TEARDOWN ([AirPlayClient.teardownSession]).
+     * Audi and Volkswagen group units (MIB3): without it an Audi A4L stayed on a black CarPlay page with its Bluetooth
+     * taken and could not be connected again until the head unit was restarted.
+     */
+    fun returnsScreenFirst(identity: String) = isVw(identity) || AUDI.any { identity.contains(it, ignoreCase = true) }
+
     fun isVw(identity: String) = identity.contains("volkswagen", ignoreCase = true) || VW_MODEL.containsMatchIn(identity)
 
     /** The models report VW3260_, VW4131, VW4211 ...; the manufacturer may be somebody else (Toppower). */
