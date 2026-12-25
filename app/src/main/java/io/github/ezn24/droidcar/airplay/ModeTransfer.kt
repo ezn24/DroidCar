@@ -49,6 +49,12 @@ internal data class CarModes(
     val audio: ScreenOwnership = ScreenOwnership(),
     /** The car's own speech session (-1 none, 1 speaking, 2 recognising), phone call and route guidance. */
     val speech: Long = NO_SPEECH,
+    /**
+     * The phone's own assistant (-1 none, 1 speaking, 2 recognising), declared as speech owned by the phone as an iPhone
+     * does for Siri (Apple's reference receiver reads appStateID 1 with entity and speechMode). See
+     * [io.github.ezn24.droidcar.airplay.AirPlayClient.setPhoneSpeech].
+     */
+    val phoneSpeech: Long = NO_SPEECH,
     val call: Boolean = false,
     val guidance: Boolean = false,
 ) {
@@ -74,7 +80,18 @@ internal data class CarModes(
         fun app(
             id: Int,
             car: Boolean,
-        ) = linkedMapOf<String, Any?>("appStateID" to id.toLong(), "entity" to if (car) 2L else 0L)
+            phone: Boolean = false,
+        ) = linkedMapOf<String, Any?>(
+            "appStateID" to id.toLong(),
+            "entity" to
+                if (car) {
+                    2L
+                } else if (phone) {
+                    1L
+                } else {
+                    0L
+                },
+        )
 
         fun resource(
             id: Int,
@@ -89,7 +106,11 @@ internal data class CarModes(
                 listOf(
                     app(CALL, call),
                     app(GUIDANCE, guidance),
-                    app(SPEECH, speech > 0).apply { put("speechMode", if (speech > 0) speech else NO_SPEECH) },
+                    if (phoneSpeech > 0) {
+                        app(SPEECH, car = false, phone = true).apply { put("speechMode", phoneSpeech) }
+                    } else {
+                        app(SPEECH, speech > 0).apply { put("speechMode", if (speech > 0) speech else NO_SPEECH) }
+                    },
                 ),
             "resources" to listOf(resource(ModeTransfer.MAIN_SCREEN, screen), resource(ModeTransfer.MAIN_AUDIO, audio)),
         )

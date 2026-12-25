@@ -1587,6 +1587,16 @@ object VirtualLauncher {
             }
     }
 
+    internal fun showAssistantNote(note: io.github.ezn24.droidcar.assist.AssistantNote) {
+        composer?.assistantNote =
+            if (appAreaWidth > 0 && appAreaHeight > 0) {
+                io.github.ezn24.droidcar.assist.AssistantNoteCard
+                    .card(note, appLeftPx, appRightPx, appAreaHeight, dockOnRight)
+            } else {
+                null
+            }
+    }
+
     internal fun holdAssistantBackground(moved: Boolean) {
         composer?.holdAssistantBackground(moved)
     }

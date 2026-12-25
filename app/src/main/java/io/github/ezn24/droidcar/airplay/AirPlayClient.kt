@@ -763,6 +763,27 @@ class AirPlayClient(
             }
         }
 
+    /**
+     * The phone's assistant listens (2) or speaks (1), or neither (-1): told to the car in modesChanged, as an iPhone does
+     * for Siri, so the car can lower its own sound and knows the microphone is in use (2026-12-22; before, DroidCar
+     * never declared it, so for the car nothing happened while Gemini listened). Sent only once modes were asserted.
+     */
+    fun setPhoneSpeech(mode: Long) {
+        if (modes.phoneSpeech == mode) return
+        modes = modes.copy(phoneSpeech = mode)
+        if (!modesAsserted) return
+        adapterUiTx.execute {
+            val ok = postModes(modes)
+            log(
+                "ASSIST: speech ${when (mode) {
+                    2L -> "recognizing"
+                    1L -> "speaking"
+                    else -> "none"
+                }} told to the car ok=$ok",
+            )
+        }
+    }
+
     /** Video pause / resume for cars that bring CarPlay back when frames arrive ([HeadUnitProfile.pausesVideoWithCarScreen]). */
     @Volatile
     var onCarHoldsScreen: ((Boolean) -> Unit)? = null

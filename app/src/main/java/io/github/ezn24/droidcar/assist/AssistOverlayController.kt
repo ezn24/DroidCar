@@ -28,7 +28,8 @@ object AssistOverlayController {
     @Volatile private var micActive = false
 
     @Volatile private var mode = AssistantMode.OFF
-    private var windowVisible = false
+
+    @Volatile private var windowVisible = false
     private var lastActivity = 0L
 
     @Volatile private var cancelled = false
@@ -38,19 +39,185 @@ object AssistOverlayController {
 
     private fun publish() {
         val now = android.os.SystemClock.uptimeMillis()
-        val phase = if (cancelled) AssistantPhase.IDLE else assistantPhase(now < requestedUntil, micActive, windowVisible)
+        val listening = called(now)
+        val phase =
+            if (cancelled) {
+                AssistantPhase.IDLE
+            } else {
+                assistantPhase(now < maxOf(requestedUntil, reopeningUntil), listening, windowVisible)
+            }
         if (mode == AssistantMode.GLOW) VirtualLauncher.setAssistantPhase(phase)
+        // The car hears of it too (CarPlay modesChanged speech): listening = recognising, the reply = speaking
+        val speech =
+            when (phase) {
+                AssistantPhase.LISTENING -> 2L
+                // A visible window is not speech (it shows before listening starts): only a reply actually heard is
+                AssistantPhase.ACTIVE -> if (AssistantAudio.speakingRecently()) 1L else -1L
+                else -> -1L
+            }
+        io.github.ezn24.droidcar.SessionController.currentClient
+            ?.setPhoneSpeech(speech)
+        showNote(now, listening)
         VirtualLauncher.showAssistantCancel(!cancelled && (isOnCar() || (mode == AssistantMode.GLOW && phase != AssistantPhase.IDLE)))
+    }
+
+    /** This question was started by a hotword, on the phone's own microphone. */
+    private var onPhoneMic = false
+    private val turn = AssistantTurn()
+
+    /**
+     * The system is in its assistant conversation mode, which Gemini sets 0.13 to 0.3 s after a real "OK Google" and never
+     * for a rejected one (S24, Android 17, 2026-12-25): known at once, where the window took over a second. Phones
+     * without that mode go by the window and the time.
+     */
+    @Volatile private var conversation = false
+    private var modeListener: android.media.AudioManager.OnModeChangedListener? = null
+    private var audio: android.media.AudioManager? = null
+
+    private fun watchMode(
+        context: Context,
+        h: Handler,
+    ) {
+        val wanted =
+            runCatching { android.media.AudioManager::class.java.getField("MODE_ASSISTANT_CONVERSATION").getInt(null) }
+                .getOrDefault(MODE_ASSISTANT_CONVERSATION)
+        val manager = context.getSystemService(android.media.AudioManager::class.java) ?: return
+        val listener =
+            android.media.AudioManager.OnModeChangedListener { mode ->
+                if (handler !== h) return@OnModeChangedListener
+                val on = mode == wanted
+                if (on == conversation) return@OnModeChangedListener
+                conversation = on
+                conversationKnown = true
+                log("ASSIST: conversation mode=$on")
+                if (on) checkInternet(context, h)
+                h.removeCallbacks(micWatch)
+                h.post(micWatch)
+            }
+        runCatching { manager.addOnModeChangedListener({ h.post(it) }, listener) }
+            .onSuccess {
+                audio = manager
+                modeListener = listener
+            }.onFailure { log("ASSIST: conversation mode cannot be watched: $it") }
+    }
+
+    /** This phone has told of a conversation before, so its end can be believed. */
+    private var conversationKnown = false
+
+    @Volatile private var offline = false
+
+    /**
+     * Gemini works on Google's servers, and the phone goes on trusting a hotspot whose internet has just gone: in the
+     * owner's test of 2026-12-25 both questions asked in such a gap (18 to 20 s each, five in four minutes) got no answer
+     * and both asked outside one did. Told by an icon, as Gemini only chimes.
+     */
+    private fun checkInternet(
+        context: Context,
+        h: Handler,
+    ) {
+        Bg.run("assist-internet") {
+            // The default network, as Gemini uses it: this process is bound to the car's hotspot
+            val network = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork
+            val reached =
+                runCatching {
+                    val c = network!!.openConnection(java.net.URL(INTERNET_CHECK)) as java.net.HttpURLConnection
+                    c.connectTimeout = INTERNET_CHECK_MS
+                    c.readTimeout = INTERNET_CHECK_MS
+                    c.useCaches = false
+                    try {
+                        c.responseCode
+                    } finally {
+                        c.disconnect()
+                    }
+                }.isSuccess
+            h.post {
+                if (handler !== h || offline == !reached) return@post
+                offline = !reached
+                log("ASSIST: internet ${if (reached) "reached" else "not reached, Gemini cannot answer"}")
+                publish()
+            }
+        }
+    }
+
+    private fun unwatchMode() {
+        offline = false
+        modeListener?.let { l -> runCatching { audio?.removeOnModeChangedListener(l) } }
+        modeListener = null
+        audio = null
+        conversation = false
+    }
+
+    /** When the microphone went on, and whether the assistant's window was seen since. */
+    private var micSince = 0L
+    private var windowSeen = false
+
+    /**
+     * The assistant really listens. The phone checks everything that sounds like "OK Google" for about a second with the
+     * same microphone use and mostly drops it: glow, icon and music pause came up although nobody had called (owner,
+     * 2026-12-25; 0.9 to 1.4 s on the S24, without a window).
+     */
+    private fun called(now: Long) = micActive && (conversation || windowSeen || ownRequest(now) || now - micSince >= HOTWORD_CHECK_MS)
+
+    /** The car's voice key (or the reopening after a hotword) asked for this microphone. */
+    private fun ownRequest(now: Long) = pendingMic?.let { !it.hotword && now < it.deadline } == true
+
+    private var shownNote = AssistantNote.NONE
+
+    /** Glow mode only: the native window says it itself. */
+    private fun showNote(
+        now: Long,
+        listening: Boolean,
+    ) {
+        val request = pendingMic?.takeIf { now < it.deadline && !it.served && !it.hotword }
+        if (request != null && micActive) request.served = true
+        val switching = request != null && !request.served && request.tappedAt == 0L
+        // Between our tap and the microphone's start
+        val starting =
+            !micActive && request != null && !request.served && request.tappedAt > 0L && now - request.tappedAt < TAP_TO_LISTEN_MS
+        // "OK Google" with a car microphone: what is said before it is opened again there is lost
+        // (or not checked yet: that takes a shell command of up to a second, and the wait icon has to come first)
+        val unchecked = micActive && !handoffChecked && now >= skipHandoffUntil
+        val toReopen = (unchecked || pendingMic?.let { it.hotword && now < it.deadline } == true) && carMicAvailable()
+        val opening = !micActive && !windowVisible && now < requestedUntil
+        val note =
+            if (mode != AssistantMode.GLOW || cancelled) {
+                turn.reset()
+                AssistantNote.NONE
+            } else {
+                turn.next(
+                    AssistantTurn.Signals(
+                        preparing = switching || starting || opening || now < reopeningUntil || (listening && toReopen),
+                        listening = listening,
+                        // While the conversation goes on, sound after listening is the reply; the chime that ends one
+                        // without an answer comes just after it is closed
+                        replying = AssistantAudio.talkingRecently() || (conversation && AssistantAudio.soundingRecently()),
+                        over = conversationKnown && !conversation,
+                        offline = offline,
+                        micAt = if (onPhoneMic) 0L else VoiceLevel.micAt,
+                        voiceAt = if (onPhoneMic) 0L else VoiceLevel.voiceAt,
+                    ),
+                    now,
+                )
+            }
+        if (note == shownNote) return
+        shownNote = note
+        log("ASSIST: note $note")
+        VirtualLauncher.showAssistantNote(note)
     }
 
     private class MicRequest(
         val hotword: Boolean,
         val deadline: Long,
     ) {
-        var idleChecks = 0
         var lookups = 0
         var scheduled = false
         var task = -1
+
+        /** Voice key: when the button was pressed to start listening on the car's microphone. */
+        @Volatile var tappedAt = 0L
+
+        /** The microphone it asked for is on. */
+        var served = false
     }
 
     @Volatile private var pendingMic: MicRequest? = null
@@ -67,12 +234,17 @@ object AssistOverlayController {
     private fun tryHotwordHandoff() {
         val now = android.os.SystemClock.uptimeMillis()
         if (mode == AssistantMode.OFF || handoffChecked || cancelled || !micActive || now < skipHandoffUntil) return
-        if (!carMicReady() || io.github.ezn24.droidcar.call.CallState.current != null) return
+        if (io.github.ezn24.droidcar.call.CallState.current != null) return
         handoffChecked = true
-        if (hotwordActive() != true || cancelled || handler?.looper != android.os.Looper.myLooper()) return
+        val hotword =
+            hotwordActive() ?: hotwordOnlyRecording(runCatching { CarInputClient.service?.recorderRoutes() }.getOrNull())
+        if (hotword != true) log("ASSIST: left where it opened, not a hotword (check=$hotword)")
+        if (hotword != true || cancelled || handler?.looper != android.os.Looper.myLooper()) return
         if (runCatching { CarInputClient.service?.isAssistantListening() }.getOrNull() != true) return
         skipHandoffUntil = now + 6000L
-        pendingMic = MicRequest(true, now + 6000L)
+        // See [prepareMic]: opened again on the car's microphone, or left alone on the phone's
+        onPhoneMic = true
+        pendingMic = MicRequest(true, now + HOTWORD_WINDOW_MS)
         beginPolling()
     }
 
@@ -81,14 +253,22 @@ object AssistOverlayController {
             !cancelled &&
             handler?.looper == android.os.Looper.myLooper() &&
             android.os.SystemClock.uptimeMillis() < request.deadline &&
-            io.github.ezn24.droidcar.call.CallState.current == null &&
-            (!request.hotword || carMicReady())
+            io.github.ezn24.droidcar.call.CallState.current == null
 
     private fun prepareMic(window: AssistWindow) {
         val request = pendingMic ?: return
         if (request.scheduled || !window.visible || !window.googleOverlay || window.taskId < 0 || !validRequest(request)) return
         if (request.task >= 0 && request.task != window.taskId) return
         request.task = window.taskId
+        if (request.hotword) {
+            if (carMicAvailable()) {
+                pendingMic = null
+                reopenOnCarMic(window.taskId)
+                return
+            }
+            // Nothing of ours touches it while it listens; its window moves to the car afterwards
+            if (micActive && window.displayId == 0) return
+        }
         val display = VirtualLauncher.ensureAssistDisplay()
         if (display <= 0 || !validRequest(request)) return
         if (window.displayId != display) {
@@ -102,43 +282,68 @@ object AssistOverlayController {
         scheduleMic(request, display)
     }
 
+    private fun carMicAvailable() =
+        CarMicController.available() ||
+            io.github.ezn24.droidcar.aa.AndroidAutoController
+                .micReady()
+
+    /** Until this uptime the hotword's question is being opened again: talking now would be lost. */
+    @Volatile private var reopeningUntil = 0L
+
+    /**
+     * "OK Google" listens on the phone's microphone and cannot be given the car's. Pressing its button to stop and again
+     * to start failed 4 times of 8 (the button was gone), while the car's voice key reached the car's microphone 7 times
+     * of 7 (S24 + ChairPlay, 2026-12-24 / 25). So the hotword's window is closed and the assistant opened as by that key.
+     */
+    private fun reopenOnCarMic(task: Int) {
+        val h = handler ?: return
+        log("ASSIST: hotword question -> opening the assistant again on the car's microphone")
+        reopeningUntil = android.os.SystemClock.uptimeMillis() + REOPEN_MS
+        // Not our own reopening taken for the next hotword
+        handoffChecked = true
+        publish()
+        Bg.run("assist-reopen") {
+            removeTask(task)
+            val giveUpAt = android.os.SystemClock.uptimeMillis() + 1_200L
+            while (android.os.SystemClock.uptimeMillis() < giveUpAt &&
+                runCatching { CarInputClient.service?.isAssistantListening() }.getOrNull() == true
+            ) {
+                Thread.sleep(60)
+            }
+            if (handler === h && !cancelled) CarMicController.summonAssistant()
+            reopeningUntil = 0L
+        }
+    }
+
     private fun scheduleMic(
         request: MicRequest,
         display: Int,
     ) {
         request.scheduled = true
+        if (request.hotword) {
+            log("ASSIST: hotword question goes on, only its window is on the car")
+            return
+        }
         // 200 ms, then up to MIC_LOOKUPS lookups 150 ms apart while Gemini lays its bar out. A single lookup after a
         // fixed 450 ms gave up for good when the button was not there yet, and with the two dumps it took ~0.8 s from
         // the window reaching the car to the tap (ChairPlay, 2026-12-16).
-        handler?.postDelayed({ tapMic(request, display, stopping = request.hotword) }, 200L)
+        handler?.postDelayed({ tapMic(request, display) }, 200L)
     }
 
     private fun lookAgain(
         request: MicRequest,
         display: Int,
-        stopping: Boolean,
     ): Boolean {
         if (!validRequest(request) || request.lookups >= MIC_LOOKUPS) return false
         request.lookups++
-        handler?.postDelayed({ tapMic(request, display, stopping) }, 150L)
+        handler?.postDelayed({ tapMic(request, display) }, 150L)
         return true
     }
 
-    private fun awaitIdle(
-        request: MicRequest,
-        display: Int,
-    ) {
-        if (!validRequest(request) || request.idleChecks >= 3) return
-        request.idleChecks++
-        handler?.postDelayed({ tapMic(request, display, stopping = false) }, 240L)
-    }
-
-    // HOTWORD cannot consume injected PCM. Stop it once, then locate the idle button again.
     // Never reuse coordinates across layouts, tap on the phone, or toggle an existing recognition session.
     private fun tapMic(
         request: MicRequest,
         display: Int,
-        stopping: Boolean,
     ) {
         if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) {
             if (pendingMic === request) log("ASSIST: Gemini mic request no longer valid (display=$display)")
@@ -153,14 +358,14 @@ object AssistOverlayController {
             )
         if (!both.ok) {
             // A hot phone (thermal 4) can run both dumps past the limit; look again instead of giving up silently.
-            if (!lookAgain(request, display, stopping)) log("ASSIST: Gemini mic lookup gave up (dump exit=${both.exitCode})")
+            if (!lookAgain(request, display)) log("ASSIST: Gemini mic lookup gave up (dump exit=${both.exitCode})")
             return
         }
         val tree = both.output.substringBefore(DUMP_SPLIT)
         val button = geminiMic(tree, display)
         val window = parseAssistWindow(both.output.substringAfter(DUMP_SPLIT, ""))
         if (!window.visible || !window.googleOverlay || window.taskId != request.task || window.displayId != display) {
-            if (!lookAgain(request, display, stopping)) {
+            if (!lookAgain(request, display)) {
                 log(
                     "ASSIST: Gemini mic lookup gave up (window visible=${window.visible} google=${window.googleOverlay} " +
                         "task=${window.taskId}/${request.task} display=${window.displayId}/$display)",
@@ -169,37 +374,26 @@ object AssistOverlayController {
             return
         }
         val service = CarInputClient.service ?: return
-        val hotword = if (request.hotword) hotwordActive() ?: return else false
         val routes = runCatching { service.recorderRoutes() }.getOrNull() ?: return
-        if (button == null && lookAgain(request, display, stopping)) return
-        if (button == null || !allowGeminiTap(routes, hotword, stopping, button.listening)) {
-            // Only wait for an idle layout. Never repeat the stop or tap a running recorder.
-            if (!stopping && request.hotword && routes.isBlank()) awaitIdle(request, display)
-            log("ASSIST: Gemini mic deferred stopping=$stopping hotword=$hotword visible=${button != null}")
+        if (button == null && lookAgain(request, display)) return
+        if (button == null || !allowGeminiTap(routes, button.listening)) {
+            log("ASSIST: Gemini mic deferred visible=${button != null}")
             return
         }
-        if (!request.hotword && runCatching { service.isAssistantListening() }.getOrNull() != false) return
+        if (runCatching { service.isAssistantListening() }.getOrNull() != false) return
         if (!validRequest(request) || display != VirtualLauncher.assistDisplayId) return
         val sent = runCatching { service.tap(display, button.x, button.y) }.getOrDefault(false)
-        log("ASSIST: Gemini mic stopping=$stopping sent=$sent")
+        log("ASSIST: Gemini mic sent=$sent")
         if (!sent) return
-        if (stopping) {
-            awaitIdle(request, display)
-        } else {
-            handler?.postDelayed({
-                if (pendingMic === request) {
-                    val route = runCatching { service.recorderRoutes() }.getOrNull()
-                    val confirmed = route?.contains("com.google.android.googlequicksearchbox source=6 device=25") == true
-                    log("ASSIST: voice handoff confirmed=$confirmed")
-                }
-            }, 900L)
-        }
+        request.tappedAt = android.os.SystemClock.uptimeMillis()
+        handler?.postDelayed({
+            if (pendingMic === request) {
+                val route = runCatching { service.recorderRoutes() }.getOrNull()
+                val confirmed = route?.contains("com.google.android.googlequicksearchbox source=6 device=25") == true
+                log("ASSIST: voice handoff confirmed=$confirmed")
+            }
+        }, 900L)
     }
-
-    private fun carMicReady() =
-        CarMicController.micReady() ||
-            io.github.ezn24.droidcar.aa.AndroidAutoController
-                .micReady()
 
     private var watchState = ""
 
@@ -214,7 +408,7 @@ object AssistOverlayController {
     fun isOnAssistLayer(): Boolean = carDisplayId >= 0 && carDisplayId == VirtualLauncher.assistDisplayId
 
     /** Task already moved: if it returns to the phone display, the user dismissed it on the car (see [poll]). */
-    private var movedTaskId = -1
+    private val moves = OverlayMoves()
 
     /** Current overlay task (used to close it). */
     @Volatile
@@ -242,8 +436,6 @@ object AssistOverlayController {
                             null
                         }
                     if (handler?.looper != android.os.Looper.myLooper()) return
-                    io.github.ezn24.droidcar.audio.MusicInterruption
-                        .voice(listening == true)
                     if (listening == null) {
                         micActive = false
                         publish()
@@ -253,23 +445,37 @@ object AssistOverlayController {
                         val justStarted = listening && !micActive
                         if (listening != micActive) {
                             micActive = listening
+                            micSince = android.os.SystemClock.uptimeMillis()
+                            windowSeen = false
                             log("ASSIST: assistant mic active=$listening")
                         }
                         if (!listening) cancelled = false
                         if (listening && !cancelled) {
-                            if (justStarted) handoffChecked = false
+                            if (justStarted) {
+                                // Our own start is dictation: checking it later turned the icon grey in mid-sentence
+                                handoffChecked = ownRequest(micSince)
+                                onPhoneMic = false
+                                moves.newRequest(shownOnCar = carDisplayId >= 0)
+                            }
                             AssistantAudio.activity()
                             lastActivity = android.os.SystemClock.uptimeMillis()
                             if (justStarted) beginPolling()
+                            publish()
                             tryHotwordHandoff()
                         }
                         publish()
                     }
+                    io.github.ezn24.droidcar.audio.MusicInterruption
+                        .voice(called(android.os.SystemClock.uptimeMillis()))
                 }
                 // Reschedule only on this session's thread (a leftover run of an old thread after stop->start must not leak into the new
                 // one)
                 val h = handler ?: return
-                if (h.looper == android.os.Looper.myLooper()) h.postDelayed(this, MIC_WATCH_MS)
+                if (h.looper ==
+                    android.os.Looper.myLooper()
+                ) {
+                    h.postDelayed(this, if (conversation && !micActive) MIC_START_MS else MIC_WATCH_MS)
+                }
             }
         }
 
@@ -283,6 +489,9 @@ object AssistOverlayController {
                 publish()
                 val delay =
                     when {
+                        // A real call waits for its window to be opened again on the car's microphone
+                        conversation && pendingMic?.hotword == true -> 110L
+
                         mode == AssistantMode.GLOW && windowVisible -> 900L
                         mode == AssistantMode.GLOW && misses < 4 && requestedUntil > 0 -> 110L
                         else -> POLL_INTERVAL_MS
@@ -308,6 +517,8 @@ object AssistOverlayController {
         handler = h
         log("ASSIST: enabled mode=$mode")
         h.post(micWatch)
+        watchMode(app, h)
+        AssistantAudio.onSound = { h.post { if (handler === h) publish() } }
         // Build the transparent display ahead of the first request: built on demand it was ready 1.8 s after the
         // hotword (ChairPlay, 2026-12-16), part of it the display itself. An empty display composes nothing; the
         // delay keeps it out of the session's start, and the on-demand path stays for when this fails.
@@ -319,6 +530,8 @@ object AssistOverlayController {
     fun stop() {
         io.github.ezn24.droidcar.audio.MusicInterruption
             .voice(false)
+        unwatchMode()
+        AssistantAudio.onSound = null
         handler?.removeCallbacksAndMessages(null)
         handler = null
         thread?.quitSafely()
@@ -328,8 +541,7 @@ object AssistOverlayController {
         lastActivity = 0L
         windowVisible = false
         micActive = false
-        movedTaskId = -1
-        movedTarget = -1
+        moves.forget()
         currentTaskId = -1
         mode = AssistantMode.OFF
         cancelled = false
@@ -337,8 +549,15 @@ object AssistOverlayController {
         pendingMic = null
         skipHandoffUntil = 0L
         VirtualLauncher.showAssistantCancel(false)
+        clearNote()
         leaveCarDisplay()
         VirtualLauncher.setAssistantPhase(AssistantPhase.IDLE)
+    }
+
+    private fun clearNote() {
+        reopeningUntil = 0L
+        shownNote = AssistantNote.NONE
+        VirtualLauncher.showAssistantNote(AssistantNote.NONE)
     }
 
     /** Settings panel toggle: takes effect immediately during a session. */
@@ -389,7 +608,8 @@ object AssistOverlayController {
     fun onAssistRequested() {
         val h = handler ?: return
         cancelled = false
-        skipHandoffUntil = android.os.SystemClock.uptimeMillis() + 12_000L
+        // Its own start is no hotword; one said soon after is
+        skipHandoffUntil = android.os.SystemClock.uptimeMillis() + 5_000L
         AssistantAudio.activity()
         if (mode == AssistantMode.OFF) return
         if (mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = false)
@@ -398,6 +618,7 @@ object AssistOverlayController {
         h.post {
             if (handler !== h) return@post
             lastActivity = android.os.SystemClock.uptimeMillis()
+            moves.newRequest(shownOnCar = carDisplayId >= 0)
             publish()
             beginPolling()
         }
@@ -438,6 +659,7 @@ object AssistOverlayController {
         requestedUntil = 0L
         skipHandoffUntil = android.os.SystemClock.uptimeMillis() + 12_000L
         VirtualLauncher.showAssistantCancel(false)
+        clearNote()
         VirtualLauncher.setAssistantPhase(AssistantPhase.IDLE)
         h.postAtFrontOfQueue {
             if (handler !== h || !cancelled) return@postAtFrontOfQueue
@@ -477,6 +699,7 @@ object AssistOverlayController {
         if (handler?.looper != android.os.Looper.myLooper()) return
         if (cancelled) return
         val window = if (result.ok) parseAssistWindow(result.output) else AssistWindow(false)
+        if (window.visible) windowSeen = true
         prepareMic(window)
         if (mode == AssistantMode.GLOW) {
             val now = android.os.SystemClock.uptimeMillis()
@@ -495,7 +718,7 @@ object AssistOverlayController {
             } else if (++misses >= HIDE_AFTER_MISSES) {
                 windowVisible = false
                 currentTaskId = -1
-                movedTaskId = -1
+                moves.forget()
             }
             if (!micActive &&
                 now >= requestedUntil &&
@@ -511,7 +734,7 @@ object AssistOverlayController {
         if (window.visible) {
             misses = 0
             currentTaskId = window.taskId
-            if (window.displayId == 0 && window.taskId >= 0 && window.taskId == movedTaskId) {
+            if (window.displayId == 0 && window.taskId >= 0 && window.taskId == moves.task) {
                 // The overlay moved to the car returned to the phone display by itself: the user tapped blank space on the car to
                 // collapse it.
                 // After collapsing Gemini lingers on the phone (possibly with misrecognized text), so end it directly.
@@ -557,17 +780,12 @@ object AssistOverlayController {
         }
     }
 
-    /** Already moved (task, target display) pairs: each combination is moved once, no repeated retries on failure or system refusal. */
-    private var movedTarget = -1
-
     /** Move the overlay task to [target]; returns whether a move was started (no display-state handling this round). */
     private fun moveTo(
         task: Int,
         target: Int,
     ): Boolean {
-        if (task < 0 || (task == movedTaskId && target == movedTarget)) return false
-        movedTaskId = task
-        movedTarget = target
+        if (!moves.claim(task, target)) return false
         val r = Shell.exec("am display move-stack $task $target", timeoutMs = 3_000L)
         log("ASSIST: assistant overlay task=$task -> moved to car display $target ok=${r.ok} ${r.output.take(80)}")
         if (r.ok && mode == AssistantMode.GLOW) VirtualLauncher.holdAssistantBackground(moved = true)
@@ -594,6 +812,20 @@ object AssistOverlayController {
     }
 
     private const val MIC_WATCH_MS = 400L
+
+    /** The conversation has begun and its microphone comes on any moment. */
+    private const val MIC_START_MS = 100L
+
+    /** `AudioManager.MODE_ASSISTANT_CONVERSATION`, newer than the SDK this is built with. */
+    private const val MODE_ASSISTANT_CONVERSATION = 7
+    private const val INTERNET_CHECK = "https://www.google.com/generate_204"
+    private const val INTERNET_CHECK_MS = 2_000
+    private const val HOTWORD_CHECK_MS = 1_800L
+    private const val REOPEN_MS = 5_000L
+    private const val TAP_TO_LISTEN_MS = 1_500L
+
+    /** A hotword question (up to 10 s of listening, then the answer) whose window still has to move. */
+    private const val HOTWORD_WINDOW_MS = 30_000L
     private const val MIC_LOOKUPS = 4
     private const val PREBUILD_MS = 8_000L
 

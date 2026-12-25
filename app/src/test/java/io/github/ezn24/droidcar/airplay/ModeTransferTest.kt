@@ -70,4 +70,19 @@ class ModeTransferTest {
         val speech = (modes.toParams()["appStates"] as List<*>).map { it as Map<*, *> }.first { it["appStateID"] == 1L }
         assertEquals(listOf<Any?>(2L, 1L), listOf(speech["entity"], speech["speechMode"]))
     }
+
+    /** The body HyperCar sends an Audi MIB3 before the TEARDOWN: 2 / 2 for both resources, no app state left. */
+    @Test
+    fun theLastDeclarationGivesEverythingBack() {
+        val modes = CarModes(phoneSpeech = 2, guidance = true).givenBack(5)
+        for (id in listOf(1L, 2L)) {
+            assertEquals(listOf<Any?>(2L, 2L), listOf(resource(modes, id)["entity"], resource(modes, id)["permanentEntity"]))
+        }
+        val states = (modes.toParams()["appStates"] as List<*>).map { it as Map<*, *> }
+        assertEquals(listOf<Any?>(0L, 0L, 0L), states.map { it["entity"] })
+        assertEquals(-1L, states.first { it["appStateID"] == 1L }["speechMode"])
+        assertEquals(true, TunnelPolicy.returnsScreenFirst("VW BT 2831 VW3263_ Volkswagen"))
+        assertEquals(true, TunnelPolicy.returnsScreenFirst("AUDI MMI DELPHI"))
+        assertEquals(false, TunnelPolicy.returnsScreenFirst("BMW MGU-35-P"))
+    }
 }

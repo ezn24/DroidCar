@@ -862,6 +862,8 @@ object AndroidAutoController {
                 // Android Auto sends 16-bit little-endian PCM, which is what the injected AudioTrack plays
                 val out = micOut ?: return
                 micLevel.add(data, offset, length)
+                io.github.ezn24.droidcar.assist.VoiceLevel
+                    .feed(data, offset, length, bigEndian = false, mic = true)
                 runCatching { out.write(data, offset, length) }.onSuccess {
                     if (length > 0) micDataAt = android.os.SystemClock.uptimeMillis()
                 }

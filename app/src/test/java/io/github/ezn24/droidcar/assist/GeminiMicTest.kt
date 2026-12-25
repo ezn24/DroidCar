@@ -43,13 +43,20 @@ class GeminiMicTest {
     }
 
     @Test
-    fun stopsOnlyHotwordAndStartsOnlyWhenIdle() {
-        assertTrue(allowGeminiTap("", true, true, true))
-        assertTrue(allowGeminiTap("", false, false, false))
-        assertFalse(allowGeminiTap("", false, true, false))
-        assertFalse(allowGeminiTap("", true, false, false))
-        assertFalse(allowGeminiTap("", false, false, true))
-        assertFalse(allowGeminiTap("unknown", false, false, false))
-        assertFalse(allowGeminiTap("com.google.android.googlequicksearchbox source=6 device=25", true, true, true))
+    fun aHotwordQuestionIsToldFromDictation() {
+        assertTrue(hotwordOnlyRecording(""))
+        assertTrue(hotwordOnlyRecording("com.google.android.googlequicksearchbox source=1999 device=15"))
+        assertTrue(hotwordOnlyRecording("com.whatsapp source=7 device=15"))
+        assertFalse(hotwordOnlyRecording("com.google.android.googlequicksearchbox source=6 device=15"))
+        assertFalse(hotwordOnlyRecording("unknown (SecurityException)"))
+        assertFalse(hotwordOnlyRecording(null))
+    }
+
+    @Test
+    fun startsOnlyWhenIdle() {
+        assertTrue(allowGeminiTap("", false))
+        assertFalse(allowGeminiTap("", true))
+        assertFalse(allowGeminiTap("unknown", false))
+        assertFalse(allowGeminiTap("com.google.android.googlequicksearchbox source=6 device=25", false))
     }
 }

@@ -204,6 +204,15 @@ object CarMicController {
             Shell.exec("cmd voiceinteraction hide", timeoutMs = 3_000L)
             return
         }
+        summonAssistant()
+    }
+
+    /** The car offers a microphone the assistant can be given (CarPlay; it is opened when needed). */
+    fun available(): Boolean = binding?.let { !it.client.micStreamRefused && !refusedBefore() && it.client.carMicFormat() != null } == true
+
+    /** Opens the assistant on the car's microphone, on its hidden display where there is one. Background thread. */
+    fun summonAssistant() {
+        val overlay = io.github.ezn24.droidcar.assist.AssistOverlayController
         val bound = binding
         val started = bound != null && start(bound, "voice button", graceMs = VOICE_BUTTON_GRACE_MS)
         if (!started) log("CARMIC: car microphone unavailable - summoning the assistant anyway (using the phone microphone)")
@@ -267,15 +276,25 @@ object CarMicController {
                     .poll(recorders, bound.ownPackage)
                 val now = SystemClock.uptimeMillis()
                 val current = active
+                val google = io.github.ezn24.droidcar.assist.GOOGLE_APP
+                val hotword =
+                    google in recorders &&
+                        current == null &&
+                        io.github.ezn24.droidcar.assist.hotwordOnlyRecording(
+                            runCatching { CarInputClient.service?.recorderRoutes() }.getOrNull(),
+                        )
                 val wanting =
                     recorders.filterNot {
                         io.github.ezn24.droidcar.launcher.VirtualLauncher
-                            .isMapPackage(it)
+                            .isMapPackage(it) ||
+                            (hotword && it == google)
                     }
                 if (recorders.joinToString() != logged) {
                     logged = recorders.joinToString()
                     if (recorders.isNotEmpty()) {
-                        log("CARMIC: recording: $logged${if (wanting.isEmpty()) " (map app, stays on the phone microphone)" else ""}")
+                        log(
+                            "CARMIC: recording: $logged${if (wanting.isEmpty()) " (${if (hotword) "OK Google" else "map app"}, stays on the phone microphone)" else ""}",
+                        )
                     }
                 }
                 val phoneCall =
@@ -318,6 +337,8 @@ object CarMicController {
                     if (quietSince == 0L) quietSince = now
                     when {
                         now < current.graceUntil -> Unit
+                        // As Siri does: the answer is heard on the stream the question went over, at the car's voice volume
+                        AssistantAudio.replyPending() -> Unit
                         now - quietSince >= QUIET_STOP_MS -> stop("no app recording any more")
                     }
                 } else {
@@ -671,6 +692,11 @@ object CarMicController {
                     continue
                 }
                 val pcm = if (decoder == null) payload else decoder.process(payload) ?: continue
+                // What the assistant hears drives the glow (wire order is big-endian, the Opus decoder's output native)
+                if (!session.phoneCall) {
+                    io.github.ezn24.droidcar.assist.VoiceLevel
+                        .feed(pcm, bigEndian = decoder == null, mic = true)
+                }
                 if (session.phoneCall) {
                     // A write fails while the call's audio is being opened again (callAudioLoop): that packet is lost
                     session.writingSince = SystemClock.uptimeMillis()

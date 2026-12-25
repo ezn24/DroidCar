@@ -756,6 +756,14 @@ class DualDisplayComposer(
             field = value
             requestDecoderRefresh()
         }
+    private val assistantNoteSlot = OverlaySlot()
+
+    @Volatile
+    var assistantNote: OverlayCard? = null
+        set(value) {
+            field = value
+            requestDecoderRefresh()
+        }
     private val focusRingSlot = OverlaySlot()
 
     /** Supersampled input (created on the GL thread; safe to read from other threads after start() returns). */
@@ -1285,8 +1293,14 @@ class DualDisplayComposer(
             }.onFailure { Log.w(TAG, "Assistant glow unavailable", it) }.getOrDefault(0)
         val glowPosition = if (glowProgram != 0) GLES20.glGetAttribLocation(glowProgram, "aPos") else -1
         val glowParams = if (glowProgram != 0) GLES20.glGetUniformLocation(glowProgram, "uGlow") else -1
+        val glowVoice = if (glowProgram != 0) GLES20.glGetUniformLocation(glowProgram, "uVoice") else -1
         var clearGlow = false
         var nextGlow = 0L
+        // Voice envelope (fast rise, slower fall, like Siri's edge glow) and the colour flow's phase, which runs faster
+        // while someone speaks
+        var voice = 0f
+        var glowPhase = 0f
+        var lastGlowAt = 0L
 
         fun drawGlow(now: Long) {
             if (glowPosition < 0) return
@@ -1294,8 +1308,16 @@ class DualDisplayComposer(
             clearGlow = level > 0f
             if (!clearGlow) return
             nextGlow = now + 33L
+            val target =
+                io.github.ezn24.droidcar.assist.VoiceLevel
+                    .current(now)
+            voice += (target - voice) * if (target > voice) 0.6f else 0.18f
+            val dt = if (lastGlowAt == 0L) 0L else (now - lastGlowAt).coerceIn(0L, 100L)
+            lastGlowAt = now
+            glowPhase = (glowPhase + dt / 12000f * (1f + 2.5f * voice)) % 1f
             GLES20.glUseProgram(glowProgram)
-            GLES20.glUniform4f(glowParams, outWidth.toFloat(), outHeight.toFloat(), (now % 12000L) / 12000f, level)
+            GLES20.glUniform4f(glowParams, outWidth.toFloat(), outHeight.toFloat(), glowPhase, level)
+            if (glowVoice >= 0) GLES20.glUniform1f(glowVoice, voice)
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             GLES20.glVertexAttribPointer(glowPosition, 2, GLES20.GL_FLOAT, false, 0, ringVertices)
@@ -2314,6 +2336,9 @@ class DualDisplayComposer(
             syncOverlayTexture(assistantCancelSlot, assistantCancel)?.let { cancel ->
                 drawOverlay(assistantCancelSlot, cancel.left, cancel.top, cancel.right, cancel.bottom, cancel.alpha)
             }
+            syncOverlayTexture(assistantNoteSlot, assistantNote)?.let { note ->
+                drawOverlay(assistantNoteSlot, note.left, note.top, note.right, note.bottom, note.alpha)
+            }
             // Screenshot request: read back the frame just composed (the picture pushed to the car), before the buffer swap
             captureRequest?.let { callback ->
                 captureRequest = null
@@ -2454,7 +2479,15 @@ class DualDisplayComposer(
                     runCatching { GLES20.glDeleteTextures(2, b.tex, 0) }
                 }
             }
-            for (slot in arrayOf(overlaySlot, pageDotsSlot, assistantCancelSlot, assistiveDotSlot, focusRingSlot, backdropSlot)) {
+            for (slot in arrayOf(
+                overlaySlot,
+                pageDotsSlot,
+                assistantCancelSlot,
+                assistantNoteSlot,
+                assistiveDotSlot,
+                focusRingSlot,
+                backdropSlot,
+            )) {
                 if (slot.texture != 0) {
                     runCatching { GLES20.glDeleteTextures(1, intArrayOf(slot.texture), 0) }
                     slot.texture = 0
@@ -2622,24 +2655,49 @@ class DualDisplayComposer(
     }
 }
 
-// The two colour waves and the soft halo share a 12-second period so time wraps without a jump.
+// Edge glow after Apple Intelligence's Siri (layout and palette from jacobamobin/AppleIntelligenceGlowEffect, MIT,
+// 2026-12-22): one sharp line along the screen edge plus three softer halos (on a 390 pt phone 6 pt sharp, 9 / 11 / 15 pt
+// blurred by 4 / 12 / 15 pt; here much thinner, in fractions of the short side, since those read far too thick on a car), coloured by the angle around the screen centre from
+// six colours whose stops drift, instead of the earlier two-colour wave. uGlow.z is the flow phase (0..1, wraps without a
+// jump), uGlow.w the phase intensity, uVoice (0..1, VoiceLevel) widens and brightens the halos and speeds the flow
+// (DualDisplayComposer.drawGlow). Everything fades out before the inner edge of the 16 % ring the vertices cover.
 private const val ASSIST_GLOW_FRAGMENT = """
     precision mediump float;
     uniform vec4 uGlow;
+    uniform float uVoice;
+    vec3 palette(float x) {
+        x = fract(x) * 6.0;
+        float f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        vec3 a;
+        vec3 b;
+        if (x < 1.0) { a = vec3(0.737, 0.510, 0.953); b = vec3(0.961, 0.725, 0.918); }
+        else if (x < 2.0) { a = vec3(0.961, 0.725, 0.918); b = vec3(0.553, 0.624, 1.0); }
+        else if (x < 3.0) { a = vec3(0.553, 0.624, 1.0); b = vec3(1.0, 0.404, 0.471); }
+        else if (x < 4.0) { a = vec3(1.0, 0.404, 0.471); b = vec3(1.0, 0.729, 0.443); }
+        else if (x < 5.0) { a = vec3(1.0, 0.729, 0.443); b = vec3(0.776, 0.525, 1.0); }
+        else { a = vec3(0.776, 0.525, 1.0); b = vec3(0.737, 0.510, 0.953); }
+        return mix(a, b, f);
+    }
     void main() {
         vec2 uv = gl_FragCoord.xy / uGlow.xy;
         vec2 edge = min(uv, 1.0 - uv) * uGlow.xy;
         float d = min(edge.x, edge.y) / min(uGlow.x, uGlow.y);
         float t = 6.2831853 * uGlow.z;
-        float wave = 0.5 + 0.5 * sin(6.28 * uv.x + 4.2 * uv.y - 3.0 * t);
-        float crest = 0.5 + 0.5 * cos(9.1 * uv.x - 5.4 * uv.y + 5.0 * t);
-        vec3 blue = mix(vec3(0.04, 0.82, 1.0), vec3(0.23, 0.31, 1.0), wave);
-        vec3 rose = mix(vec3(0.58, 0.24, 1.0), vec3(1.0, 0.29, 0.55), wave);
-        vec3 rgb = mix(blue, rose, smoothstep(0.08, 0.98, crest));
-        float spread = (0.025 + 0.047 * wave * crest) * (0.55 + 0.45 * uGlow.w);
-        float halo = 1.0 - smoothstep(0.0, spread, d);
-        float core = 1.0 - smoothstep(0.001, 0.009, d);
-        float alpha = (0.55 * halo * halo + 0.45 * core) * uGlow.w;
-        gl_FragColor = vec4(mix(rgb, vec3(1.0), 0.20 * core) * alpha, alpha);
+        vec2 p = (uv - 0.5) * uGlow.xy;
+        float angle = atan(p.y, p.x) / 6.2831853;
+        // The colour stops drift and wobble, like the reference's randomly re-placed gradient stops
+        float hue = angle + uGlow.z * 2.0 + 0.07 * sin(2.0 * 6.2831853 * angle + 3.0 * t) + 0.05 * sin(5.0 * 6.2831853 * angle - 2.0 * t);
+        vec3 rgb = palette(hue);
+        // Thin on a car screen (owner, 2026-12-22: the phone proportions were far too thick there)
+        float grow = 1.0 + 1.2 * uVoice;
+        float sharp = 1.0 - smoothstep(0.0035 * grow, 0.006 * grow, d);
+        float h1 = exp(-d / (0.007 * grow));
+        float h2 = exp(-d / (0.014 * grow));
+        float h3 = exp(-d / (0.026 * grow));
+        float fade = 1.0 - smoothstep(0.07, 0.12, d);
+        float glow = (0.5 * h1 + 0.3 * h2 + 0.2 * h3) * fade;
+        float alpha = min(1.0, (sharp + glow * (0.8 + 0.5 * uVoice)) * uGlow.w);
+        gl_FragColor = vec4(mix(rgb, vec3(1.0), 0.25 * sharp) * alpha, alpha);
     }
 """

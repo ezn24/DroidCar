@@ -2851,9 +2851,12 @@ class CarInputServiceImpl(
     override fun pid(): Int = android.os.Process.myPid()
 
     companion object {
-        // StatusBarManager DISABLE_EXPAND | DISABLE_HOME | DISABLE_BACK | DISABLE_RECENT | DISABLE_SEARCH: the shade,
-        // the home / recents swipe and the back gesture (gesture navigation reads the same flags), as lock task uses them
-        private const val STATUS_BAR_DISABLE_FLAGS = 0x00010000 or 0x00200000 or 0x00400000 or 0x01000000 or 0x02000000
+        // StatusBarManager DISABLE_EXPAND | DISABLE_HOME | DISABLE_BACK | DISABLE_RECENT: the shade, the home / recents
+        // swipe and the back gesture (gesture navigation reads the same flags), as lock task uses them. Not DISABLE_SEARCH
+        // (0x02000000), which lock task adds too: it also blocks KEYCODE_ASSIST, so with the cover up the car's voice key
+        // no longer opened Gemini (S24 + ChairPlay, 2026-12-22: the first press worked, the cover came up 10 s later and
+        // every press after it sent the key without a Gemini window).
+        private const val STATUS_BAR_DISABLE_FLAGS = 0x00010000 or 0x00200000 or 0x00400000 or 0x01000000
 
         // DISABLE2_QUICK_SETTINGS | DISABLE2_NOTIFICATION_SHADE
         private const val STATUS_BAR_DISABLE2_FLAGS = 0x1 or 0x4

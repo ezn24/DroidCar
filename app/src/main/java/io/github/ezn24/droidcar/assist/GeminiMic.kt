@@ -81,10 +81,20 @@ internal fun geminiMic(
 
 internal fun allowGeminiTap(
     routes: String,
-    hotword: Boolean,
-    stopping: Boolean,
     listening: Boolean,
 ): Boolean {
-    if (hotword != stopping || (listening && !stopping)) return false
+    if (listening) return false
     return routes.isBlank() || routes.split(", ").all { it.startsWith("com.google.android.googlequicksearchbox source=1999 ") }
 }
+
+internal const val GOOGLE_APP = "com.google.android.googlequicksearchbox"
+
+/**
+ * Google records for a question asked with "OK Google": its HOTWORD session, which the list of recorders ([routes], see
+ * `ICarInput.recorderRoutes`) does not show on the S24 or shows as source 1999. The car's microphone cannot be given to
+ * it, and with the injection running beside it Gemini heard nothing (2026-12-25). An unreadable list counts as no.
+ */
+internal fun hotwordOnlyRecording(routes: String?): Boolean =
+    routes != null &&
+        !routes.startsWith("unknown") &&
+        routes.split(", ").none { it.startsWith("$GOOGLE_APP source=") && !it.startsWith("$GOOGLE_APP source=1999 ") }
