@@ -766,6 +766,9 @@ class CarInputServiceImpl(
         @Volatile var usages: List<Int>,
         val label: String,
     ) {
+        /** Match these apps instead of [usages]. */
+        @Volatile var uids: IntArray = IntArray(0)
+
         var policy: Any? = null
 
         @Volatile var record: android.media.AudioRecord? = null
@@ -799,6 +802,43 @@ class CarInputServiceImpl(
 
     private val guidance = VoiceSink(listOf(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE), "guidance")
     private val assistant = VoiceSink(listOf(android.media.AudioAttributes.USAGE_ASSISTANT), "assistant")
+    private val navApps = VoiceSink(emptyList(), "navigation app")
+
+    /** Sound of [navApps] on its way into the running navigation loopback. */
+    @Volatile private var navAppBridge: io.github.ezn24.droidcar.audio.PcmBridge? = null
+
+    override fun setNavigationApps(uids: IntArray) {
+        navApps.uids = uids
+    }
+
+    /** One audio mix cannot match a usage or an app, so the apps have a loopback of their own that is mixed in. */
+    private fun startNavApps(sampleRate: Int) {
+        if (navApps.uids.isEmpty()) return
+        val pipe = startLoopback(navApps, sampleRate, 1) ?: return
+        val bridge =
+            io.github.ezn24.droidcar.audio
+                .PcmBridge(sampleRate)
+        navAppBridge = bridge
+        Thread({
+            try {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe).use { input ->
+                    val pcm = ByteArray(sampleRate / 50 * 2)
+                    while (io.github.ezn24.droidcar.audio
+                            .readPcmFrame(input, pcm) >= 0
+                    ) {
+                        bridge.put(pcm, pcm.size, sampleRate, 1)
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                if (navAppBridge === bridge) navAppBridge = null
+            }
+        }, "shell-nav-app-mix").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private val ringtone =
         VoiceSink(
             listOf(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE, android.media.AudioAttributes.USAGE_ALARM),
@@ -829,7 +869,11 @@ class CarInputServiceImpl(
     override fun startGuidanceCapture(
         sampleRate: Int,
         channels: Int,
-    ) = startLoopback(guidance, sampleRate, channels)
+    ): android.os.ParcelFileDescriptor? {
+        val pipe = startLoopback(guidance, sampleRate, channels) ?: return null
+        startNavApps(sampleRate)
+        return pipe
+    }
 
     override fun stopGuidanceCapture() = stopLoopback(guidance)
 
@@ -868,6 +912,11 @@ class CarInputServiceImpl(
                 ruleBuilderClass
                     .getMethod("addRule", android.media.AudioAttributes::class.java, Int::class.java)
                     .invoke(ruleBuilder, attrs, 1) // RULE_MATCH_ATTRIBUTE_USAGE
+            }
+            for (uid in sink.uids) {
+                ruleBuilderClass
+                    .getMethod("addMixRule", Int::class.java, Any::class.java)
+                    .invoke(ruleBuilder, 4, uid) // RULE_MATCH_UID
             }
             val rule = ruleBuilderClass.getMethod("build").invoke(ruleBuilder)
             val mixFormat =
@@ -964,6 +1013,8 @@ class CarInputServiceImpl(
                                     diverted = true
                                 }
                             }
+                            // After the sorter: this is never the assistant
+                            if (sink === guidance) navAppBridge?.mixInto(pcm, read, channels)
                             if (read > 0) output.write(pcm, 0, read)
                         }
                     }
@@ -1006,6 +1057,7 @@ class CarInputServiceImpl(
         sink.record = null
         sink.policy = null
         if (sink === assistant) assistantBridge = null
+        if (sink === guidance) stopLoopback(navApps)
         runCatching { record?.stop() }
         runCatching { record?.release() }
         if (policy != null) {

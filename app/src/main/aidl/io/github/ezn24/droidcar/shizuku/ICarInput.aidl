@@ -194,4 +194,6 @@ interface ICarInput {
     void stopRingtoneCapture();
     // Notification sounds join the navigation voice from the next startGuidanceCapture on.
     void setNotificationsWithGuidance(boolean enabled);
+    // Everything these apps play joins the navigation voice from the next startGuidanceCapture on (appended last).
+    void setNavigationApps(in int[] uids);
 }

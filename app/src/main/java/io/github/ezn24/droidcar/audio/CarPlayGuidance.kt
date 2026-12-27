@@ -339,7 +339,21 @@ internal class CarPlayGuidance(
             channels: Int,
         ): android.os.ParcelFileDescriptor? {
             runCatching { service.setNotificationsWithGuidance(notificationsWanted()) }
+            runCatching { service.setNavigationApps(navigationApps()) }
             return service.startGuidanceCapture(rate, channels)
+        }
+
+        /**
+         * Apps whose whole sound is a navigation voice, although they do not mark it as one: Amap drove 25 minutes on a
+         * VW3263 (issue #14, 2026-12-25) without a single prompt in the navigation loopback, all of it in the music.
+         */
+        private val NAVIGATION_APPS = listOf("com.autonavi.minimap", "com.autonavi.minimap.car", "com.autonavi.amapauto")
+
+        private fun navigationApps(): IntArray {
+            val packages =
+                io.github.ezn24.droidcar.SessionController.appContext
+                    ?.packageManager ?: return IntArray(0)
+            return NAVIGATION_APPS.mapNotNull { runCatching { packages.getPackageUid(it, 0) }.getOrNull() }.toIntArray()
         }
 
         fun notificationsWanted(): Boolean =
