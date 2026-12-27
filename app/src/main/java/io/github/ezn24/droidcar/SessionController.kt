@@ -4564,6 +4564,10 @@ object SessionController {
         // Cars that take RECORD once (iDrive 6, Magic-Car-Link) get no stream that joins later
         if (carGuidance != null) return
         if (AdapterMode.active || client.oneRecord) return startPromptMix(client)
+        if (!client.ownSoundStreams) {
+            appendLog("GUIDANCE: not trying the navigation stream on this car - prompts stay in the media stream")
+            return startPromptMix(client)
+        }
         if (io.github.ezn24.droidcar.audio.CarPlayGuidance
                 .refusedBefore()
         ) {
@@ -4595,7 +4599,8 @@ object SessionController {
     /**
      * Ringtones play in the car only: on its alert channel, or in the media stream where that one is not to be had: not
      * offered, refused before (or the microphone, a stream of the same type), a car that takes RECORD once, or media that
-     * is type 100 itself.
+     * is type 100 itself. Real cars never get the alert channel: the first one that was asked for it, a VW3263 (issue #14,
+     * 2026-12-25), answered 400 after 2 s, reset every channel and rebooted. ChairPlay plays it.
      */
     private fun startCarRingtone(
         client: AirPlayClient,
@@ -4604,7 +4609,8 @@ object SessionController {
     ) {
         val lane = io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane.RINGTONE
         val ownStream =
-            !AdapterMode.active &&
+            client.isChairPlay() &&
+                !AdapterMode.active &&
                 !client.oneRecord &&
                 !client.micStreamRefused &&
                 activeAudioProfile?.streamType != lane.streamType &&

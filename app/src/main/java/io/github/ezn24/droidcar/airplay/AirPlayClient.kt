@@ -3024,6 +3024,10 @@ class AirPlayClient(
     }
 
     /** This receiver takes RECORD once ([StreamOrder]): streams that join later go without. */
+
+    /** See [TunnelPolicy.ownSoundStreams]. */
+    val ownSoundStreams: Boolean get() = TunnelPolicy.ownSoundStreams("$headUnit ${receiverIdentity()}")
+
     val oneRecord: Boolean get() = StreamOrder.oneRecord("$headUnit ${receiverIdentity()}")
 
     @Volatile
@@ -3732,7 +3736,8 @@ class AirPlayClient(
     private var unmatchedMessages = 0
 
     private fun failAllPending(reason: String) {
-        val waiting = pendingResponses.values.toList()
+        // Not toList(): it asks for the only element after another thread took it (crashed the reader, issue #14)
+        val waiting = ArrayList(pendingResponses.values)
         pendingResponses.clear()
         if (waiting.isEmpty()) return
         log("AIRPLAY: $reason - waking ${waiting.size} pending requests")

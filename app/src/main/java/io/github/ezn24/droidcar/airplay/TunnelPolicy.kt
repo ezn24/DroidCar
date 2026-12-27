@@ -62,6 +62,12 @@ object TunnelPolicy {
      */
     fun returnsScreenFirst(identity: String) = isVw(identity) || AUDI.any { identity.contains(it, ignoreCase = true) }
 
+    /**
+     * Whether prompts may get a sound stream of their own next to the music (type 101). Not on Volkswagen group units: a
+     * VW3263 (issue #14, 2026-12-25) rebooted when the ringtone asked for one, with the same SETUP form; why is not known.
+     */
+    fun ownSoundStreams(identity: String) = !returnsScreenFirst(identity)
+
     fun isVw(identity: String) = identity.contains("volkswagen", ignoreCase = true) || VW_MODEL.containsMatchIn(identity)
 
     /** The models report VW3260_, VW4131, VW4211 ...; the manufacturer may be somebody else (Toppower). */
