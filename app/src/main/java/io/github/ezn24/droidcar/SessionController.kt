@@ -1454,6 +1454,10 @@ object SessionController {
 
     internal fun projectionScreenStarted(context: Context) {
         ScreenDimmer.setSessionActive(true)
+        io.github.ezn24.droidcar.media.MediaSessionsState
+            .logState()
+        io.github.ezn24.droidcar.call.CallState
+            .logState()
         if (DisplayPrefs.screenOffOnConnect(context)) enterPhoneScreenOff()
     }
 
@@ -1462,7 +1466,8 @@ object SessionController {
         restorePhoneScreen()
     }
 
-    private fun projecting() =
+    /** Whether a car shows the projection, whatever the protocol. */
+    internal fun projecting() =
         isStreaming() ||
             io.github.ezn24.droidcar.aa.AndroidAutoController.streaming ||
             io.github.ezn24.droidcar.iccoa.IccoaController.streaming ||

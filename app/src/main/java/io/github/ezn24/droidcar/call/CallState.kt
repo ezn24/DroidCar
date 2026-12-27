@@ -365,18 +365,28 @@ object CallState {
         val old = current
         current = next
         if (old == next) return
-        if (old?.phase != next?.phase || old?.key != next?.key) {
-            // Caller names are personal data: the log keeps only the app and the phase
-            VirtualLauncher.logSink?.invoke(
-                "CALL: " + (
-                    next?.let {
-                        "${it.phase} pkg=${it.pkg} ringtoneOnly=${it.fromRingtone} " +
-                            "callStyle=${it.answer != null || it.hangUp != null} avatar=${iconKind(it.avatar)}"
-                    } ?: "none"
-                ),
-            )
+        if ((old?.phase != next?.phase || old?.key != next?.key) &&
+            io.github.ezn24.droidcar.SessionController
+                .projecting()
+        ) {
+            logState()
         }
         listeners.forEach { runCatching { it() } }
+    }
+
+    /**
+     * The call for the log, only while a car shows the projection and once when that starts (see MediaSessionsState.logState).
+     * Caller names are personal data: only the app and the phase.
+     */
+    fun logState() {
+        VirtualLauncher.logSink?.invoke(
+            "CALL: " + (
+                current?.let {
+                    "${it.phase} pkg=${it.pkg} ringtoneOnly=${it.fromRingtone} " +
+                        "callStyle=${it.answer != null || it.hangUp != null} avatar=${iconKind(it.avatar)}"
+                } ?: "none"
+            ),
+        )
     }
 
     internal fun parse(sbn: StatusBarNotification): Call? {

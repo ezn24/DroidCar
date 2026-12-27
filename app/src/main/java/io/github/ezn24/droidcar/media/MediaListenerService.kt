@@ -410,19 +410,30 @@ object MediaSessionsState {
                 old?.playing != value?.playing ||
                 old?.art !== value?.art
         if (value?.playing == true && (old?.pkg != value.pkg || old?.playing != true)) VirtualLauncher.rememberMusicApp(value.pkg)
-        if (contentChanged) {
-            VirtualLauncher.logSink?.invoke(
-                "MEDIA: " + (
-                    value?.let { "${it.title ?: "?"} - ${it.artist ?: "?"} playing=${it.playing}" }
-                        ?: "no active session"
-                ),
-            )
+        if (contentChanged &&
+            io.github.ezn24.droidcar.SessionController
+                .projecting()
+        ) {
+            logState()
         }
         // No notification when content is unchanged (only the position anchor moved with polling); progress ticking is self-refreshed by
         // the UI mediaTick each second
         // (previously a constantly changing anchoredAtMs notified all listeners every second, double-rendering with mediaTick)
         if (!contentChanged) return
         listeners.forEach { runCatching { it() } }
+    }
+
+    /**
+     * What plays now, for the log. Only while a car shows the projection, and once when that starts: the listener runs all
+     * day, and everything played on the phone ended up in the log (owner, 2026-12-28).
+     */
+    fun logState() {
+        VirtualLauncher.logSink?.invoke(
+            "MEDIA: " + (
+                nowPlaying?.let { "${it.title ?: "?"} - ${it.artist ?: "?"} playing=${it.playing}" }
+                    ?: "no active session"
+            ),
+        )
     }
 
     /** Resync hook (installed when the service connects): call after an optimistic UI update to pull the real state. */
