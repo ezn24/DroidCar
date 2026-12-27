@@ -46,4 +46,16 @@ class DebugFileLogTest {
         val text = "[13:00:00.000] ${DebugFileLog.SESSION_MARKER}\n"
         assertEquals("\n", DebugFileLog.currentSessionSlice(text))
     }
+
+    @Test
+    fun aFullLogKeepsItsNewestHalf() {
+        val lines = (1..100).joinToString("\n", postfix = "\n") { "line $it" }
+        val kept = DebugFileLog.newestHalf(DebugFileLog.SESSION_MARKER + "\n" + lines, "[t] ")
+        assertTrue(kept.startsWith("[t] " + DebugFileLog.SESSION_MARKER))
+        assertTrue(kept.endsWith("line 99\nline 100\n"))
+        assertTrue("line 1\n" !in kept)
+        // A run that began in the kept half has its own marker already
+        val late = DebugFileLog.newestHalf(lines + DebugFileLog.SESSION_MARKER + "\nnew run\n", "[t] ")
+        assertEquals(1, late.split(DebugFileLog.SESSION_MARKER).size - 1)
+    }
 }

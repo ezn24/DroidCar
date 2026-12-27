@@ -102,6 +102,25 @@ object DebugFileLog {
         return if (markerAt < 0) text else text.substring(markerAt + SESSION_MARKER.length)
     }
 
+    /**
+     * The newest half of [text], cut at a line. The launch marker goes on top when it was in the dropped half, so that the
+     * export of this run still finds its beginning ([currentSessionSlice]). Pure function.
+     */
+    internal fun newestHalf(
+        text: String,
+        time: String,
+    ): String {
+        val lineEnd = text.indexOf('\n', text.length / 2)
+        val kept = if (lineEnd < 0) "" else text.substring(lineEnd + 1)
+        return if (SESSION_MARKER in
+            kept
+        ) {
+            kept
+        } else {
+            time + SESSION_MARKER + "\n" + time + "(older lines dropped, the log was full)\n" + kept
+        }
+    }
+
     /** Append a line: the caller thread only formats + enqueues, never touches disk. Callable from any thread. */
     fun append(
         context: Context,
@@ -177,23 +196,23 @@ object DebugFileLog {
                 val line = item as String
                 val out = writer ?: open() ?: continue
                 writer = out
-                // Deleting on overflow would also drop the "this launch" marker (export would degrade to the full history).
-                // Rewrite a marker right after deleting, so the new file can still be split by session.
+                // The newest half stays. Before 2026-12-28 the whole file was deleted here, in the middle of a drive: the
+                // owner's test lost the session that had just ended, and logs in issues began hours after the problem.
                 if (written > MAX_BYTES) {
                     runCatching { out.close() }
-                    logFile?.delete()
-                    val fresh = open() ?: continue
-                    writer = fresh
-                    val marker = "[" + synchronized(lock) { timestamp.format(Date()) } + "] " + SESSION_MARKER
-                    fresh.write(marker)
-                    fresh.newLine()
-                    written += marker.length + 1
+                    writer = null
+                    val file = logFile ?: continue
+                    val time = "[" + synchronized(lock) { timestamp.format(Date()) } + "] "
+                    runCatching { file.writeText(newestHalf(file.readText(Charsets.UTF_8), time), Charsets.UTF_8) }
+                        .onFailure { file.delete() }
+                    writer = open() ?: continue
                 }
-                writer.write(line)
-                writer.newLine()
+                val current = writer ?: continue
+                current.write(line)
+                current.newLine()
                 written += line.length + 1
                 // Flush when the queue empties: batch writes under load, log visible immediately when quiet
-                if (queue.isEmpty()) writer.flush()
+                if (queue.isEmpty()) current.flush()
             } catch (_: Throwable) {
                 runCatching { writer?.close() }
                 writer = null
