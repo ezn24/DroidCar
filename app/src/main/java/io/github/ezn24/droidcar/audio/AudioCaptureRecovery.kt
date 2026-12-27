@@ -32,7 +32,9 @@ internal class AudioCaptureRecovery(
                     },
                     release = { service?.stopAudioCapture() },
                 )
-            return capture.takeIf { it.begin() }
+            if (!capture.begin()) return null
+            CarOutputVolume.raise(log) { !capture.closed }
+            return capture
         }
     }
 
