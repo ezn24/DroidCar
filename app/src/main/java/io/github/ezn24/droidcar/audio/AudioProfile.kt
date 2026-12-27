@@ -7,6 +7,9 @@ enum class AudioCodec {
 
     /** Raw AAC-LC frames (no ADTS/AU header), type=102 path. */
     AAC_LC,
+
+    /** Raw Opus packets, 48 kHz mono, 20 ms ([VoiceOpus]): the navigation stream of a BMW. */
+    OPUS,
 }
 
 /**

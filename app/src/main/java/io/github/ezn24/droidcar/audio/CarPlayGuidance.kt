@@ -57,7 +57,7 @@ internal class CarPlayGuidance(
     private val profile = pick.profile
     private val running = AtomicBoolean(false)
     private var thread: Thread? = null
-    private val frameBytes = AudioSender.SAMPLES_PER_PACKET * pick.channels * 2
+    private val frameBytes = AudioSender.samplesPerPacket(profile.codec) * pick.channels * 2
 
     /** Frames for the stream that is up (or coming up). */
     private val frames = ArrayBlockingQueue<ByteArray>(HOLD_FRAMES)
@@ -225,6 +225,7 @@ internal class CarPlayGuidance(
                     streamKey = info.streamKey,
                     log = log,
                     sampleRate = info.sampleRate,
+                    codec = profile.codec,
                     streamType = profile.streamType,
                     controlPort = info.controlPort,
                     pcmSource = ::readQueued,
@@ -284,6 +285,7 @@ internal class CarPlayGuidance(
         /** About 3 s of prompt while the SETUP runs (Audi's audio SETUP took up to 2.7 s). */
         const val HOLD_FRAMES = 400
 
+        private const val OPUS_48K = 1L shl 30
         private const val FRAME_WAIT_MS = 50L
 
         /** A session the car ends this soon after a SETUP is put down to it. */
@@ -363,11 +365,13 @@ internal class CarPlayGuidance(
 
         /**
          * The navigation tier of a receiver's /info: type 101, audioType `default` (else `compatibility`), the best PCM
-         * format of [FORMATS] it offers. Null when the receiver lists no type 101 tier we can feed.
+         * format of [FORMATS] it offers. Null when the receiver lists no type 101 tier we can feed. [opus]: a tier with
+         * nothing but 48 kHz mono Opus (bit 30) counts too; so far only for the BMW MGU-35-P, which offers just that.
          */
         fun pickProfile(
             info: Map<*, *>?,
             lane: Lane = Lane.GUIDANCE,
+            opus: Boolean = false,
             latencyMs: (String) -> Long,
         ): Pick? {
             val tiers =
@@ -382,6 +386,9 @@ internal class CarPlayGuidance(
                     if (output and bit != 0L) {
                         return Pick(AudioProfile(type, bit, rate, latencyMs(type), lane.streamType), channels)
                     }
+                }
+                if (opus && output and OPUS_48K != 0L) {
+                    return Pick(AudioProfile(type, OPUS_48K, 48_000, latencyMs(type), lane.streamType, AudioCodec.OPUS), 1)
                 }
             }
             return null

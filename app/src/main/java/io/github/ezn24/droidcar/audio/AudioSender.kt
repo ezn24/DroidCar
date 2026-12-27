@@ -160,6 +160,14 @@ class AudioSender(
         /** Persistence key for the pre-mute media volume (restore target survives a process kill). */
         private const val KEY_SAVED_VOLUME = "audio_saved_media_volume"
 
+        /** Samples (per channel) in one packet: an AAC frame, 20 ms of Opus, or our PCM chunk. */
+        fun samplesPerPacket(codec: AudioCodec): Int =
+            when (codec) {
+                AudioCodec.AAC_LC -> AacLcEncoder.FRAME_SAMPLES
+                AudioCodec.OPUS -> 960
+                AudioCodec.PCM -> SAMPLES_PER_PACKET
+            }
+
         /** Little-endian s16 -> big-endian s16 (swap every two bytes). The CarPlay wire format needs big-endian samples. */
         fun bigEndianS16(source: ByteArray): ByteArray {
             val out = source.copyOf()
@@ -256,6 +264,10 @@ class AudioSender(
     /** AAC-LC encoder (created only for [AudioCodec.AAC_LC]). */
     private var aacEncoder: AacLcEncoder? = null
 
+    /** Only for [AudioCodec.OPUS]; used by the capture thread, which also closes it. */
+    private var opusEncoder: VoiceOpus? = null
+    private var opusSilenceFrame: ByteArray? = null
+
     /**
      * RTP cursors (originally locals in the capture loop). They are fields because the **sync-packet thread** must read
      * the current/next packet timestamp, or the anchor timestamp never matches packets actually sent.
@@ -271,11 +283,11 @@ class AudioSender(
 
     /** PCM bytes per packet/frame (PCM path = one packet's payload; AAC path = one frame's input). */
     private val framePcmBytes: Int
-        get() = if (codec == AudioCodec.AAC_LC) AacLcEncoder.pcmBytes(CHANNELS) else SAMPLES_PER_PACKET * channels * 2
+        get() = if (codec == AudioCodec.AAC_LC) AacLcEncoder.pcmBytes(CHANNELS) else samplesPerPacket(codec) * channels * 2
 
     /** Samples advanced per packet (AAC frame 1024, PCM packet 352). */
     private val samplesPerPacket: Long
-        get() = if (codec == AudioCodec.AAC_LC) AacLcEncoder.FRAME_SAMPLES.toLong() else SAMPLES_PER_PACKET.toLong()
+        get() = samplesPerPacket(codec).toLong()
 
     /**
      * RTP SSRC: fixed 0 (catplay `prepare_header` uses 0 on real cars; DiPlay's receiver does not check).
@@ -431,6 +443,11 @@ class AudioSender(
                 aacEncoder = encoder
                 aacSilenceFrame = encodeSilenceFrame()
                 if (aacSilenceFrame == null) log("AUDIO: no AAC silence frame - pacer waits for content during gaps")
+            }
+
+            if (codec == AudioCodec.OPUS) {
+                opusSilenceFrame = opusSilence()
+                opusEncoder = VoiceOpus(true)
             }
 
             systemAudioInput = if (pcmSource == null) AudioCaptureRecovery.start(sampleRate, CHANNELS, log) else null
@@ -797,6 +814,9 @@ class AudioSender(
                     if (codec == AudioCodec.AAC_LC) {
                         val encoder = aacEncoder ?: break
                         encoder.encode(pcm, frameBytes)
+                    } else if (codec == AudioCodec.OPUS) {
+                        val encoder = opusEncoder ?: break
+                        listOfNotNull(encoder.process(bigEndianS16(pcm)))
                     } else {
                         listOf(pcm)
                     }
@@ -817,7 +837,7 @@ class AudioSender(
                 // car conceals) and means capture runs faster than the tick has adapted to so far.
                 for (payload in payloads) {
                     // The PCM buffer is reused for the next read, so the queued copy must be its own array
-                    val queued = if (codec == AudioCodec.AAC_LC) payload else payload.copyOf()
+                    val queued = if (codec == AudioCodec.PCM) payload.copyOf() else payload
                     if (source != null) {
                         // What was held while the stream was set up arrives at once: wait for room, dropping the oldest
                         // here cut off the beginning of every prompt
@@ -848,6 +868,8 @@ class AudioSender(
             // An uncaught exception on a background thread kills the whole process: audio errors must never propagate
             log("AUDIO: capture thread exited abnormally - ${error.message}")
         } finally {
+            opusEncoder?.close()
+            opusEncoder = null
             stop()
         }
     }
@@ -872,7 +894,18 @@ class AudioSender(
     }
 
     /** Filler for an empty queue: zero PCM, or the AAC silence frame (null = none, wait for content). */
-    private fun silencePayload(): ByteArray? = if (codec == AudioCodec.AAC_LC) aacSilenceFrame else ByteArray(framePcmBytes)
+    private fun silencePayload(): ByteArray? =
+        when (codec) {
+            AudioCodec.AAC_LC -> aacSilenceFrame
+            AudioCodec.OPUS -> opusSilenceFrame
+            AudioCodec.PCM -> ByteArray(framePcmBytes)
+        }
+
+    private fun opusSilence(): ByteArray? =
+        VoiceOpus(true).use { encoder ->
+            val zeros = ByteArray(framePcmBytes)
+            (0 until 8).firstNotNullOfOrNull { encoder.process(zeros) }
+        }
 
     /**
      * Sends one packet per tick of wall time: queued content first, silence when the queue is empty. A pacer stall
@@ -1045,7 +1078,7 @@ class AudioSender(
         //
         // The AAC path does not swap: an AAC bitstream is a byte stream, not 16-bit samples, and swapping
         // scrambles it (car decode fails -> packets but no sound).
-        val wirePayload = if (codec == AudioCodec.AAC_LC) pcm else bigEndianS16(pcm)
+        val wirePayload = if (codec == AudioCodec.PCM) bigEndianS16(pcm) else pcm
         val sealed = AirPlayCrypto.chachaSeal(streamKey, AirPlayCrypto.nonce64(nonceCounter), wirePayload, aad)
         val wire = ByteArray(RTP_HEADER_LEN + sealed.size + NONCE_SIZE)
         header.copyInto(wire, 0)

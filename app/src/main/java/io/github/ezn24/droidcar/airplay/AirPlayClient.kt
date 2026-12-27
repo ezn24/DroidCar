@@ -2438,7 +2438,12 @@ class AirPlayClient(
         // spf value: one AAC frame is 1024 samples; PCM stays consistent with the sender's 352 frames per packet
         val spfValue =
             tuning.spf?.let {
-                if (profile.codec == AudioCodec.AAC_LC) it.toLong() else AudioSender.SAMPLES_PER_PACKET.toLong()
+                when (profile.codec) {
+                    AudioCodec.AAC_LC -> it.toLong()
+                    AudioCodec.PCM -> AudioSender.SAMPLES_PER_PACKET.toLong()
+                    // Left out as in the Opus voice stream ([runMicStream])
+                    AudioCodec.OPUS -> null
+                }
             }
         val body =
             BinaryPlist.encode(
@@ -2631,7 +2636,7 @@ class AirPlayClient(
     internal fun guidanceProfile(
         lane: io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane = io.github.ezn24.droidcar.audio.CarPlayGuidance.Lane.GUIDANCE,
     ): io.github.ezn24.droidcar.audio.CarPlayGuidance.Pick? =
-        io.github.ezn24.droidcar.audio.CarPlayGuidance.pickProfile(negotiatedInfo, lane) { type ->
+        io.github.ezn24.droidcar.audio.CarPlayGuidance.pickProfile(negotiatedInfo, lane, opus = isBmwMgu35()) { type ->
             negotiatedInfo?.let { latencyFor(it, type, lane.streamType) }
                 ?: AUDIO_LATENCY_FALLBACK_MS
         }
