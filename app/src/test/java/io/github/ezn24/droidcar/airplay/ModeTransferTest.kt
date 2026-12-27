@@ -49,6 +49,29 @@ class ModeTransferTest {
         assertEquals(true, voice.after(ModeTransfer.UNBORROW, 20).carOwns)
     }
 
+    /** BMW MGU-35-P after a parking manoeuvre, 2026-12-26: the screen is back with the last borrow, not the first. */
+    @Test
+    fun numberedBorrowsStack() {
+        fun step(
+            modes: CarModes,
+            type: Long,
+            id: Long,
+        ) = modes.after(params(mapOf("resourceID" to 1L, "transferType" to type, "borrowID" to id)), 0)
+        var modes = step(step(step(CarModes(), 3, 0), 3, 1), 3, 2)
+        modes = step(step(modes, 4, 2), 4, 1)
+        assertEquals(true, modes.screen.withCar)
+        assertEquals(false, step(modes, 4, 0).screen.withCar)
+        // A borrow from an earlier session is returned in a new one
+        assertEquals(false, step(CarModes(), 4, 3).screen.withCar)
+    }
+
+    @Test
+    fun unnumberedBorrowsEndWithAnyReturn() {
+        val camera = ScreenOwnership().after(ModeTransfer.BORROW, 0)
+        assertEquals(false, camera.after(ModeTransfer.UNBORROW, 1, 7).withCar)
+        assertEquals(false, ScreenOwnership().after(ModeTransfer.BORROW, 0, 7).after(ModeTransfer.UNBORROW, 1).withCar)
+    }
+
     private fun resource(
         modes: CarModes,
         id: Long,

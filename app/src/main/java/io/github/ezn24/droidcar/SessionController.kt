@@ -3600,6 +3600,7 @@ object SessionController {
                             // Wireless CarPlay adapter: re-prime the decoder when the box brings
                             // CarPlay back (it tears its decoder down while native owns the screen).
                             created.onRequestUI = { videoSender?.reprime("requestUI") }
+                            created.onScreenBack = { videoSender?.onScreenBack() }
                             // After disableBluetooth the box moves iAP2 to Wi-Fi; release RFCOMM once
                             // the tunnel is up, or 10 s after disableBluetooth in case it waits for us.
                             created.onBluetoothReleasable = { reason ->
@@ -4169,6 +4170,7 @@ object SessionController {
                                                     ?.model
                                                     ?: client.receiverModel(),
                                             bmwMgu35 = client.isBmwMgu35(),
+                                            configOnReturn = client.configOnReturn,
                                             chairPlay = client.isChairPlay(),
                                             beforeFirstFrame =
                                                 if (client.recordsWithFirstFrame()) {

@@ -22,20 +22,28 @@ internal enum class ModeTransfer {
         fun transfer(
             params: Any?,
             resourceId: Int,
-        ): ModeTransfer? {
-            val resources = (params as? Map<*, *>)?.get("resources") as? List<*> ?: return null
-            val resource =
-                resources
-                    .mapNotNull { it as? Map<*, *> }
-                    .firstOrNull { (it["resourceID"] as? Number)?.toInt() == resourceId } ?: return null
-            return when ((resource["transferType"] as? Number)?.toInt()) {
+        ): ModeTransfer? =
+            when ((resource(params, resourceId)?.get("transferType") as? Number)?.toInt()) {
                 1 -> TAKE
                 2 -> UNTAKE
                 3 -> BORROW
                 4 -> UNBORROW
                 else -> null
             }
-        }
+
+        /** Which borrow a borrow / unborrow is about; null when the car does not number them. */
+        fun borrowId(
+            params: Any?,
+            resourceId: Int,
+        ): Long? = (resource(params, resourceId)?.get("borrowID") as? Number)?.toLong()
+
+        private fun resource(
+            params: Any?,
+            resourceId: Int,
+        ): Map<*, *>? =
+            ((params as? Map<*, *>)?.get("resources") as? List<*>)
+                ?.mapNotNull { it as? Map<*, *> }
+                ?.firstOrNull { (it["resourceID"] as? Number)?.toInt() == resourceId }
     }
 }
 
@@ -65,10 +73,13 @@ internal data class CarModes(
     ): CarModes {
         val states = ((params as? Map<*, *>)?.get("appStates") as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
 
+        fun ScreenOwnership.moved(id: Int) =
+            ModeTransfer.transfer(params, id)?.let { after(it, now, ModeTransfer.borrowId(params, id)) } ?: this
+
         fun state(id: Int) = states.firstOrNull { (it["appStateID"] as? Number)?.toInt() == id }
         return copy(
-            screen = ModeTransfer.transfer(params, ModeTransfer.MAIN_SCREEN)?.let { screen.after(it, now) } ?: screen,
-            audio = ModeTransfer.transfer(params, ModeTransfer.MAIN_AUDIO)?.let { audio.after(it, now) } ?: audio,
+            screen = screen.moved(ModeTransfer.MAIN_SCREEN),
+            audio = audio.moved(ModeTransfer.MAIN_AUDIO),
             speech = (state(SPEECH)?.get("speechMode") as? Number)?.toLong() ?: speech,
             call = state(CALL)?.get("state") as? Boolean ?: call,
             guidance = state(GUIDANCE)?.get("state") as? Boolean ?: guidance,
@@ -133,12 +144,17 @@ internal data class CarModes(
 /**
  * Who has the main screen (or main audio), as we last told the car. A borrow (reversing camera, the car's voice assistant) leaves the
  * phone the permanent owner; a take makes the car that.
+ *
+ * Borrows are numbered and stack: a BMW (MGU-35-P, 2026-12-26) borrowed the screen six times while parking (borrowID 0-5)
+ * and returned them one by one within 40 ms. The screen is back only when none is left; before, the first return already
+ * told the car the phone had it.
  */
 internal data class ScreenOwnership(
     val carOwns: Boolean = false,
-    val borrowed: Boolean = false,
+    val borrows: Set<Long> = emptySet(),
     val since: Long = 0L,
 ) {
+    val borrowed get() = borrows.isNotEmpty()
     val withCar get() = carOwns || borrowed
 
     /** modesChanged entity / permanentEntity: 1 = phone, 2 = car. */
@@ -148,11 +164,12 @@ internal data class ScreenOwnership(
     fun after(
         transfer: ModeTransfer,
         now: Long,
+        borrowId: Long? = null,
     ) = when (transfer) {
         ModeTransfer.TAKE -> ScreenOwnership(carOwns = true, since = now)
         ModeTransfer.UNTAKE -> ScreenOwnership(since = now)
-        ModeTransfer.BORROW -> copy(borrowed = true, since = now)
-        ModeTransfer.UNBORROW -> copy(borrowed = false, since = now)
+        ModeTransfer.BORROW -> copy(borrows = borrows + (borrowId ?: UNNUMBERED), since = now)
+        ModeTransfer.UNBORROW -> copy(borrows = if (borrowId == null) emptySet() else borrows - borrowId - UNNUMBERED, since = now)
     }
 
     /**
@@ -165,5 +182,7 @@ internal data class ScreenOwnership(
     private companion object {
         /** A finger still down from the tap that gave the screen away. */
         const val SETTLE_MS = 1_000L
+
+        const val UNNUMBERED = -1L
     }
 }

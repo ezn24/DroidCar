@@ -10,6 +10,14 @@ package io.github.ezn24.droidcar.airplay
 object StreamOrder {
     private val ONE_RECORD = listOf("nbtevo", "nbt-evo", "nbt evo", "magic-car-link", "jybox")
 
+    /**
+     * Cars whose decoder starts from nothing when CarPlay comes back after their own screen: VideoConfig goes out again
+     * with the key frame. Magic-Car-Link box on a Honda (issue #16, 2026-12-26): black for good after the factory
+     * navigation, sound and touch fine, with a key frame every 30 s but the config only once. BMW MGU-35-P: the same
+     * after the reversing camera (owner, same day).
+     */
+    fun configOnReturn(identity: String): Boolean = oneRecord(identity) || identity.contains("MGU", ignoreCase = true)
+
     /** [identity] = maker and model from iAP2 and from /info, in any order. */
     fun oneRecord(identity: String): Boolean = ONE_RECORD.any { identity.contains(it, ignoreCase = true) }
 }

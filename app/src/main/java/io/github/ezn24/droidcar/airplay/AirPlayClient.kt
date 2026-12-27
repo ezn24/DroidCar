@@ -852,6 +852,7 @@ class AirPlayClient(
             "OEM: changeModes $transfer answered, screen ${if (screen.withCar) "left to the car" else "back to CarPlay"} " +
                 "(permanent=${screen.permanentEntity}) ok=$ok",
         )
+        if (!screen.withCar) onScreenBack?.invoke()
         return ok
     }
 
@@ -874,8 +875,42 @@ class AirPlayClient(
         modes = modes.copy(screen = ScreenOwnership(since = android.os.SystemClock.uptimeMillis()), audio = ScreenOwnership())
         val ok = assertModes()
         if (wasHanded) log("OEM: screen taken back ($reason) ok=$ok")
+        onScreenBack?.invoke()
         return ok
     }
+
+    /**
+     * CarPlay is about to be shown again after the car's own screen: the video needs a key frame. The car stops its decoder
+     * meanwhile and shows nothing until one arrives, and the periodic ones are 30 s of frames apart, up to two minutes on
+     * a still picture. BMW MGU-35-P after the reversing camera (2026-12-26): sound, but no way back to the picture.
+     */
+    @Volatile
+    var onScreenBack: (() -> Unit)? = null
+
+    /**
+     * The car's CarPlay button (`requestUI`). It is answered also when the screen already counts as ours: after the
+     * reversing camera the BMW returned the screen, stayed on its own menu and sent requestUI on every press, which got no
+     * answer at all. Off the event reader thread; the ownership when it arrived is kept, so that a borrow that came in
+     * meanwhile (the camera again) is not overruled.
+     */
+    private fun onCarRequestUI() {
+        val seen = modes.screen
+        screenAtRequestUi = seen
+        adapterUiTx.execute {
+            // A newer press or a transfer since then decides instead
+            if (screenAtRequestUi !== seen || modes.screen != seen) return@execute
+            if (seen.withCar) {
+                takeScreenBack("car requestUI")
+            } else {
+                screenAtRequestUi = null
+                assertModes()
+                onScreenBack?.invoke()
+            }
+        }
+    }
+
+    @Volatile
+    private var screenAtRequestUi: ScreenOwnership? = null
 
     /**
      * /info `oemIcons` -> the launcher's "back to the car" cell. The car sends several sizes (Audi 104/156/256 px):
@@ -3024,6 +3059,7 @@ class AirPlayClient(
     }
 
     /** This receiver takes RECORD once ([StreamOrder]): streams that join later go without. */
+    val configOnReturn: Boolean get() = StreamOrder.configOnReturn("$headUnit ${receiverIdentity()}")
 
     /** See [TunnelPolicy.ownSoundStreams]. */
     val ownSoundStreams: Boolean get() = TunnelPolicy.ownSoundStreams("$headUnit ${receiverIdentity()}")
@@ -3270,9 +3306,8 @@ class AirPlayClient(
                                 diagnostics.command(command["type"])
                                 if (AdapterMode.active && command["type"] == "requestUI") {
                                     onAdapterRequestUI()
-                                } else if (command["type"] == "requestUI" && screenHandedToCar) {
-                                    // The car's CarPlay button: take the screen back off the event reader thread
-                                    adapterUiTx.execute { takeScreenBack("car requestUI") }
+                                } else if (command["type"] == "requestUI") {
+                                    onCarRequestUI()
                                 }
                                 onCommand(command)
                             } catch (error: Exception) {

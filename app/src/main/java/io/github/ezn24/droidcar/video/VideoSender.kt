@@ -77,6 +77,8 @@ class VideoSender(
     private val iphoneHevcView: io.github.ezn24.droidcar.airplay.VisibleArea.Rect? = null,
     private val receiverModel: String? = null,
     private val bmwMgu35: Boolean = false,
+    /** See StreamOrder.configOnReturn. */
+    private val configOnReturn: Boolean = false,
     private val publishFrame: () -> Unit = {},
     /**
      * Run once, right before the first bytes on the data port, when the first key frame is ready or after
@@ -375,6 +377,19 @@ class VideoSender(
     }
 
     /**
+     * The car shows CarPlay again after its own screen: a key frame now and one a second later, since the first may arrive
+     * before the car's decoder runs again (see AirPlayClient.onScreenBack).
+     */
+    fun onScreenBack() {
+        fun refresh() = (configOnReturn && reprime("screen back")) || requestKeyFrame()
+        log("VIDEO: screen back from the car, key frame requested=${refresh()}")
+        io.github.ezn24.droidcar.util.Bg.run("screen-back-key") {
+            Thread.sleep(SECOND_KEY_MS)
+            if (running.get()) refresh()
+        }
+    }
+
+    /**
      * Re-prime the receiver's decoder: request an IDR, hold back the old GOP until it arrives,
      * and resend VideoConfig right in front of it (adapter `requestUI`/`forceKeyFrame`; the car
      * tears its decoder down while its native UI owns the screen).
@@ -634,7 +649,7 @@ class VideoSender(
         output.flush()
         configSent = true
         framesDroppedBeforeConfig = 0
-        if (resendsConfig) lastConfigMessage = header + body
+        if (resendsConfig || configOnReturn) lastConfigMessage = header + body
         log(
             "VIDEO: OK VideoConfig sent avcC=${body.size}B (SPS ${sps.size}B/PPS ${pps.size}B, " +
                 "profile=${sps[1].toInt() and 0xFF} level=${sps[3].toInt() and 0xFF} " +
@@ -670,7 +685,7 @@ class VideoSender(
         configSent = true
         framesDroppedBeforeConfig = 0
         openingFrame = true
-        if (view != null) lastConfigMessage = header + body
+        if (view != null || configOnReturn) lastConfigMessage = header + body
         log(
             "VIDEO: OK VideoConfig(HEVC${if (view != null) ", iPhone form, visible $view" else ""}) sent " +
                 "hvcC=${record.size}B (VPS ${vps.size}B/SPS ${sps.size}B/PPS ${pps.size}B, " +
@@ -705,7 +720,7 @@ class VideoSender(
         // VW4211 needs a real IDR. Preserve the original early-drop path for all other receivers.
         val inspected = if (vwAvc) payload() ?: return else null
         val syncFrame = if (inspected != null) VwAvc.containsIdr(inspected) else keyFrame
-        if (resendsConfig && rePrimeGate.pending) {
+        if ((resendsConfig || configOnReturn) && rePrimeGate.pending) {
             when (rePrimeGate.onFrame(syncFrame, android.os.SystemClock.uptimeMillis())) {
                 RePrimeGate.Decision.SEND -> Unit
                 RePrimeGate.Decision.DROP -> {
@@ -852,6 +867,9 @@ class VideoSender(
          * so this is now 30s, leaving only a very cheap backstop (worst case 30s self-heal for a car that never requests key frames).
          */
         private const val KEYFRAME_INTERVAL_S = 30
+
+        /** See [onScreenBack]. */
+        private const val SECOND_KEY_MS = 1_000L
 
         /** Upper bound for the video data-port send buffer (see [openDataPort]). */
         private const val SEND_BUFFER_BYTES = 256 * 1024
