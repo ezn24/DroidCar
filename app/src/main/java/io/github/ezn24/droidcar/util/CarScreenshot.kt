@@ -101,7 +101,8 @@ class CarScreenshotReceiver : android.content.BroadcastReceiver() {
         if (intent.action == ACTION_EXPORT_LOG) {
             Bg.run("adb-export-log") {
                 val scope = if (intent.getBooleanExtra("all", false)) LogExporter.Scope.ALL else LogExporter.Scope.CURRENT_SESSION
-                pending.resultData = LogExporter.export(context, "", scope)?.displayPath ?: "failed"
+                pending.resultData =
+                    LogExporter.export(context, "", scope, hidePrivate = !intent.getBooleanExtra("full", false))?.displayPath ?: "failed"
                 pending.finish()
             }
             return

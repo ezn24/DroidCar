@@ -2485,7 +2485,10 @@ class MainActivity : AppCompatActivity() {
      * usually looking at the log area and misses it; failures also need clear feedback (writing the file can fail
      * when storage is full or the media store misbehaves).
      */
-    private fun exportLogFile(scope: LogExporter.Scope = LogExporter.Scope.CURRENT_SESSION) {
+    private fun exportLogFile(
+        scope: LogExporter.Scope = LogExporter.Scope.CURRENT_SESSION,
+        hidePrivate: Boolean = true,
+    ) {
         snack(
             if (scope ==
                 LogExporter.Scope.ALL
@@ -2499,7 +2502,7 @@ class MainActivity : AppCompatActivity() {
         )
         val fallback = SessionController.logText()
         Bg.run("export-log") {
-            val result = LogExporter.export(applicationContext, fallback, scope)
+            val result = LogExporter.export(applicationContext, fallback, scope, hidePrivate)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (result == null) {
@@ -2527,10 +2530,11 @@ class MainActivity : AppCompatActivity() {
                     message =
                         "文件位置：\n${result.displayPath}\n\n" +
                             "大小：${formatBytes(result.bytes)}\n$scopeNote\n\n" +
+                            UiStrings.text(if (hidePrivate) R.string.log_private_hidden else R.string.log_private_included) + "\n\n" +
                             UiStrings
                                 .text(R.string.screen_082),
                     actions =
-                        listOf(
+                        listOfNotNull(
                             DarkMessageDialog.Action(
                                 UiStrings
                                     .text(R.string.screen_083),
@@ -2550,6 +2554,10 @@ class MainActivity : AppCompatActivity() {
                             ) {
                                 shareExportedFile(result.uri)
                             },
+                            // Asked for every time, never a setting: most logs end up in a public issue
+                            DarkMessageDialog
+                                .Action(UiStrings.text(R.string.log_export_full)) { exportLogFile(scope, hidePrivate = false) }
+                                .takeIf { hidePrivate },
                             DarkMessageDialog.Action(
                                 UiStrings
                                     .text(R.string.ui_108),

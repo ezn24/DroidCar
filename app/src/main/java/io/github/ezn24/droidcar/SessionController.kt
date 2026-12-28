@@ -174,12 +174,17 @@ object SessionController {
     }
 
     /** Append one log line: logcat + file + process-wide buffer + attached rendering (incremental line pushed directly). Callable from any thread. */
+    private val logSecrets =
+        io.github.ezn24.droidcar.util
+            .LogSecrets()
+
     fun appendLog(message: String) {
         // NULs written into the log file make it unopenable in text editors/file managers (the Read tool also treats it as binary),
         // which wastes a user-submitted log. The fixed-width 0x4301 address field once printed many NULs verbatim
         // (216 measured, 2026-10-18); they are replaced with a visible placeholder here, which also makes "dirty bytes in the string"
         // visible in the log instead of hiding as an InetSocketAddress parse failure.
-        val clean = LogCounters.format(if (message.indexOf('\u0000') >= 0) message.replace("\u0000", "␀") else message)
+        val visible = LogCounters.format(if (message.indexOf('\u0000') >= 0) message.replace("\u0000", "␀") else message)
+        val clean = logSecrets.clean(visible)
         android.util.Log.i("CarPlaySender", clean)
         appContext?.let {
             DebugFileLog

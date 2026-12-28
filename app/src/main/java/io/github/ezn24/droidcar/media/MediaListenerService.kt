@@ -430,7 +430,7 @@ object MediaSessionsState {
     fun logState() {
         VirtualLauncher.logSink?.invoke(
             "MEDIA: " + (
-                nowPlaying?.let { "${it.title ?: "?"} - ${it.artist ?: "?"} playing=${it.playing}" }
+                nowPlaying?.let { "${it.pkg} title=${it.title != null} playing=${it.playing}" }
                     ?: "no active session"
             ),
         )

@@ -249,6 +249,9 @@
     <string name="report_title">报告问题</string>
     <string name="report_subtitle">在 GitHub 提交问题，自动填好机型、版本和日志</string>
     <string name="report_message">自动填好机型、版本和协议，日志复制到剪贴板。需要在浏览器登录 GitHub。</string>
+    <string name="log_private_hidden">已隐藏隐私信息：蓝牙地址和名称、Wi-Fi 名称、歌名。</string>
+    <string name="log_private_included">此文件包含蓝牙地址和名称、Wi-Fi 名称和歌名，请不要公开发布。</string>
+    <string name="log_export_full">导出完整内容（含隐私）</string>
     <string name="report_hide_private">隐藏隐私信息</string>
     <string name="report_connection">连接问题</string>
     <string name="report_bug">连接后出错</string>
@@ -256,7 +259,7 @@
     <string name="report_connection_sub">连不上车机，或连上后断开</string>
     <string name="report_bug_sub">画面、触控、声音、地图等问题</string>
     <string name="report_feature_sub">希望 DroidCar 做到的事</string>
-    <string name="report_hide_private_sub">蓝牙地址、蓝牙名称和 Wi-Fi 名称（建议开启）</string>
+    <string name="report_hide_private_sub">蓝牙地址和名称、Wi-Fi 名称、歌名（建议开启）</string>
     <string name="report_log_note_paste">日志已复制到剪贴板：长按这里，全选后粘贴</string>
     <string name="report_log_note_file">日志太长，已导出到 %1$s，请把这个文件拖到这里或点下方添加文件</string>
     <string name="report_log_copied">日志已复制，在 GitHub 的日志栏粘贴</string>

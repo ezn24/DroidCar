@@ -60,4 +60,39 @@ class LogRedactorTest {
         val line = "LAUNCHER: dock \"CarPlayDock\" ready"
         assertEquals(line, LogRedactor.redact(line))
     }
+
+    @Test
+    fun aWifiNameWithSpacesIsFoundWhole() {
+        val out = LogRedactor.redact("iap2 rx=0x5703 ssid=DIRECT-CAR 12345 channel=157 security=2 psk=***")
+        assertEquals("iap2 rx=0x5703 ssid=<car-wifi-1> channel=157 security=2 psk=***", out)
+    }
+
+    @Test
+    fun addressesAndNamesAreHiddenInByteDumpsToo() {
+        val out =
+            LogRedactor.redact(
+                "AUTO: car (AA:BB:CC:12:34:56)\nIAPLINK: x hex=00 01 aa bb cc 12 34 56 56 57 20 42 54 20 38 30 34 37 00",
+                deviceNames = listOf("VW BT 8047"),
+            )
+        assertFalse(out, out.contains("12 34 56") || out.contains("38 30 34 37"))
+        assertTrue(out, out.contains("AA:BB:CC:xx:xx:xx#1"))
+    }
+
+    @Test
+    fun twoUnitsOfOneMakerStayApart() {
+        val out = LogRedactor.redact("a AA:BB:CC:00:00:01 b aa:bb:cc:00:00:02 c AA:BB:CC:00:00:01")
+        assertEquals("a AA:BB:CC:xx:xx:xx#1 b aa:bb:cc:xx:xx:xx#2 c AA:BB:CC:xx:xx:xx#1", out)
+    }
+
+    @Test
+    fun titlesOfOlderLogsAndVehicleNumbersAreHidden() {
+        val out =
+            LogRedactor.redact(
+                "[t] MEDIA: Some Song - Some Artist playing=true\n" +
+                    "[t] MEDIA-CAR: Wi-Fi tunnel <- \"Some Song\" / \"Some Artist\" status=2 pos=38s/264s app=Player\n" +
+                    "[t] MEDIA: no active session\nvin WBATEST1234567890 end",
+            )
+        assertFalse(out, out.contains("Some") || out.contains("WBATEST"))
+        assertTrue(out, out.contains("playing=true") && out.contains("status=2 pos=38s/264s") && out.contains("no active session"))
+    }
 }

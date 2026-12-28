@@ -192,8 +192,8 @@ object CarNowPlaying {
 
     private fun describe(state: NowPlayingUpdate.State?): String =
         state?.let {
-            // Titles are shown on the car anyway; the log keeps them short
-            "\"${it.title.take(40)}\" / \"${it.artist.take(30)}\" status=${it.status} " +
+            // What somebody listens to is nobody's business: logs go into public issues
+            "title=${it.title.isNotBlank()} artist=${it.artist.isNotBlank()} status=${it.status} " +
                 "pos=${it.elapsedMs / 1000}s/${it.durationMs / 1000}s app=${it.appName} " +
                 "artwork=" + if (it.artworkId == NowPlayingUpdate.ARTWORK_ID_NONE) "none" else "#${it.artworkId}"
         } ?: "nothing playing"

@@ -17,13 +17,12 @@ import io.github.ezn24.droidcar.launcher.settings.ConnectProtocolPrefs
 import io.github.ezn24.droidcar.util.Bg
 import io.github.ezn24.droidcar.util.IssueReport
 import io.github.ezn24.droidcar.util.LogExporter
-import io.github.ezn24.droidcar.util.LogRedactor
 import io.github.ezn24.droidcar.util.PhoneClipboard
 
 /**
  * One-tap report (user request 2026-12-07): opens a new GitHub issue with the repository's form filled in (protocol,
  * car, phone, DroidCar version) and the log ready to paste. The reporter chooses whether Bluetooth addresses and
- * Wi-Fi / Bluetooth names are hidden ([LogRedactor]); hiding is preselected. No GitHub account or token in the app:
+ * Wi-Fi / Bluetooth names are hidden ([LogExporter]); hiding is preselected. No GitHub account or token in the app:
  * the browser does the rest.
  */
 object ReportDialog {
@@ -142,8 +141,7 @@ object ReportDialog {
             var note = ""
             var copied = false
             if (kind != IssueReport.Kind.FEATURE) {
-                val raw = LogExporter.text(app, buffer)
-                val log = if (hide) LogRedactor.redact(raw, wifiNames(activity), deviceNames(activity)) else raw
+                val log = LogExporter.text(app, buffer, hidePrivate = hide)
                 if (log.length <= LOG_PASTE_MAX) {
                     note = activity.getString(R.string.report_log_note_paste)
                     copied = true
@@ -218,25 +216,6 @@ object ReportDialog {
             name.isEmpty() || detail.contains(name) -> detail
             else -> "$detail ($name)"
         }
-    }
-
-    private fun wifiNames(activity: Activity): List<String> =
-        listOfNotNull(SessionController.lastCarWifiSsid) +
-            KnownCars.list(activity).mapNotNull { car -> car.key.removePrefix("wifi:").takeIf { car.key.startsWith("wifi:") } }
-
-    @android.annotation.SuppressLint("MissingPermission") // bonded names need BLUETOOTH_CONNECT; without it they are skipped
-    private fun deviceNames(activity: Activity): List<String> {
-        val names = ArrayList<String>()
-        KnownCars.list(activity).forEach { names += it.name }
-        TargetDevicePrefs.get(activity)?.name?.let { names += it }
-        runCatching {
-            activity
-                .getSystemService(android.bluetooth.BluetoothManager::class.java)
-                ?.adapter
-                ?.bondedDevices
-                ?.forEach { device -> device.name?.let { names += it } }
-        }
-        return names
     }
 
     private fun phoneText(): String {

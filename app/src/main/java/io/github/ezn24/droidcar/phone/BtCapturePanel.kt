@@ -85,7 +85,12 @@ internal fun BtCapturePanel(model: PhoneUiModel) {
         Spacer(Modifier.width(6.dp))
         val copied = stringResource(R.string.btcap_copied)
         RoundAction(R.drawable.ic_copy, stringResource(R.string.ui_056), {
-            if (text.isNotEmpty() && PhoneClipboard.copy(context, "DroidCar", withHeader(text))) model.onSnack(copied)
+            if (text.isNotEmpty()) {
+                scope.launch {
+                    val hidden = withContext(Dispatchers.IO) { LogExporter.hidden(context.applicationContext, withHeader(text)) }
+                    if (PhoneClipboard.copy(context, "DroidCar", hidden)) model.onSnack(copied)
+                }
+            }
         })
         Spacer(Modifier.width(6.dp))
         RoundAction(R.drawable.ic_export, stringResource(R.string.ui_057), {
@@ -165,6 +170,7 @@ private suspend fun export(
     context: Context,
     text: String,
 ): String {
-    val file = withContext(Dispatchers.IO) { LogExporter.exportText(context.applicationContext, withHeader(text), "-bluetooth") }
+    val app = context.applicationContext
+    val file = withContext(Dispatchers.IO) { LogExporter.exportText(app, LogExporter.hidden(app, withHeader(text)), "-bluetooth") }
     return if (file == null) context.getString(R.string.screen_078) else context.getString(R.string.btcap_exported, file.displayPath)
 }

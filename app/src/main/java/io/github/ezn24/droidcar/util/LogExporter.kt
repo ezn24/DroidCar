@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import io.github.ezn24.droidcar.bt.TargetDevicePrefs
+import io.github.ezn24.droidcar.cars.KnownCars
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,12 +49,17 @@ object LogExporter {
     /** Absolute path prefix shown in the file manager (primary user external storage; /sdcard under scoped storage). */
     private const val DISPLAY_ROOT = "/storage/emulated/0"
 
-    /** Export and return the result; returns null on failure (the caller informs the user). Callable from any thread (does IO). */
+    /**
+     * Export and return the result; returns null on failure (the caller informs the user). Callable from any thread (does IO).
+     * [hidePrivate] off keeps Bluetooth addresses and names, Wi-Fi names and titles: asked for each time, never remembered.
+     */
     fun export(
         context: Context,
         fallbackText: String,
         scope: Scope = Scope.CURRENT_SESSION,
-    ): Result? = write(context, buildContent(context, fallbackText, scope), scope, scope.fileNameTag)
+        hidePrivate: Boolean = true,
+    ): Result? =
+        write(context, buildContent(context, fallbackText, scope, hidePrivate), scope, scope.fileNameTag + if (hidePrivate) "" else "-full")
 
     /** Writes [body] (already built, e.g. redacted for a report) as an export file. */
     fun exportText(
@@ -97,30 +104,61 @@ object LogExporter {
     fun text(
         context: Context,
         fallbackText: String,
-    ): String = buildContent(context, fallbackText, Scope.CURRENT_SESSION)
+        hidePrivate: Boolean = true,
+    ): String = buildContent(context, fallbackText, Scope.CURRENT_SESSION, hidePrivate)
+
+    /** [text] with the names and addresses of this phone's cars and paired devices hidden ([LogRedactor]). */
+    fun hidden(
+        context: Context,
+        text: String,
+    ): String = LogRedactor.redact(text, wifiNames(context), deviceNames(context))
+
+    private fun wifiNames(context: Context): List<String> =
+        listOfNotNull(io.github.ezn24.droidcar.SessionController.lastCarWifiSsid) +
+            KnownCars.list(context).mapNotNull { car -> car.key.removePrefix("wifi:").takeIf { car.key.startsWith("wifi:") } }
+
+    @android.annotation.SuppressLint("MissingPermission") // bonded names need BLUETOOTH_CONNECT; without it they are skipped
+    private fun deviceNames(context: Context): List<String> {
+        val names = ArrayList<String>()
+        KnownCars.list(context).forEach { names += it.name }
+        TargetDevicePrefs.get(context)?.name?.let { names += it }
+        runCatching {
+            context
+                .getSystemService(android.bluetooth.BluetoothManager::class.java)
+                ?.adapter
+                ?.bondedDevices
+                ?.forEach { device -> device.name?.let { names += it } }
+        }
+        return names
+    }
 
     private fun buildContent(
         context: Context,
         fallbackText: String,
         scope: Scope,
+        hidePrivate: Boolean,
     ): String {
         runCatching {
             io.github.ezn24.droidcar.bt.capture.BluetoothCapture
                 .beforeCopy(context)
         }
-        return LogCounters.format(content(context, fallbackText, scope))
+        // Lines written by a version before LogSecrets still hold passwords in their byte dumps
+        val text = LogSecrets.cleanLog(LogCounters.format(content(context, fallbackText, scope, hidePrivate)))
+        return if (hidePrivate) hidden(context, text) else text
     }
 
     private fun content(
         context: Context,
         fallbackText: String,
         scope: Scope,
+        hidePrivate: Boolean,
     ): String =
         buildString {
             appendLine("DroidCar runtime log")
             appendLine("Exported at: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
             appendLine("App version: " + versionName(context))
             appendLine("Export scope: " + scope.label)
+            appendLine("Private details: " + if (hidePrivate) "hidden" else "included")
             appendLine(
                 "Device: ${Build.MANUFACTURER} ${Build.MODEL} | " +
                     "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",

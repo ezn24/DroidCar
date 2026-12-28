@@ -1436,7 +1436,16 @@ class Iap2SenderSession(
             log(
                 "iap2 0x4301 wireless group params: " +
                     wireless.joinToString(" ") { param ->
-                        "#${param.id}=" + param.value.joinToString("") { "%02x".format(it) }
+                        // Name and password of the hotspot are in here: only addresses are written out
+                        val text = param.value.asStringOrEmpty().orEmpty()
+                        "#${param.id}=" +
+                            if (param.id == 3 ||
+                                param.value.size == 1
+                            ) {
+                                text.ifEmpty { param.value[0].toString() }
+                            } else {
+                                "(${param.value.size}B)"
+                            }
                     },
             )
         }

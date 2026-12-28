@@ -249,6 +249,9 @@
     <string name="report_title">回報問題</string>
     <string name="report_subtitle">在 GitHub 提交問題，自動填好機型、版本和日誌</string>
     <string name="report_message">自動填好機型、版本和協議，日誌複製到剪貼簿。需要在瀏覽器登入 GitHub。</string>
+    <string name="log_private_hidden">已隱藏隱私資訊：藍牙位址和名稱、Wi-Fi 名稱、歌名。</string>
+    <string name="log_private_included">此檔案包含藍牙位址和名稱、Wi-Fi 名稱和歌名，請不要公開張貼。</string>
+    <string name="log_export_full">匯出完整內容（含隱私）</string>
     <string name="report_hide_private">隱藏隱私資訊</string>
     <string name="report_connection">連線問題</string>
     <string name="report_bug">連線後出錯</string>
@@ -256,7 +259,7 @@
     <string name="report_connection_sub">連不上車機，或連上後斷開</string>
     <string name="report_bug_sub">畫面、觸控、聲音、地圖等問題</string>
     <string name="report_feature_sub">希望 DroidCar 做到的事</string>
-    <string name="report_hide_private_sub">藍牙地址、藍牙名稱和 Wi-Fi 名稱（建議開啟）</string>
+    <string name="report_hide_private_sub">藍牙位址和名稱、Wi-Fi 名稱、歌名（建議開啟）</string>
     <string name="report_log_note_paste">日誌已複製到剪貼簿：長按這裡，全選後貼上</string>
     <string name="report_log_note_file">日誌太長，已匯出到 %1$s，請把這個檔案拖到這裡或點下方新增檔案</string>
     <string name="report_log_copied">日誌已複製，在 GitHub 的日誌欄貼上</string>

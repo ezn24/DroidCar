@@ -249,6 +249,9 @@
     <string name="report_title">Report a problem</string>
     <string name="report_subtitle">Open a GitHub issue with phone, version and log filled in</string>
     <string name="report_message">Fills in phone, versions and protocol and copies the log to the clipboard. You need to be signed in to GitHub in the browser.</string>
+    <string name="log_private_hidden">Private details are hidden: Bluetooth addresses and names, Wi-Fi names and song titles.</string>
+    <string name="log_private_included">This file contains Bluetooth addresses and names, Wi-Fi names and song titles. Do not post it in public.</string>
+    <string name="log_export_full">Export with private details</string>
     <string name="report_hide_private">Hide private details</string>
     <string name="report_connection">Connection problem</string>
     <string name="report_bug">Bug while connected</string>
@@ -256,7 +259,7 @@
     <string name="report_connection_sub">Won\'t connect, or drops the connection</string>
     <string name="report_bug_sub">Picture, touch, sound, maps and other problems</string>
     <string name="report_feature_sub">Something DroidCar should do</string>
-    <string name="report_hide_private_sub">Bluetooth addresses, Bluetooth names and Wi-Fi names (recommended)</string>
+    <string name="report_hide_private_sub">Bluetooth addresses and names, Wi-Fi names and song titles (recommended)</string>
     <string name="report_log_note_paste">The log is on the clipboard: long-press here, select all and paste</string>
     <string name="report_log_note_file">The log is too long and was exported to %1$s: drag that file here or attach it below</string>
     <string name="report_log_copied">Log copied, paste it into the Log field on GitHub</string>
