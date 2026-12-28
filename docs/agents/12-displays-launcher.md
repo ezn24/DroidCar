@@ -122,3 +122,5 @@
 
 - Default off, at most one held, drawing and other-APK resource loading in the background; system prompt cards have priority; cleared on disconnect; notification content is never logged.
 - Banner animation only moves the `OverlayCard`; the composer re-uploads textures based on bitmap identity.
+
+- A `dumpsys` whose output nobody reads to the end can block system_server until its watchdog restarts the phone; `Shell.exec` always reads to the end and kills the command at its timeout. Seen once on One UI (Android 17): `surfaceflinger` crashed composing virtual displays in the background (`offloadGpuCompositedDisplays`), no workaround known.

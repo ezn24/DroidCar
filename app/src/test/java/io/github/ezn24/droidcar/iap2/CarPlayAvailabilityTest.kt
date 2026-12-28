@@ -6,7 +6,7 @@ import org.junit.Test
 
 /** 0x4300: default single group (group 1); generic head units use the same two groups as an iPhone (group 0 device identifier + group 1 Bluetooth MAC). */
 class CarPlayAvailabilityTest {
-    private val mac = "A4:A4:90:D6:CA:25"
+    private val mac = "AA:BB:CC:DD:EE:FF"
 
     @Test
     fun defaultIsSingleBluetoothGroup() {

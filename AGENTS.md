@@ -4,30 +4,24 @@ This file is the working memory of the project: build rules, architecture, proto
 
 ## 0. Working rules for every agent
 
-More than one agent works on this repo (Claude Code and Codex, 2026-12). These rules keep a handover lossless; they come from the owner's own corrections, so follow them even where a tool's defaults differ.
+More than one agent works on this repo. These rules keep a handover lossless, so follow them even where a tool's defaults differ. If `AGENTS.local.md` exists next to this file, read it too: it holds the maintainer's own rules (gitignored).
 
 ### Taking over
 
 - Read this file, then `git log` since the last commit you know, `git status` and the latest comment of every open issue (`gh issue list --repo ezn24/DroidCar`). Uncommitted or untracked files may be another agent's unfinished work: do not commit, delete, revert or reformat them without asking the owner.
 - State lives in commits, this file and the issues. Do not write dated snapshot handoff documents: `docs/TECHNICAL-HANDOFF.md` (snapshot of 2026-12-12) listed issue states that were wrong three days later.
-- The first change request of each day also checks new issues, replies and pull requests and mentions what is new in a line or two.
-
-### Talking to the owner
-
-- Reply in Traditional Chinese; code, comments, logs and commit messages stay English. No praise, no thanks openers: start with the finding.
-- Every issue fix gets a confidence level (high / medium / low, with the reason: evidence in a log or inference), in the report and the closing message. Say plainly what is unverified: since 2026-12-09 the owner has no test car (the RAV4 was returned), so real-car checks go to issue reporters, never "try it in your car".
-- Look at how others solved it on the first request, and to the end: for every matching issue in another project read the comments, open the attached logs and the commit that fixed it, and compare with our sequence. "No known fix" may only be said after that; name what was not read. Issue #14 (2026-12-24): the fix and a same-platform log with working reconnects sat in two HyperCar issues that had been listed as "similar" and not opened further.
 
 ### Commits, versions, builds
 
-- Commit and push only when the owner asks; an approval covers only the changes it was given for. The same holds for GitHub actions (comments, edits, labels, releases): show the draft, post after a clear yes.
+- Commit and push only when the maintainer asks; the same holds for comments, labels and releases on GitHub.
 - One change per commit. Release notes are generated from commit subjects, so the subject is one user-readable change and the body says why. `0ff54ff` (2026-12-15) put curved displays, CFMOTO latency, Opus call audio, assistant lighting, music interruption, notification privacy, cluster destinations and map reuse under one subject, so the release notes hid seven of them.
-- Never commit `keystore.properties.example` (holds a real alias and password locally), `tools/__pycache__/` or `.kotlin/`. Stage files by name, not `git add -A`.
-- Test builds keep `appVersionName` and the released build number (section 2); bump the version only when a release follows, and only when told. Builds for the owner's phone are the signed release APK installed with `adb push` + `pm install`; check `ro.product.model` first (an emulator may be attached). Do not zip or send APKs unless asked.
+- Stage files by name, not `git add -A`; never commit keys, passwords, logs, `tools/__pycache__/` or `.kotlin/`.
+- Test builds keep `appVersionName` and the released build number (section 2); the version is bumped only for a release.
 
 ### Documentation in the same commit
 
 - Every new class or mechanism that changes behaviour gets a bullet in its topic file (`docs/agents/`) in the same commit: what it does, the measured evidence with a date, and `(unverified ...)` where nothing confirmed it. The work of 2026-12-13..15 (`HeadUnitProfile`, `CarCompatibility`, `EntryEvoAudio`, `ScreenSafety`, `VoiceOpus`, `MusicInterruption`, `AssistantAudio`, the `startAssistantCapture` AIDL call and others) went in without entries and was written up afterwards on 2026-12-16.
+- Everything here is public. No device logs, no real Bluetooth or network addresses, nothing about the maintainer's own phone beyond the model and what a fix needs.
 - Rewriting a bullet keeps its pitfalls and rejected approaches (section 20). The 2026-12-15 rewrite of "Voice assistant" dropped "mirror cropping was tried and dropped" and the note that recording callbacks do not see `src:HOTWORD`; both are exactly what stops the next agent from trying them again.
 
 ### Car-specific code
@@ -35,14 +29,6 @@ More than one agent works on this repo (Claude Code and Codex, 2026-12). These r
 - A car is identified in one place: `HeadUnitProfile.identify` (model-specific exceptions) and `CarFamily` / `CarCompatibility` (a sibling's workaround tried after the same fault twice, kept only when it worked). Do not compare model strings anywhere else: `A2LL` (AirPlayClient), `FA85` (CfMotoPolicy, HevcConfig), a synthesized `"VW4211"` (SessionController) and `G01-EntryEVO-0317` (EntryEvoAudio) did until 2026-12-16 and were moved behind `HeadUnitProfile` without changing their answers (`HeadUnitProfileTest`). The bike's hotspot name (`LinkOrderPolicy.isCfMoto`) stays separate: it is needed before any identity arrives.
 - A protocol value one car sends in its own way is read that way only for that car, even when the reading looks harmless for others: the CFMOTO's voice key (siriAction 1 then 3, no 2) was taken as a press for every car, and on the Jetour T-1, which sends the same pair when the driver opens the car's own assistant, it opened ours and ended the car's (issue #9, 2026-12-22; now `HeadUnitProfile.voiceKeyOnRelease`, `airplay/VoiceKey`).
 - Scope timing changes and workarounds to the car that needed them, and put a generic Android fact where every car gets it. Read the call site before deciding which one a fix is: `CfMotoPolicy.claimLostNetwork` (a `Network` parcelled into different objects for `onAvailable` / `onLost`) already runs for every car in `WifiCarPlayConnector`, while its ENONET rebind and event retry belong to the bike's wait-for-link-properties flow (`requireReady`, `scopedBike`) and stay scoped: opening them to every car would change the Wi-Fi timing of cars that work (section 7) without evidence they need it (review 2026-12-16).
-
-### Issue replies
-
-- Simplified Chinese for Chinese owners, English otherwise. Plain and professional: the cause and the change per item, no courtesy phrases, no "I don't have this car" or "on my RAV4" lines, and nothing earlier replies already said (how to install, how to send a log).
-- Without real progress do not explain the log again: say what to try and what to send. Never claim an untested fix works ("should", "please try").
-- One issue per car (owner, 2026-12-24): the same car decides, not the same symptom or reporter. Tell cars apart by Bluetooth name / address, model and the VIN in 0x1D01 (never quote it). A fix that covers several cars is reported in each issue.
-- Link the latest release; a test build only when the owner says so, linked as the artifact file (`.../actions/runs/<run>/artifacts/<id>`).
-- A follow-up edits our existing comment instead of posting a new one (owner, 2026-12-11): fetch the live body (`gh api repos/ezn24/DroidCar/issues/comments/<id> --jq .body`), change only the needed part and PATCH it; the owner may have edited it. The id in a `#issuecomment-` URL printed by `gh issue comment` is not always the API id: list the comments to get it.
 
 ## Cross-protocol changes
 

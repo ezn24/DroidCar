@@ -19,3 +19,9 @@ keystore.properties
 # 车型重放 fixtures（含真实地址/热点名，逐条评审后才入册）
 app/src/test/resources/carplay/fixtures/*.jsonl
 .kotlin/
+
+# The maintainer's own agent rules
+AGENTS.local.md
+# Device logs do not belong in the source folders
+*.log
+app/src/main/java/**/*.txt
