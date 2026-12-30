@@ -805,7 +805,7 @@ object SessionController {
                         lostCarSsid = ssid
                         lostCarSsidAt = SystemClock.elapsedRealtime()
                         phaseHint = UiStrings.format(R.string.phase_02, ssid)
-                        uiHintSink?.invoke("车机热点 \"$ssid\" 已断开——请重新启动连接")
+                        uiHintSink?.invoke(UiStrings.format(R.string.hint_hotspot_lost, ssid))
                         appendLog(">>> head-unit hotspot \"$ssid\" disconnected - this session must reconnect")
                     }
                 }
@@ -2371,17 +2371,17 @@ object SessionController {
         val open =
             askWifiJoinChoice(
                 DialogSpec(
-                    title = "WiFi 未开启",
-                    message = "连接车机热点需要打开手机 WLAN。是否打开 WLAN 设置？",
-                    positive = "打开 WLAN 设置",
-                    negative = "取消",
+                    title = UiStrings.text(R.string.wifi_off_title),
+                    message = UiStrings.text(R.string.wifi_off_message),
+                    positive = UiStrings.text(R.string.wifi_open_settings),
+                    negative = UiStrings.text(android.R.string.cancel),
                 ),
             )
         if (connectCancelled) return false
         when (open) {
             true -> {
                 openWlanSettings()
-                uiHintSink?.invoke("请在 WLAN 设置中打开 WiFi 开关")
+                uiHintSink?.invoke(UiStrings.text(R.string.wifi_turn_on_hint))
             }
 
             false -> {
@@ -2426,13 +2426,10 @@ object SessionController {
         val choice =
             askWifiJoinChoice(
                 DialogSpec(
-                    title = "未能加入车机热点",
-                    message =
-                        "自动加入 \"${wifi.ssid}\" 没有成功（热点可能不在范围内，或系统拒绝了连接）。\n\n" +
-                            "「重试」会再自动加入一次（先走免弹窗的静默路径，仍不行才会弹系统确认框）；" +
-                            "也可以到 WLAN 设置手动连接（密码已复制到剪贴板）。",
-                    positive = "重试",
-                    negative = "打开 WLAN 设置",
+                    title = UiStrings.text(R.string.wifi_join_failed_title),
+                    message = UiStrings.format(R.string.wifi_join_failed_message, wifi.ssid),
+                    positive = UiStrings.text(R.string.action_retry),
+                    negative = UiStrings.text(R.string.wifi_open_settings),
                 ),
             )
         if (connectCancelled) return
@@ -2506,12 +2503,10 @@ object SessionController {
         val choice =
             askWifiJoinChoice(
                 DialogSpec(
-                    title = "连接车机热点",
-                    message =
-                        "将自动加入 \"${wifi.ssid}\" 热点。该热点无互联网，系统可能自动切回原 WiFi。" +
-                            "\n\n出现断连时，请到 WLAN 设置中主动连接 \"${wifi.ssid}\"（手动连接不会被切回）。",
-                    positive = "继续自动加入",
-                    negative = "打开 WLAN 设置",
+                    title = UiStrings.text(R.string.wifi_join_title),
+                    message = UiStrings.format(R.string.wifi_join_message, wifi.ssid),
+                    positive = UiStrings.text(R.string.wifi_join_continue),
+                    negative = UiStrings.text(R.string.wifi_open_settings),
                 ),
             )
         if (connectCancelled) return
@@ -2565,7 +2560,7 @@ object SessionController {
             Thread.sleep(800)
         }
         phaseHint = UiStrings.format(R.string.phase_25, wifi.ssid)
-        uiHintSink?.invoke("未能在热点驻留——请到 WLAN 设置中主动连接 ${wifi.ssid}")
+        uiHintSink?.invoke(UiStrings.format(R.string.wifi_not_kept_hint, wifi.ssid))
         appendLog(
             ">>> WiFi auto-join timed out (the system may have switched back to the original WiFi) - " +
                 "join \"${wifi.ssid}\" manually in Settings > WLAN (a manual connection is not switched back automatically)",
@@ -2670,7 +2665,7 @@ object SessionController {
                 runCatching {
                     io.github.ezn24.droidcar.util.PhoneClipboard
                         .copy(ctx, "carplay-wifi", passphrase)
-                    uiHintSink?.invoke("热点密码已复制（${passphrase.length} 位）——粘贴到密码框即可")
+                    uiHintSink?.invoke(UiStrings.format(R.string.hotspot_password_copied, passphrase.length))
                 }
             }
         }
@@ -2985,9 +2980,9 @@ object SessionController {
         )
         uiHintSink?.invoke(
             if (after.disabled) {
-                "本车机所有音频档位都导致断开，下次连接会重新尝试"
+                UiStrings.text(R.string.audio_all_modes_failed)
             } else {
-                "该音频档位导致断开，已记录；重连会自动换档"
+                UiStrings.text(R.string.audio_mode_failed)
             },
         )
     }
@@ -3220,12 +3215,10 @@ object SessionController {
                 val choice =
                     askWifiJoinChoice(
                         DialogSpec(
-                            title = "检测到已连接 $ssid",
-                            message =
-                                "车机尚未经蓝牙下发连接信息（0x4301）。是否把当前网络 \"$ssid\" 当车机热点，" +
-                                    "直接尝试 mDNS/网关连接？（点「继续等待」则保持蓝牙保活等车机下发）",
-                            positive = "按车机热点继续",
-                            negative = "继续等待",
+                            title = UiStrings.format(R.string.wifi_use_current_title, ssid),
+                            message = UiStrings.format(R.string.wifi_use_current_message, ssid),
+                            positive = UiStrings.text(R.string.wifi_use_current),
+                            negative = UiStrings.text(R.string.action_keep_waiting),
                         ),
                     )
                 if (choice == true && !connectCancelled && !sessionStarting.get()) {
@@ -4374,7 +4367,7 @@ object SessionController {
                             // "auto-disconnect after connecting" with no way to tell the session setup failed.
                             phaseHint = UiStrings.text(R.string.phase_34)
                             appendLog("AIRPLAY: session setup failed - closing the control channel actively, this round ends")
-                            uiHintSink?.invoke("接收端拒绝了会话建立（SETUP）——请查看日志中的 deviceID 提示")
+                            uiHintSink?.invoke(UiStrings.text(R.string.hint_setup_refused))
                             runCatching { client.close() }
                         }
                     }
@@ -4515,7 +4508,7 @@ object SessionController {
         if (!connectCancelled) {
             phaseHint = UiStrings.format(R.string.phase_36, wifi.ssid)
             appendLog(">>> Timed out waiting for the head-unit hotspot - join \"${wifi.ssid}\" in Settings > WLAN and reconnect")
-            uiHintSink?.invoke("未连上车机热点 \"${wifi.ssid}\"——请到 WLAN 设置中主动连接")
+            uiHintSink?.invoke(UiStrings.format(R.string.hint_hotspot_not_joined, wifi.ssid))
         }
         onBound(false)
     }

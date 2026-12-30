@@ -80,53 +80,9 @@ object ShizukuGate {
             Log.w("ShizukuGate", "permission request failed", error)
         }
     }
-
-    /**
-     * Guidance text for the not-ready states (pure function, unit-testable).
-     *
-     * The three not-ready states need **completely different actions** (install/start/authorize); a single
-     * "Shizuku not ready" leaves users stuck, which is the first thing friends get asked about once the app is shared.
-     */
-    internal fun guidanceOf(state: State): ShizukuGuidance =
-        when (state) {
-            State.NOT_INSTALLED ->
-                ShizukuGuidance(
-                    title = "需要先安装 Shizuku",
-                    message =
-                        "连接车机依赖 Shizuku 提供的 shell 权限：创建虚拟屏、注入触摸、" +
-                            "读取窗口状态都要经过它。\n\n" +
-                            "请先安装 Shizuku App 并按官方说明启动服务（无线调试激活，免 root），" +
-                            "完成后回到这里点「重试检查」。",
-                    primaryLabel = null,
-                )
-
-            State.NOT_RUNNING ->
-                ShizukuGuidance(
-                    title = "Shizuku 服务未运行",
-                    message =
-                        "Shizuku 已安装，但服务当前没有运行，此时连接会失败" +
-                            "（车机没有画面、触摸也不可用）。\n\n" +
-                            "请打开 Shizuku App 点「启动」启动服务（手机重启后需要重新启动一次），" +
-                            "然后回来点「重试检查」。",
-                    primaryLabel = "打开 Shizuku",
-                )
-
-            State.UNAUTHORIZED ->
-                ShizukuGuidance(
-                    title = "未授权本应用使用 Shizuku",
-                    message =
-                        "Shizuku 服务已在运行，但本应用还没有获得授权，此时连接会失败" +
-                            "（车机没有画面、触摸也不可用）。\n\n" +
-                            "点「请求授权」并在弹出的窗口中点「允许」；若之前拒绝过，" +
-                            "请到 Shizuku App →「授权应用」里手动允许本应用。",
-                    primaryLabel = "请求授权",
-                )
-
-            State.READY -> ShizukuGuidance("Shizuku 就绪", "", null)
-        }
 }
 
-/** Guidance content when Shizuku is not ready (see [ShizukuGate.guidanceOf]). */
+/** Guidance content when Shizuku is not ready (see [ShizukuGate.localizedGuidanceOf]). */
 internal data class ShizukuGuidance(
     val title: String,
     val message: String,

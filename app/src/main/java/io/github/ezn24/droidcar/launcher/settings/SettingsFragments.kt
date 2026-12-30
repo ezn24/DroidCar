@@ -290,8 +290,7 @@ class OrientationPanelFragment : SettingsPanelFragment() {
                 .text(R.string.ui_117) +
             UiStrings
                 .text(R.string.ui_118) +
-            "当前 Android ${android.os.Build.VERSION.RELEASE}" +
-            "（SDK ${android.os.Build.VERSION.SDK_INT}），开关置灰不可用。"
+            UiStrings.format(R.string.orientation_android_note, android.os.Build.VERSION.RELEASE, android.os.Build.VERSION.SDK_INT)
         // A dimmed column conveys "not operable"; click events are intercepted in OriHolder by supported
         list?.alpha = 0.38f
         index?.alpha = 0.38f
@@ -318,9 +317,8 @@ class OrientationPanelFragment : SettingsPanelFragment() {
         banner.visibility = View.VISIBLE
         // Component keys (containing /) are long: show only the package-name part, keep the full key for the dialog
         val summary =
-            orphans.take(3).joinToString("、") { it.substringBefore('/') } +
-                if (orphans.size > 3) " 等 ${orphans.size} 个" else ""
-        banner.text = "另有 ${orphans.size} 个列表外的横屏残留：$summary\n点击清除"
+            orphans.take(3).joinToString(", ") { it.substringBefore('/') } + if (orphans.size > 3) " …" else ""
+        banner.text = UiStrings.format(R.string.orientation_orphans, orphans.size, summary)
         banner.setOnClickListener {
             val host = activity ?: return@setOnClickListener
             DarkMessageDialog.show(
@@ -489,7 +487,7 @@ class OrientationPanelFragment : SettingsPanelFragment() {
                                 UiStrings
                                     .text(R.string.ui_119),
                             message =
-                                "「${entry.label}」的系统侧横屏覆盖仍在生效（可能是卸载前的残留）。" +
+                                UiStrings.format(R.string.orientation_still_on, entry.label) +
                                     UiStrings
                                         .text(R.string.ui_129),
                             actions =

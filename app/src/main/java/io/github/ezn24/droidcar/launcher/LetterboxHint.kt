@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import io.github.ezn24.droidcar.R
+import io.github.ezn24.droidcar.ui.UiStrings
 
 /**
  * "Forced landscape not in effect" hint: probing + geometry computation + hint card drawing.
@@ -282,13 +284,19 @@ internal object LetterboxCardPainter {
     /** Maximum card width (even with wide bars it does not fill them, so it does not become a giant billboard in a large bar). */
     fun maxWidthPx(density: Float): Float = MAX_WIDTH_DP * density
 
+    private fun texts(
+        title: Int,
+        body: Int,
+        button: Int,
+    ) = Triple(UiStrings.text(title), UiStrings.text(body), UiStrings.text(button))
+
     /** Minimum card width: determined by the measured widths of the button text and title. */
     fun minWidthPx(density: Float): Float {
         val button = textPaint(BUTTON_SP * density, Color.WHITE, bold = true)
-        val buttonW = button.measureText("强制重启") + 2f * BUTTON_PAD_H_DP * density
+        val buttonW = button.measureText(UiStrings.text(R.string.letterbox_restart)) + 2f * BUTTON_PAD_H_DP * density
         val title = textPaint(TITLE_SP * density, Color.WHITE, bold = true)
-        // Title must fit at least 5 CJK characters (any narrower and it breaks into single characters per line)
-        val titleW = title.measureText("横屏未生效")
+        // Lines break between words only: the longest word must fit, in Chinese the whole title
+        val titleW = UiStrings.text(R.string.letterbox_title).split(' ').maxOf { title.measureText(it) }
         return 2f * PAD_H_DP * density + maxOf(buttonW, titleW)
     }
 
@@ -309,9 +317,14 @@ internal object LetterboxCardPainter {
         if (width < minWidthPx(density)) return null
         val (titleText, bodyText, buttonText) =
             when (state) {
-                LetterboxCardState.NORMAL -> Triple("横屏未生效", "仍是竖屏窗口", "强制重启")
-                LetterboxCardState.BUSY -> Triple("正在重启", "将以横屏打开", "请稍候")
-                LetterboxCardState.FAILED -> Triple("仍然竖屏", "可能不支持", "关闭")
+                LetterboxCardState.NORMAL -> texts(R.string.letterbox_title, R.string.letterbox_body, R.string.letterbox_restart)
+                LetterboxCardState.BUSY ->
+                    texts(
+                        R.string.letterbox_busy_title,
+                        R.string.letterbox_busy_body,
+                        R.string.letterbox_busy_button,
+                    )
+                LetterboxCardState.FAILED -> texts(R.string.letterbox_failed_title, R.string.letterbox_failed_body, R.string.action_close)
             }
         val titlePaint = textPaint(TITLE_SP * density, TITLE_COLOR, bold = true)
         val bodyPaint = textPaint(BODY_SP * density, BODY_COLOR, bold = false)

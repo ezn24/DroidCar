@@ -2528,8 +2528,7 @@ class MainActivity : AppCompatActivity() {
                         UiStrings
                             .text(R.string.screen_081),
                     message =
-                        "文件位置：\n${result.displayPath}\n\n" +
-                            "大小：${formatBytes(result.bytes)}\n$scopeNote\n\n" +
+                        UiStrings.format(R.string.log_export_location, result.displayPath, formatBytes(result.bytes)) + "\n$scopeNote\n\n" +
                             UiStrings.text(if (hidePrivate) R.string.log_private_hidden else R.string.log_private_included) + "\n\n" +
                             UiStrings
                                 .text(R.string.screen_082),
@@ -2618,7 +2617,7 @@ class MainActivity : AppCompatActivity() {
             }
         for (intent in listOf(explicit, implicit, storageRoot)) {
             if (runCatching { startActivity(intent) }.isSuccess) {
-                if (intent !== explicit) snack("请按路径打开：$folder", 5_000L)
+                if (intent !== explicit) snack(UiStrings.format(R.string.open_by_path, folder), 5_000L)
                 return
             }
         }
@@ -2650,7 +2649,7 @@ class MainActivity : AppCompatActivity() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         if (runCatching { startActivity(storageRoot) }.isSuccess) {
-            snack("请按路径打开：$displayPath", 5_000L)
+            snack(UiStrings.format(R.string.open_by_path, displayPath), 5_000L)
             return
         }
         snack(
@@ -2759,9 +2758,9 @@ class MainActivity : AppCompatActivity() {
             val timeout = sh("settings get system screen_off_timeout").ifBlank { "?" }
             val text =
                 buildString {
-                    appendLine("letterbox 宽高比: $letterbox  （1.05=会话调优生效；0.0=系统默认）")
-                    appendLine("force_resizable: $forceResizable  （平板模式实验；默认 null/0）")
-                    appendLine("overlay_display_devices: $overlay  （叠加屏实验残留；应为 null）")
+                    appendLine(UiStrings.format(R.string.shell_letterbox, letterbox))
+                    appendLine(UiStrings.format(R.string.shell_resizable, forceResizable))
+                    appendLine(UiStrings.format(R.string.shell_overlay, overlay))
                     appendLine("wm size: $wmSize")
                     appendLine("wm density: $wmDensity")
                     appendLine(
@@ -2772,7 +2771,7 @@ class MainActivity : AppCompatActivity() {
                                     .text(R.string.screen_094)
                             },
                     )
-                    appendLine("screen_off_timeout: $timeout  （App 常亮功能管理）")
+                    appendLine(UiStrings.format(R.string.shell_timeout, timeout))
                 }
             runOnUiThread { shellStateText.text = text.trim() }
             if (startupCheck) {
@@ -2851,7 +2850,7 @@ class MainActivity : AppCompatActivity() {
                 UiStrings
                     .text(R.string.screen_095),
             message =
-                "发现 ${residual.size} 个上次会话遗留的 CarPlay 虚拟屏：\n$names\n\n" +
+                UiStrings.format(R.string.residual_displays_found, residual.size, names) +
                     UiStrings
                         .text(R.string.screen_096),
             actions =
@@ -2971,7 +2970,7 @@ class MainActivity : AppCompatActivity() {
                     UiStrings
                         .text(R.string.screen_103) +
                     results.joinToString("\n") +
-                    "\n残留虚拟屏: 释放 $released/${ids.size}（保留当前会话屏）\n" +
+                    "\n" + UiStrings.format(R.string.residual_displays_released, released, ids.size) + "\n" +
                     UiStrings
                         .text(R.string.screen_104)
                 refreshShellState()

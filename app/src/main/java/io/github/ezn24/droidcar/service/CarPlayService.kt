@@ -351,7 +351,7 @@ class CarPlayService : Service() {
                     getString(R.string.fgs_channel_name),
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "保持与车机的连接"
+                    description = getString(R.string.fgs_channel_description)
                     setShowBadge(false)
                 },
             )
