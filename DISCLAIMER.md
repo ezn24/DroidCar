@@ -41,8 +41,8 @@ The app has been checked only on these combinations:
 | Role | Device |
 |---|---|
 | Phone | Honor Magic7 Pro (Android 17), Samsung Galaxy S24 |
-| CarPlay head unit | Audi MIB3 (real car); benches: ChairPlay, WinPlay (Windows), DiPlay on a Redmi K40 (Android 13) |
-| Android Auto head unit | Benches only: Google's Desktop Head Unit, AARE's desktop head unit |
+| CarPlay head unit | Audi MIB3 and BMW (real cars), others reported by their owners (see the README); benches: ChairPlay, WinPlay (Windows), DiPlay on a Redmi K40 (Android 13) |
+| Android Auto head unit | Toyota RAV4 (real car); benches: Google's Desktop Head Unit, AARE's desktop head unit |
 | Baidu CarLife head unit | Bench only: carlife_pc_tool |
 | ICCOA CarLink head unit | Not tested |
 

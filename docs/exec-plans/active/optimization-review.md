@@ -1,7 +1,7 @@
 # Optimisation review (2026-11-30)
 
 A read-only review of the whole app (`app/src/main`, `:aap`): eight parallel reviewers by area, Android Lint and an
-unreferenced-declaration scan. Nothing here is implemented yet. Line numbers are as of commit 38d7f55 plus the
+unreferenced-declaration scan. What was done since is under Status. Line numbers are as of commit 38d7f55 plus the
 uncommitted ScreenDimmer change. Each item: impact / risk, location, problem, fix. "Unverified" = inferred from code,
 not measured on a device.
 

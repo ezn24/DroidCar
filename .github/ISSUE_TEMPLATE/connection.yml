@@ -10,7 +10,7 @@ body:
         **Title:** filled in for you from the car and the summary below, e.g. `[Connection] Toyota RAV4 2023: stays on waiting for the car`.
         **Easiest:** in DroidCar open the **Diagnostics** tab and tap **Report a problem**: it opens this form with protocol, phone and version filled in and puts the log on the clipboard (Bluetooth addresses and names hidden unless you turn that off).
         **How to get the log:** reproduce the problem, then open DroidCar's **Diagnostics** tab, tap the **Session logs** card to expand it and tap **Copy logs**, and paste it in the Log field below. If it is too long, tap **Export log file** in the same card instead and drag the file from `Download/DroidCar/` here.
-        The log contains your car's Bluetooth address and Wi-Fi network name. Replace them before uploading if you prefer (the Wi-Fi password is never written).
+        Copied and exported logs hide Bluetooth addresses and names and Wi-Fi names, and since 1.49.337 never contain the hotspot's password or positions. Please do not attach a log of an older version or one exported with private details.
   - type: input
     id: summary
     attributes:
@@ -47,7 +47,7 @@ body:
     attributes:
       label: DroidCar version
       description: "Android Settings > Apps > DroidCar, or the first lines of the exported log (App version: ...)."
-      placeholder: "1.44.254"
+      placeholder: "1.49.337"
     validations:
       required: true
   - type: checkboxes

@@ -159,7 +159,7 @@ not listen on yet; the tool carries on without it.
   arrow from `AltScreenCard.maneuverIcon`) from `CarRouteGuidance.listen`, so it needs the cluster navigation setting
   like CarPlay. Navigation is offered in the data-subscription reply; a car that never sends a subscription request
   (carlife_pc_tool) gets turn info by default. Song info is not provided yet.
-- Video: `CarLifeEncoder` (H.264 Baseline, Annex B, key frame every second, Baidu's bitrates per width) feeds
+- Video: `ProjectionEncoder` (H.264 Baseline, Annex B, key frame every second, Baidu's bitrates per width) feeds
   `CarLifeVideoFeed`; stream size follows Baidu's table (`CarLifeSession.streamSize`), only protocol 3.2 / 4.x cars get
   1920 wide. `CarLifeController` attaches the same `HiddenDisplaySource` launcher as CarPlay to the encoder Surface.
 - Audio: Shizuku REMOTE_SUBMIX 48 kHz stereo PCM, 20 ms packets (`CARLIFE: music packets sent` in the log);

@@ -145,8 +145,10 @@ shizuku/            Shell (cmd execution), CarInputClient (touch injection, disp
 service/            CarPlayService (foreground service)
 media/              Notification listener -> media session state (music card)
 notifications/      Notification banner controller/policy
+phone/              Phone app (Compose), phone/ui/ its components
+carlife/ iccoa/ aa/ The other three protocols; carapp/ car screens of map apps
 assist/             Voice assistant overlay handling
-ui/                 ScreenDimmer, WallpaperStore, PanelWindow, DarkMessageDialog
+ui/                 ScreenDimmer, WallpaperStore, ComposeDialogs, DarkMessageDialog, UiStrings
 legal/              Disclaimer gate
 util/               Bg, DebugFileLog, DeviceIdentity, LogExporter, SessionHooks, CarScreenshot
 ```
@@ -201,9 +203,8 @@ util/               Bg, DebugFileLog, DeviceIdentity, LogExporter, SessionHooks,
 
 ## 19. Known open issues
 
-- Cadillac CT5: SETUP returned 500; a new identification after the car's link restart is waiting for a test on the car (issue #4).
-- Real-car verification pending: random initial sequence (Ford), renegotiation, bitrate/CBR/QP/High profile (VW), HEVC, idle 1 fps downshift and 30 s I-frames, microphone uplink, wireless adapter mode, GM 0x4300 format, Audi MIB3 Bluetooth SYN|ACK frame order change (single SYN|ACK instead of ACK + SYN|ACK).
-- Samsung audio: new REMOTE_SUBMIX source needs WinPlay end-to-end verification.
+- Waiting for a test on the car: CT5 sound and left edge (#4), VW4211 black screen (#6), calls on the EntryEVO (#8), Jetour car button (#9), an incoming call on the VW3263 (#14), the way back from the reversing camera and the Opus navigation channel on the BMW MGU-35-P.
+- Real-car verification pending: random initial sequence (Ford), renegotiation, bitrate/CBR/QP/High profile (VW), HEVC, idle 1 fps downshift and 30 s I-frames, microphone uplink, GM 0x4300 format, Audi MIB3 Bluetooth SYN|ACK frame order change (single SYN|ACK instead of ACK + SYN|ACK).
 - Real sleep (power button) can still freeze the car picture; physical-touch wake with the panel off is verified only on Honor.
 - Whether MIB3 strictly requires the Wi-Fi tunnel is uncertain (real iPhone negotiated iAPChannel = 0 on Audi 3315).
 - First connection pays a dialog (~1.7 s) and a possible MFi 20 B silent wait (6 s) until the length memory exists.

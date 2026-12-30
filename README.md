@@ -90,7 +90,9 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
 - **Notification privacy** — In **Car → Home screen and look → Notifications**, select full content, app only or off. Locked phones always hide banner text.
 - **Motion**: apps open out of their icon and close back into it, like CarPlay.
 - **Per-car settings**: display and connection settings, app size and map size are kept for each car.
-- **Audio and microphone**: playback audio goes to the car without a consent dialog; apps that record use the car's microphone.
+- **Audio and microphone**: playback audio goes to the car at full level without a consent dialog, and the car sets the volume; apps that record use the car's microphone.
+- **Navigation voice**: goes to the car's navigation channel where the car offers one, with its own volume. On Volkswagen and Audi units it stays in the media sound for now.
+- **Private details in logs**: hidden by default when a log is copied, exported or reported.
 - **Calls**: phone, WhatsApp, Telegram and WeChat calls show on the dashboard with answer / hang-up buttons; internet-call voice plays in the car.
 - **Cluster and HUD**: turn-by-turn guidance, lanes and the current track go to the instrument cluster, HUD or a second cluster screen.
 - **Voice assistant display** — On the Car screen choose Edge glow, Native or Off. Edge glow responds to the voice key and detected assistant activity without covering the map or taking over touch. Native shows the interactive assistant window on supported phones. The phone’s default assistant handles voice requests in all modes.
@@ -117,7 +119,6 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
 **Other plans**
 
 - Real-car verification of the features that were only tested on bench receivers (calls, cluster screen, HEVC, knob control, lock-screen streaming)
-- Calls through the car's telephony audio channel instead of the voice-recognition channel
 - A music card that shows the last played song before any app starts playing
 
 ## Requirements
@@ -172,7 +173,7 @@ What gets filled in:
 - **Car**: what the head unit reported about itself the last time it connected (Android Auto: make and model; CarPlay: the head unit's maker and model). The car's Bluetooth name is added only when private details are not hidden. Empty for a car that never got that far; type it in.
 - **Phone** and **DroidCar version**: read from the phone.
 
-With **Hide private details** on, the log keeps only the maker part of every Bluetooth address (`A4:04:50:xx:xx:xx`) and replaces Wi-Fi network names and Bluetooth device names with `<car-wifi-1>`, `<bt-name-1>` and so on. IP addresses, timings and protocol data stay, since problems are solved from them. The log never contains Wi-Fi passwords, notification text or call details. DroidCar does not use your GitHub account: everything is sent by you, in the browser.
+Copied, exported and reported logs hide private details by default: they keep only the maker part of every Bluetooth address (`A4:04:50:xx:xx:xx#1`) and replace Wi-Fi network names and Bluetooth device names with `<car-wifi-1>`, `<bt-name-1>` and so on. IP addresses, timings and protocol data stay, since problems are solved from them. Since 1.49.337 the log never contains Wi-Fi passwords, positions, vehicle or serial numbers, song titles, notification text or caller names; logs from older versions can hold the hotspot's password, so do not post those in public. DroidCar does not use your GitHub account: everything is sent by you, in the browser.
 
 Without the button: open a [new issue](https://github.com/ezn24/DroidCar/issues/new/choose), and get the log from **Diagnostics → Session logs → Copy logs** or **Export log file**.
 
@@ -189,8 +190,15 @@ Real cars:
 
 - **Toyota RAV4** (DENSO TEN T2 head unit), Android Auto wireless: picture, touch, media audio, the Waze car screen and the car's day / night signal work (December 2026). CarPlay does not connect on this car yet.
 - **BMW 118i F20** (iDrive 6, NBT Evo), CarPlay: picture, touch, apps, and reconnecting after the car restarts work (December 2026). Pair from the car's own menu (Mobile devices > New device).
-- **VW Tiguan L**, CarPlay: picture and touch for several minutes; sessions still end, being worked on.
-- **Cadillac CT5**, CarPlay: picture and touch; sessions ended after about 20 s, a fix is waiting for a test.
+- **BMW** with the MGU-35-P head unit, CarPlay: picture, touch, knob and sound work on longer drives (December 2026). Coming back from the reversing camera was changed in 1.49.337 and is waiting for a test.
+- **BMW G01** (EntryEVO), CarPlay: media sound confirmed by its owner; phone calls are waiting for a test.
+- **VW Tiguan L** (VW3260), CarPlay: stable on a 1.5-hour motorway drive (December 2026).
+- **Volkswagen** with the VW3263 head unit, CarPlay: works and reconnects by itself when you get in. An incoming call restarted the head unit in 1.49.328; 1.49.337 fixes that and is waiting for confirmation.
+- **Chery Jetour T-1**, CarPlay: works; the button back to the car's own screen is waiting for a test.
+- **CFMOTO 1000MT-X** (motorcycle), CarPlay: works, including the handlebar buttons.
+- **Honda Gathers VXU-227SWi** through a Carlinkit 5.0 (2air) adapter, CarPlay: works, including the way back from the factory navigation (1.49.337).
+- **Cadillac CT5** (2025), CarPlay: picture and touch; sound and the empty left edge were changed in 1.49 and are waiting for a test.
+- **VW Lavida NF** (VW4211): connects but the screen stayed black; a change is waiting for a test.
 
 Features marked "not yet tested in a real car" were only checked on these benches.
 
@@ -216,7 +224,7 @@ adb shell am force-stop io.github.ezn24.droidcar
 adb install -r app/build/outputs/apk/standard/debug/app-standard-debug.apk
 ```
 
-See the [dashboard guide](docs/DASHBOARD-UX.md) for detailed usage and testing; project conventions for developers and AI assistants are in [AGENTS.md](AGENTS.md). Most project docs are written in Chinese.
+See the [dashboard guide](docs/DASHBOARD-UX.md) for detailed usage and testing; project conventions for developers and AI assistants are in [AGENTS.md](AGENTS.md). The project docs are in English, except the archived upstream README.
 
 ## Credits and upstream
 
