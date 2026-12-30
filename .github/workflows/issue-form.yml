@@ -1,21 +1,25 @@
 # Puts a new issue's form fields in order, then rebuilds its title from them (owner's request 2026-12-22: titles like
 # "[Connection]" alone, logs pasted into "What happens", the Log field holding only "copied to the clipboard", empty
 # version or phone fields while the log names both). Only issues opened from one of the forms are touched; later edits
-# are left alone, so the owner can still correct anything by hand.
+# are left alone, so the owner can still correct anything by hand. "needs log" goes away by itself once the reporter
+# adds a log in a comment or in the report (#1 and #16 kept the label long after their logs were there).
 name: Issue form
 
 on:
   issues:
-    types: [opened]
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
 
 permissions:
   issues: write
 
 jobs:
   tidy:
+    if: github.event_name == 'issues' && github.event.action == 'opened'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@v8
         with:
           script: |
             const issue = context.payload.issue;
@@ -62,7 +66,7 @@ jobs:
               notes.push(`moved the log from "${label}" to "Log"`);
             }
             const hasLogText = isLog(log);
-            const attachments = /user-attachments\/files\/|\.txt\)/.test(value("Log file") + "\n" + value("Log") + "\n" + value("What happens"));
+            const attachments = /user-attachments\/files\//.test(value("Log file") + "\n" + value("Log") + "\n" + value("What happens"));
             if (get("Log")) set("Log", hasLogText ? "```text\n" + log + "\n```" : value("Log"));
 
             // 2. Version and phone from the log header, which is always right
@@ -90,13 +94,18 @@ jobs:
             const oneLine = (text, max) => {
               let line = (text || "").split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("```") && l !== "_No response_") || "";
               line = line.replace(/\s+/g, " ").replace(/[.。]+$/, "");
-              return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
+              if (line.length <= max) return line;
+              // Cut between words; text without spaces (Chinese) is cut at the limit
+              const cut = line.slice(0, max - 1);
+              const space = cut.lastIndexOf(" ");
+              return (space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:(（]+$/, "") + "…";
             };
             const carField = value("Car or head unit") || value("Car or head unit (if it matters)");
             // Company words and "N/A"-style answers say nothing about the car
             const carText = carField.split(/[,，;；]/)[0]
               .replace(/\s*[（(][^)）]*[)）]/g, "")
-              .replace(/\b(company limited|co\.?,? ?ltd\.?|inc\.?|gmbh)\b|有限公司/gi, "");
+              .replace(/\b(company limited|co\.?,? ?ltd\.?|inc\.?|gmbh)\b|有限公司/gi, "")
+              .replace(/[\s_]+$/, "");
             const car = /^\s*(n\/?a|none|no|-+|无|無|不知道|unknown)?\s*$/i.test(carText) ? "" : oneLine(carText, 50);
             // The summary field is required; without it (an old form, a link) the typed title stays as it is.
             // Never the first line of "What happens": people paste the log there (issue #11 would read "DroidCar runtime log")
@@ -119,13 +128,36 @@ jobs:
             // 5. Connection and bug reports without any log: ask once and mark it
             if (type !== "Feature" && !hasLogText && !attachments) {
               await github.rest.issues.addLabels({ ...context.repo, issue_number: issue.number, labels: ["needs log"] });
+              // The app exports a log that is too long for the form and names the file there: it only has to be attached
+              const exported = /Download\/DroidCar\/([\w.-]+\.txt)/.exec(value("Log file") + "\n" + value("Log"))?.[1];
               await github.rest.issues.createComment({
                 ...context.repo,
                 issue_number: issue.number,
-                body: [
+                body: (exported ? [
+                  `The log file is not attached yet. DroidCar saved it on the phone as \`Download/DroidCar/${exported}\`: please attach it in a comment.`,
+                  "",
+                  `日志文件还没有上传。DroidCar 已将它保存在手机的 \`Download/DroidCar/${exported}\`，请在评论中上传。`,
+                ] : [
                   "No log was found in this report. Please reproduce the problem, then in DroidCar open **Diagnostics** > **Session logs** > **Copy logs** and paste it in a comment, or attach the file from **Export log file** (`Download/DroidCar/`).",
                   "",
                   "未找到日志。请重现问题后，在 DroidCar 的 **诊断** > **运行日志** 点 **复制日志** 并粘贴到评论中，或上传 **导出日志文件**（`Download/DroidCar/`）。",
-                ].join("\n"),
+                ]).join("\n"),
               });
             }
+
+  log-arrived:
+    if: >-
+      (github.event_name == 'issue_comment' || github.event.action == 'edited') &&
+      contains(github.event.issue.labels.*.name, 'needs log')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const post = context.payload.comment ?? issue;
+            if (!issue.labels.some((l) => l.name === "needs log") || post.user.login !== issue.user.login) return;
+            const text = post.body || "";
+            const lines = (text.match(/^\[\d\d:\d\d:\d\d\.\d{3}\] /gm) || []).length;
+            if (lines < 3 && !/user-attachments\/files\//.test(text)) return;
+            await github.rest.issues.removeLabel({ ...context.repo, issue_number: issue.number, name: "needs log" });
