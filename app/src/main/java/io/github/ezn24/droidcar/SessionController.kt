@@ -2883,6 +2883,8 @@ object SessionController {
             activeAudioProfile = profile
             activeAudioReceiverKey = identity
             activeAudioStartedAt = android.os.SystemClock.uptimeMillis()
+            activeAudioInfo = audio
+            mediaStreamEnded = false
             val sender =
                 AudioSender(
                     host = host,
@@ -2928,6 +2930,44 @@ object SessionController {
             activeAudioStartedAt = 0L
             false
         }
+    }
+
+    /** The media stream as set up with the car, for [endMediaStream]. */
+    @Volatile
+    private var activeAudioInfo: AirPlayClient.AudioStreamInfo? = null
+
+    /** The media stream was ended for the car's microphone and not set up again yet. */
+    @Volatile
+    private var mediaStreamEnded = false
+
+    /**
+     * Ends the media stream with the car only: the capture stays on, so the music does not jump to the phone's speaker, and
+     * its packets reach a closed port until [restartMediaStream]. See [HeadUnitProfile.endsMediaForVoice].
+     */
+    @Synchronized
+    private fun endMediaStream(client: AirPlayClient) {
+        val info = activeAudioInfo ?: return
+        val profile = activeAudioProfile ?: return
+        if (currentClient !== client || mediaStreamEnded) return
+        mediaStreamEnded = true
+        client.teardownAudioStream(info, profile)
+        appendLog("AUDIO: media stream ended for the car's microphone")
+    }
+
+    /** Port and key are new with each SETUP, so a new sender takes over. */
+    @Synchronized
+    private fun restartMediaStream(
+        context: Context,
+        client: AirPlayClient,
+    ) {
+        if (currentClient !== client || !mediaStreamEnded || videoSender?.isRunning != true) return
+        val since = activeAudioStartedAt
+        audioSender?.stop()
+        audioSender = null
+        val ok = startAudioChannel(context, client, currentSharedSecret, currentAudioHost)
+        // The tier has proven itself before: a session that ends soon after a voice request is no verdict on it
+        if (ok) activeAudioStartedAt = since
+        appendLog("AUDIO: media stream set up again ok=$ok")
     }
 
     /**
@@ -3788,9 +3828,10 @@ object SessionController {
                                     sharedSecret = sessionKey,
                                     ownPackage = context.packageName,
                                     mediaStreamType = { activeAudioProfile?.streamType },
+                                    mediaStream = { on -> if (on) restartMediaStream(context, client) else endMediaStream(client) },
                                 )
                                 io.github.ezn24.droidcar.audio.CarSource
-                                    .attach(client) {}
+                                    .attach(client) { if (mediaStreamEnded) restartMediaStream(context, client) }
                             }
                             if (!bikeHandoff) attachCarMic()
                             client.connectEventChannel(sessionKey, setup) { command ->

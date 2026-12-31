@@ -804,6 +804,12 @@ class AirPlayClient(
     @Volatile
     var onCarHoldsScreen: ((Boolean) -> Unit)? = null
 
+    /** [setPhoneSpeech] before a request that depends on it. Blocking. */
+    internal fun declareSpeechNow(mode: Long) {
+        modes = modes.copy(phoneSpeech = mode)
+        if (modesAsserted) log("CARMIC: speech $mode told to the car ok=${postModes(modes)}")
+    }
+
     /** The screen is the car's for now; modesChanged re-assertions hold off until it is taken back. */
     val screenHandedToCar get() = modes.screen.withCar
 
@@ -1787,6 +1793,8 @@ class AirPlayClient(
     internal fun recordsWithFirstFrame() = screenProfile().recordsWithFirstFrame()
 
     internal fun armsInput() = screenProfile().armsInput()
+
+    internal fun endsMediaForVoice() = !AdapterMode.active && screenProfile().endsMediaForVoice()
 
     internal fun pausesForCarSource() = !AdapterMode.active && HeadUnitProfile.isBmw(negotiatedInfo?.get("manufacturer"))
 

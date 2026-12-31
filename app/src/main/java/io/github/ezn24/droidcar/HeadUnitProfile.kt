@@ -99,6 +99,13 @@ internal enum class HeadUnitProfile(
      */
     fun voiceKeyOnRelease(): Boolean = this == CFMOTO_FA85
 
+    /**
+     * Whether the media stream ends before the microphone's stream is set up and starts again after it. iDrive 6 answers a
+     * speech SETUP with 400 while the car still has the media stream, and then drops the session; the order that works
+     * there is media TEARDOWN, speech declared in modesChanged, speech SETUP (BMW i8, hatak30/cp-bridge, 2026-10-16).
+     */
+    fun endsMediaForVoice(): Boolean = this == BMW_NBT_EVO
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(

@@ -61,6 +61,11 @@ class CarSourceTest {
 
     @Test
     fun theRulesReachOnlyTheirCars() {
+        val nbt = HeadUnitProfile.identify("BMW", "F20-NBTEvo-0716")
+        assertTrue(nbt.endsMediaForVoice())
+        for (profile in HeadUnitProfile.entries - HeadUnitProfile.BMW_NBT_EVO) {
+            assertFalse(profile.name, profile.endsMediaForVoice())
+        }
         assertTrue(HeadUnitProfile.isBmw("BMW Group"))
         assertFalse(HeadUnitProfile.isBmw("Magic Tec."))
         assertTrue(StreamOrder.isBox("Magic Tec. Magic-Car-Link-1.00"))

@@ -47,6 +47,8 @@ object CarMicController {
         val reason: String,
         /** Carries a phone (PSTN) call: the microphone goes into the call itself, not into recording apps. */
         val phoneCall: Boolean = false,
+        /** Runs once the stream has ended, see [Binding.mediaStream]. */
+        val afterwards: (() -> Unit)? = null,
     ) {
         @Volatile var lastPcmAt = 0L
 
@@ -125,6 +127,8 @@ object CarMicController {
         val sharedSecret: ByteArray,
         val ownPackage: String,
         val mediaStreamType: () -> Long?,
+        /** Ends the media stream with the car (false) and sets it up again (true), see [HeadUnitProfile.endsMediaForVoice]. */
+        val mediaStream: (Boolean) -> Unit,
     )
 
     @Volatile
@@ -153,6 +157,7 @@ object CarMicController {
         sharedSecret: ByteArray?,
         ownPackage: String,
         mediaStreamType: () -> Long?,
+        mediaStream: (Boolean) -> Unit = {},
     ) {
         detach("new session")
         if (sharedSecret == null) {
@@ -170,7 +175,7 @@ object CarMicController {
         } else {
             log("CARMIC: car microphone available (${format.sampleRate}Hz mono), switches automatically when an app records")
         }
-        val bound = Binding(client, sharedSecret, ownPackage, mediaStreamType)
+        val bound = Binding(client, sharedSecret, ownPackage, mediaStreamType, mediaStream)
         binding = bound
         watcher =
             Thread({ watchLoop(bound) }, "car-mic-watch").apply {
@@ -385,8 +390,14 @@ object CarMicController {
                 return false
             }
         CarPlayGuidance.yieldMainAudio()
+        val mediaEnds = client.endsMediaForVoice()
+        if (mediaEnds) {
+            bound.mediaStream(false)
+            if (!phoneCall) client.declareSpeechNow(SPEECH_ACTIVE)
+        }
         val info = client.runMicStream(bound.sharedSecret, format, socket.localPort)
         if (info == null) {
+            if (mediaEnds) mediaBack(bound, client)
             if (client.micStreamRefused) rememberRefusal()
             runCatching { pipe.close() }
             runCatching { service.stopMicInjection() }
@@ -412,6 +423,7 @@ object CarMicController {
                 graceUntil = now + graceMs,
                 reason = reason,
                 phoneCall = phoneCall,
+                afterwards = if (mediaEnds) ({ mediaBack(bound, client) }) else null,
             )
         synchronized(lock) { active = session }
         log("CARMIC: opening car microphone ($reason)")
@@ -780,12 +792,26 @@ object CarMicController {
         runCatching { session.output.close() }
         runCatching { CarInputClient.service?.stopMicInjection() }
         session.client.teardownMicStream(session.info)
+        session.afterwards?.invoke()
         log(
             "CARMIC: ended ($reason) received=${session.packets} bad=${session.badPackets} downlink=${session.sent} " +
                 "elapsed=${(SystemClock.uptimeMillis() - session.startedAt) / 1000}s - phone microphone restored",
         )
     }
 
+    /** The media stream returns only to a session that goes on: [detach] clears the binding first. */
+    private fun mediaBack(
+        bound: Binding,
+        client: AirPlayClient,
+    ) {
+        if (binding !== bound || client.cancelled) return
+        client.declareSpeechNow(SPEECH_NONE)
+        bound.mediaStream(true)
+    }
+
+    /** speechMode as cp-bridge declares it around the car's microphone. */
+    private const val SPEECH_ACTIVE = 1L
+    private const val SPEECH_NONE = -1L
     private const val PRESS_DEBOUNCE_MS = 1_200L
     private const val SOCKET_TIMEOUT_MS = 500
     private const val FIRST_PACKET_WAIT_MS = 1_500L

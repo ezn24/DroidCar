@@ -153,7 +153,8 @@ Read from code and notes, nothing reproduced. Points 1 and 2 (without the byte-s
 | [jsntsch/CarplayAPK](https://github.com/jsntsch/CarplayAPK) | MIT for its own code (the firmware extracts are not) | Buick Info 3.6 firmware: how the car decides that a phone is a CarPlay phone |
 | [jiuzihe36/carbridge](https://github.com/jiuzihe36/carbridge) | MIT | Desay T1E firmware, set of Bluetooth services the car recognised |
 | [LSJKC/carlife-to-carplay](https://github.com/LSJKC/carlife-to-carplay) | own licence: facts only | Buick, compared with an iPhone sysdiagnose of the same car |
-| pavunato/CarDroid, hatak30/cp-bridge (no source), is-hp-is-mad/carplay-carwith-plugin, Abeiwang/CarDeck | - | nothing new, or derived from upstream |
+| [hatak30/cp-bridge](https://github.com/hatak30/cp-bridge) | GPL-3.0 | Sender run on a BMW i8 (NBT Evo), source published since: that car answers a speech SETUP with 400 and ends the session while the media stream is open, and sends each wheel PLAY press twice about 20 ms apart. Applied 2026-12-30 (`audio/CarSource`, `endsMediaForVoice`) |
+| pavunato/CarDroid, is-hp-is-mad/carplay-carwith-plugin, Abeiwang/CarDeck | - | nothing new, or derived from upstream |
 | StrivingRabbit/colorplay-next, zhouhuan1005/CarWith2CarPlay | GPL-3.0 | HyperCar derivatives |
 
 ### 1. The phone must be discoverable while it waits (high)
