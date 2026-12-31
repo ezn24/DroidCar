@@ -190,7 +190,9 @@ internal object AssistantAudio {
                         quiet = if (level == 0) quiet + 1 else 0
                         // One line per reply: whether it left the phone quiet or the car plays it quietly
                         if (quiet == 50 && peak > 0) {
-                            current.log("ASSIST: reply over, peak=$peak of 32767")
+                            current.log(
+                                "ASSIST: reply over, peak=$peak of 32767",
+                            )
                             peak = 0
                         }
                         if (level > 0) lastSpokeAt = SystemClock.uptimeMillis()
@@ -204,7 +206,7 @@ internal object AssistantAudio {
                         io.github.ezn24.droidcar.assist.VoiceLevel
                             .feed(frame, bigEndian = false)
                         val voice = level > 0
-                        AudioGain.applyGuidance(frame, 0, frame.size)
+                        // Not lowered by the dock's navigation volume: at 7 of 10 every reply was 9 dB down (2026-12-31)
                         if (lane == null) {
                             pcm.put(frame)
                         } else if (!lane.send(frame, voice)) {
