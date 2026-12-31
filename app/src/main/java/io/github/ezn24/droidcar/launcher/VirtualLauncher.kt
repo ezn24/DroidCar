@@ -2986,6 +2986,31 @@ object VirtualLauncher {
         }
     }
 
+    /** What a key of the car itself asks for, see [io.github.ezn24.droidcar.airplay.CarScreenRequest]. Background thread. */
+    internal fun openForCar(wanted: io.github.ezn24.droidcar.airplay.CarScreenRequest) {
+        val ctx = appContextRef ?: return
+        when (wanted) {
+            io.github.ezn24.droidcar.airplay.CarScreenRequest.MAP ->
+                if (!mapFullscreen) activeMapComponent?.let(::launchApp)
+            // The app that plays now, else the default music app (owner, 2026-12-31: not the dashboard)
+            io.github.ezn24.droidcar.airplay.CarScreenRequest.MUSIC ->
+                listOfNotNull(
+                    io.github.ezn24.droidcar.media.MediaSessionsState.nowPlaying
+                        ?.pkg,
+                    DefaultMusicPrefs.chosen(ctx),
+                ).firstNotNullOfOrNull { ctx.packageManager.getLaunchIntentForPackage(it)?.component }
+                    ?.let(::launchApp)
+            io.github.ezn24.droidcar.airplay.CarScreenRequest.PHONE ->
+                if (io.github.ezn24.droidcar.call.CallState.current != null) {
+                    showDashboardForCall()
+                } else {
+                    val dialer = ctx.getSystemService(android.telecom.TelecomManager::class.java)?.defaultDialerPackage
+                    dialer?.let { ctx.packageManager.getLaunchIntentForPackage(it)?.component }?.let(::launchApp)
+                }
+        }
+        logSink?.invoke("LAUNCHER: the car asked for $wanted")
+    }
+
     fun onHomePressed() {
         DockActivity.closeVolume()
         when {

@@ -4066,7 +4066,15 @@ object SessionController {
                                         }
                                     }
 
-                                    else ->
+                                    else -> {
+                                        if (command["type"] == "requestUI") {
+                                            client.screenRequest(command)?.let { wanted ->
+                                                Bg.run("car-screen-request") {
+                                                    io.github.ezn24.droidcar.launcher.VirtualLauncher
+                                                        .openForCar(wanted)
+                                                }
+                                            }
+                                        }
                                         appendLog(
                                             // An unrecognized command must carry its parameters: what a head-unit private command (e.g. requestUI)
                                             // actually wants is all in params - logging only the type is as good as logging nothing.
@@ -4081,6 +4089,7 @@ object SessionController {
                                                             }
                                                     }.take(600),
                                         )
+                                    }
                                 }
                             }
                             if (bikeHandoff) {

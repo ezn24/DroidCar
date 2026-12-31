@@ -1800,6 +1800,13 @@ class AirPlayClient(
 
     internal fun pausesForCarSource() = !AdapterMode.active && HeadUnitProfile.isBmw(negotiatedInfo?.get("manufacturer"))
 
+    /** See [CarScreenRequest]. */
+    internal fun screenRequest(command: Map<*, *>): CarScreenRequest? =
+        CarScreenRequest.of(
+            (command["params"] as? Map<*, *>)?.get("url"),
+            box = AdapterMode.active || StreamOrder.isBox("$headUnit ${receiverIdentity()}"),
+        )
+
     /** Not for boxes: they take main audio at every start and play on (issue #16). */
     internal fun claimsAudioOnPlay() = !AdapterMode.active && !StreamOrder.isBox("$headUnit ${receiverIdentity()}")
 
