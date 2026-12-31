@@ -107,6 +107,10 @@ Adapted from [Tes1121/DroidCar](https://github.com/Tes1121/DroidCar/tree/ea8dc9e
   its per-car quirks). Frame = resolution, visible area = resolution minus margins, centred; the launcher is drawn
   at the visible size and `render/InsetSurface` places it in the frame. H.264 Baseline, bitrate w*h*fps/8 clamped
   2-12 Mbps. Frames need 10 bytes of headroom (message id + timestamp).
+- A car that stops confirming video frames no longer freezes the picture (2026-12-30, from AARE 4f049a5e of 2026-12-22):
+  nothing was sent while the window was full, and only sent frames were counted, so the picture stood still for good
+  while the sound went on. After 2 s without a confirmation frames flow unpaced until one comes. Tested against the
+  simulated head unit. (unverified on a car)
 - Touch: reported over the visible area in the declared panel's units; a panel larger than the visible area with
   the same shape means visible-area pixels, a 0x0 panel means visible-area pixels (AARE's TouchMapper rules).
   Keys use Android key codes (home / back / D-pad -> knob routing, media keys, search -> voice).
