@@ -909,6 +909,11 @@ class MainActivity : AppCompatActivity() {
                 return@run
             }
             NotificationAccess.ensureGranted(this, ::log)
+            // Left by a run that died while connected
+            if (!SessionController.isSessionRunning()) {
+                io.github.ezn24.droidcar.media.BackgroundAudio
+                    .restore(applicationContext)
+            }
             // Outside a session this removes a navigation accessibility entry left by a crashed session
             NavAccessibilityAccess.sync(applicationContext, ::log)
         }

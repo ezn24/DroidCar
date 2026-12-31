@@ -155,6 +155,8 @@ object SessionHooks {
             .clearCar()
         io.github.ezn24.droidcar.nav.NavAccessibilityAccess.sessionActive = false
         Bg.run("hook-disconnected") {
+            io.github.ezn24.droidcar.media.BackgroundAudio
+                .restore(app)
             io.github.ezn24.droidcar.nav.NavAccessibilityAccess
                 .disable(app, io.github.ezn24.droidcar.SessionController::appendLog)
             fireAll(app, EVENT_DISCONNECTED)
