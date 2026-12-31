@@ -65,11 +65,25 @@ class ModeTransferTest {
         assertEquals(false, step(CarModes(), 4, 3).screen.withCar)
     }
 
+    /** Jetour T-1 (issue #9): the car's assistant is closed while the reversing camera is still shown. */
+    @Test
+    fun namedBorrowsStack() {
+        fun step(
+            modes: CarModes,
+            type: Long,
+            id: String,
+        ) = modes.after(params(mapOf("resourceID" to 1L, "transferType" to type, "borrowID" to id)), 0)
+        val both = step(step(CarModes(), 3, "backupCamera"), 3, "nativeVR")
+        val camera = step(both, 4, "nativeVR")
+        assertEquals(true, camera.screen.withCar)
+        assertEquals(false, step(camera, 4, "backupCamera").screen.withCar)
+    }
+
     @Test
     fun unnumberedBorrowsEndWithAnyReturn() {
         val camera = ScreenOwnership().after(ModeTransfer.BORROW, 0)
-        assertEquals(false, camera.after(ModeTransfer.UNBORROW, 1, 7).withCar)
-        assertEquals(false, ScreenOwnership().after(ModeTransfer.BORROW, 0, 7).after(ModeTransfer.UNBORROW, 1).withCar)
+        assertEquals(false, camera.after(ModeTransfer.UNBORROW, 1, "7").withCar)
+        assertEquals(false, ScreenOwnership().after(ModeTransfer.BORROW, 0, "7").after(ModeTransfer.UNBORROW, 1).withCar)
     }
 
     private fun resource(

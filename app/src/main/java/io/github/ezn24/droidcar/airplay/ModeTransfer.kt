@@ -31,11 +31,19 @@ internal enum class ModeTransfer {
                 else -> null
             }
 
-        /** Which borrow a borrow / unborrow is about; null when the car does not number them. */
+        /** Which borrow a borrow / unborrow is about, a number or a name; null when the car does not tell them apart. */
         fun borrowId(
             params: Any?,
             resourceId: Int,
-        ): Long? = (resource(params, resourceId)?.get("borrowID") as? Number)?.toLong()
+        ): String? =
+            when (val id = resource(params, resourceId)?.get("borrowID")) {
+                is Number -> id.toLong().toString()
+                is String -> id.takeIf { it.isNotEmpty() }
+                else -> null
+            }
+
+        /** Why the car asks (`reasonStr`), free text; null when it does not say. */
+        fun reason(params: Any?): String? = (params as? Map<*, *>)?.get("reasonStr") as? String
 
         private fun resource(
             params: Any?,
@@ -147,11 +155,12 @@ internal data class CarModes(
  *
  * Borrows are numbered and stack: a BMW (MGU-35-P, 2026-12-26) borrowed the screen six times while parking (borrowID 0-5)
  * and returned them one by one within 40 ms. The screen is back only when none is left; before, the first return already
- * told the car the phone had it.
+ * told the car the phone had it. The Jetour T-1 names them instead (`backupCamera`, `nativeVR`, logs of issue #9): until
+ * 2026-12-30 a name was not read, so its assistant's return also ended a reversing camera still on the screen.
  */
 internal data class ScreenOwnership(
     val carOwns: Boolean = false,
-    val borrows: Set<Long> = emptySet(),
+    val borrows: Set<String> = emptySet(),
     val since: Long = 0L,
 ) {
     val borrowed get() = borrows.isNotEmpty()
@@ -164,7 +173,7 @@ internal data class ScreenOwnership(
     fun after(
         transfer: ModeTransfer,
         now: Long,
-        borrowId: Long? = null,
+        borrowId: String? = null,
     ) = when (transfer) {
         ModeTransfer.TAKE -> ScreenOwnership(carOwns = true, since = now)
         ModeTransfer.UNTAKE -> ScreenOwnership(since = now)
@@ -183,6 +192,6 @@ internal data class ScreenOwnership(
         /** A finger still down from the tap that gave the screen away. */
         const val SETTLE_MS = 1_000L
 
-        const val UNNUMBERED = -1L
+        const val UNNUMBERED = ""
     }
 }
