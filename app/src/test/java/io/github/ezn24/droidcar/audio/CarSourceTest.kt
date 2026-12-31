@@ -4,6 +4,7 @@ import android.view.KeyEvent
 import io.github.ezn24.droidcar.HeadUnitProfile
 import io.github.ezn24.droidcar.airplay.ModeTransfer
 import io.github.ezn24.droidcar.airplay.StreamOrder
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,11 +61,19 @@ class CarSourceTest {
     }
 
     @Test
+    fun oneWheelPressReportedTwiceCountsOnce() {
+        val guard = KeyRepeatGuard()
+        val play = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        assertEquals(listOf(true, false, true), listOf(0L, 20L, 900L).map { guard.accepts(play, it) })
+        assertTrue(guard.accepts(KeyEvent.KEYCODE_MEDIA_NEXT, 910))
+    }
+
+    @Test
     fun theRulesReachOnlyTheirCars() {
         val nbt = HeadUnitProfile.identify("BMW", "F20-NBTEvo-0716")
-        assertTrue(nbt.endsMediaForVoice())
+        assertTrue(nbt.endsMediaForVoice() && nbt.repeatsPlayKey())
         for (profile in HeadUnitProfile.entries - HeadUnitProfile.BMW_NBT_EVO) {
-            assertFalse(profile.name, profile.endsMediaForVoice())
+            assertFalse(profile.name, profile.endsMediaForVoice() || profile.repeatsPlayKey())
         }
         assertTrue(HeadUnitProfile.isBmw("BMW Group"))
         assertFalse(HeadUnitProfile.isBmw("Magic Tec."))

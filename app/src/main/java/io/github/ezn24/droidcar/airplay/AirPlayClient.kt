@@ -1796,6 +1796,8 @@ class AirPlayClient(
 
     internal fun endsMediaForVoice() = !AdapterMode.active && screenProfile().endsMediaForVoice()
 
+    internal fun repeatsPlayKey() = screenProfile().repeatsPlayKey()
+
     internal fun pausesForCarSource() = !AdapterMode.active && HeadUnitProfile.isBmw(negotiatedInfo?.get("manufacturer"))
 
     /** Not for boxes: they take main audio at every start and play on (issue #16). */

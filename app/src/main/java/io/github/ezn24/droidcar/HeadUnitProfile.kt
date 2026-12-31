@@ -106,6 +106,9 @@ internal enum class HeadUnitProfile(
      */
     fun endsMediaForVoice(): Boolean = this == BMW_NBT_EVO
 
+    /** Whether one press of the wheel's PLAY arrives as two, see [io.github.ezn24.droidcar.audio.KeyRepeatGuard]. */
+    fun repeatsPlayKey(): Boolean = this == BMW_NBT_EVO
+
     fun recheckHotspot(): Boolean = this == VW3260 || this == VW4211 || this == CFMOTO_FA85
 
     fun retryService(

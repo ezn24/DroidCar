@@ -246,11 +246,19 @@ object SessionController {
         dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
+    private val playKeys =
+        io.github.ezn24.droidcar.audio
+            .KeyRepeatGuard()
+
     /** A media key of the car itself, without the presses that are none, see [io.github.ezn24.droidcar.audio.CarSource]. */
     private fun carMediaKey(
         client: AirPlayClient,
         keyCode: Int,
     ) {
+        if (client.repeatsPlayKey() && !playKeys.accepts(keyCode, android.os.SystemClock.uptimeMillis())) {
+            appendLog("EVENT: second report of the same media key dropped")
+            return
+        }
         if (io.github.ezn24.droidcar.audio.CarSource
                 .dropsKey(keyCode)
         ) {

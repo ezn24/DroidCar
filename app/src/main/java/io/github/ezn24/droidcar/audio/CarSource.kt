@@ -137,3 +137,25 @@ internal class CarSource(
         }
     }
 }
+
+/**
+ * Drops the second report of one press. iDrive 6 (NBT Evo) sends every steering-wheel PLAY as two press / release pairs
+ * about 20 ms apart (cp-bridge, car log of 2026-10-29): play, then pause.
+ */
+internal class KeyRepeatGuard(
+    private val windowMs: Long = 300L,
+) {
+    private var lastKey = 0
+    private var lastAt = Long.MIN_VALUE / 2
+
+    @Synchronized
+    fun accepts(
+        keyCode: Int,
+        now: Long,
+    ): Boolean {
+        val again = keyCode == lastKey && now - lastAt < windowMs
+        lastKey = keyCode
+        lastAt = now
+        return !again
+    }
+}
