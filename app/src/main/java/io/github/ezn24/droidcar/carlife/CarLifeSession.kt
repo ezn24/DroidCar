@@ -261,6 +261,7 @@ class CarLifeSession(
                 when (features["CONTENT_ENCRYPTION"]) {
                     1 -> startEncryption()
                     0 -> encryptProbeAt = 0L
+                    else -> if (!CarLifeAuth.mayProbeEncryption(features)) encryptProbeAt = 0L
                 }
             }
             CarLifeProtocol.CMD_HU_RSA_PUBLIC_KEY_RESPONSE -> {
@@ -319,7 +320,15 @@ class CarLifeSession(
             }
             CarLifeProtocol.CMD_HU_AUTHEN_REQUEST -> {
                 val random = ProtoReader(payload).string(1) ?: ""
-                cmd(CarLifeProtocol.CMD_MD_AUTHEN_RESPONSE, ProtoWriter().string(1, random).toByteArray())
+                val answer = CarLifeAuth.answer(random, Build.BRAND, Build.MODEL, Build.VERSION.SDK_INT.toString())
+                log("CARLIFE: sign-in check ${if (answer != null) "2.0 answered" else "of an unknown form, echoed"}")
+                cmd(CarLifeProtocol.CMD_MD_AUTHEN_RESPONSE, ProtoWriter().string(1, answer ?: random).toByteArray())
+            }
+            CarLifeProtocol.CMD_HU_AUTHEN_RESULT -> {
+                val passed = ProtoReader(payload).bool(1)
+                log("CARLIFE: car's sign-in result passed=$passed")
+                // Baidu's order ends with the phone's result; 3.2 / 4.x cars wait for it after their own (FT, Roewe 4.2)
+                if (passed && newVehicle) cmd(CarLifeProtocol.CMD_MD_AUTHEN_RESULT, ProtoWriter().bool(1, true).toByteArray())
             }
             CarLifeProtocol.CMD_LAUNCH_MODE_NORMAL -> media.launchedAgain()
             CarLifeProtocol.CMD_PAUSE_MEDIA -> events?.onMusicControl(false)

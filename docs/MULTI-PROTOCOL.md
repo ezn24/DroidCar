@@ -155,6 +155,14 @@ not listen on yet; the tool carries on without it.
   without VIDEO_ENCODER_INIT), video init / start / pause / reset / frame rate, touch (stream pixels), hardware keys,
   music module control. Car keys follow Baidu's key table (1 home, 14 back, 9 media, 15 / 16 seek, 20-24 OK and
   directions, 2 / 3 call keys, 33 voice; FT's mapping of 14 as play / pause was wrong for that table).
+- Sign-in (`CarLifeAuth`, from FT, 2026-12-30): a "2.0;<token>" check is answered with MD5("CARLIFE" + brand + model +
+  sdk + token); it was echoed before, and SAIC's Roewe i5 cuts the link a few seconds after a wrong answer. A 3.2 / 4.x
+  car that reports the sign-in passed gets `MD_AUTHEN_RESULT` again after it, since the Roewe (4.2) waited for it. The
+  2.5 s encryption probe is dropped when the car's feature list leaves `CONTENT_ENCRYPTION` out. Other forms of the check
+  are signed with Baidu's private key and are still echoed. (unverified on a car)
+- HeadSwap (YegorkaPomidorka/headswap, GPL-3.0, facts only) keeps a list of quirks per CarLife head unit in
+  `docs/adr/`: key frames over 450-600 KB cut the link on VW ID and Hyundai units, several VW units need the video
+  heartbeat every 100 ms while paused. Look there first when a CarLife car reports a drop; mostly measured over USB.
 - Cluster / HUD: `CarLifeNavigation` sends `NAVI_NEXT_TURN_INFO` (action, Baidu turn code, road, total, remain, PNG
   arrow from `AltScreenCard.maneuverIcon`) from `CarRouteGuidance.listen`, so it needs the cluster navigation setting
   like CarPlay. Navigation is offered in the data-subscription reply; a car that never sends a subscription request
