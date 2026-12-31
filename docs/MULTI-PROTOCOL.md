@@ -68,6 +68,16 @@ Adapted from [Tes1121/DroidCar](https://github.com/Tes1121/DroidCar/tree/ea8dc9e
   -> voice). The car address is remembered after the first projection.
 - FT's own ICCOA was not confirmed past "lane close" on a Toyota; this port is unverified the same way. Bench:
   OpenCarLink's Android receiver reaches AUTH only, its PC receiver is USB AOA (not supported by DroidCar yet).
+- App fullscreen mode (`IccoaFullscreen`, 2026-12-30): the GAC AION i60 reports work mode 4 only. In the normal mode it
+  said "Your phone does not support integrated desktop screen casting" and showed nothing, although video ran. In mode 4
+  it asks for an app list (26 -> 27) and details (28 -> 29), shows our entry in its menu, and shows the picture only
+  after the driver taps it (4, 30) and the phone confirms with 31 as SEND_SYNC; an unrequested 31 closed the session
+  after 84 ms. Facts from AionLink Open's drives (GPL-3.0, no code copied). The car's configuration (25, field 18) comes
+  after the sign-in that names the modes, so such a car is remembered and connected once more, with a new code. Mode 4 is
+  not offered to other cars: Samsung's client turns it off, and a car with both modes might prefer it. (unverified)
+- Also from FT (2026-12-13, 2026-12-30 here): the GATT service is looked up again after 1.5 s and 5 s with the cache
+  cleared, a refused code is no longer followed by "the car did not answer", and the car's Wi-Fi address is pinned only
+  when an access point can have it. (unverified)
 - First protocol wins applies to all three: CarPlay, CarLife and ICCOA stop the others' waits when they start
   projecting, and none takes over another's running projection.
 

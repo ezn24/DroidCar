@@ -172,6 +172,7 @@ object IccoaController {
                 onMessage = { category, method, body -> main.post { control(category, method, body) } },
                 onClosed = { reason, _ -> endConnection(reason, byCar = true) },
                 trustedCarName = car.name,
+                fullscreen = fullscreenCar(ctx, car),
             )
         session = s
         s.start(car.address)
@@ -193,9 +194,33 @@ object IccoaController {
                 flushAudioState()
             }
             16 -> key(KeyEvent.KEYCODE_SEARCH)
-            25 -> runCatching { log("ICCOA: car config ${IccoaCarConfig.describe(body)}") }
-            26 -> session?.sendControl(27, byteArrayOf())
+            25 -> {
+                runCatching { log("ICCOA: car config ${IccoaCarConfig.describe(body)}") }
+                learnFullscreen(body)
+            }
+            // A car in app fullscreen mode gets its list from the session, see IccoaFullscreen
+            26 -> if (connectingTo?.let { car -> app?.let { fullscreenCar(it, car) } } != true) session?.sendControl(27, byteArrayOf())
         }
+    }
+
+    private fun fullscreenKey(car: IccoaPeer) = KEY_FULLSCREEN + car.name.ifBlank { car.address }
+
+    private fun fullscreenCar(
+        context: Context,
+        car: IccoaPeer,
+    ): Boolean = prefs(context).getBoolean(fullscreenKey(car), false)
+
+    /**
+     * The car's configuration comes only after the sign-in that had to name the work modes: a car that takes nothing but
+     * app fullscreen is remembered and signed in to once more (it shows a new code that time). Every other car keeps the
+     * modes that are known to work.
+     */
+    private fun learnFullscreen(config: ByteArray) {
+        val ctx = app ?: return
+        val car = connectingTo ?: return
+        if (fullscreenCar(ctx, car) || !runCatching { IccoaFullscreen.needed(config) }.getOrDefault(false)) return
+        prefs(ctx).edit().putBoolean(fullscreenKey(car), true).apply()
+        endConnection("this car projects only in app fullscreen mode, connecting again with it")
     }
 
     // ---- projection ----
@@ -391,6 +416,7 @@ object IccoaController {
 
     private const val PREFS = "iccoa"
     private const val KEY_ADDRESS = "car_address"
+    private const val KEY_FULLSCREEN = "app_fullscreen_"
     private const val SAMPLE_RATE = 48_000
     private const val CHANNELS = 2
     private const val RESCAN_MS = 3_000L

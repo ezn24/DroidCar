@@ -64,6 +64,8 @@ class IccoaSession(
     private val tryRememberedPin: Boolean = false,
     private val forceCurrentPin: Boolean = false,
     private val vehicleProfileId: String = IccoaProfile.ID,
+    /** This car projects only in the app fullscreen mode, see [IccoaFullscreen]. */
+    private val fullscreen: Boolean = false,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -102,6 +104,7 @@ class IccoaSession(
         val networkGate = IccoaNetworkCallbackGate<IccoaLink>()
         var servicesRequested = false
         var servicesHandled = false
+        var serviceRetries = 0
         var pinReady = false
         var pin: String? = null
         var pinAttempt = 0
@@ -343,6 +346,55 @@ class IccoaSession(
         }
     }
 
+    /** Answers of the app fullscreen mode: they carry their own type and mostly the car's sequence number. */
+    private fun answer(
+        attempt: Attempt,
+        reply: IccoaFullscreen.Reply,
+    ) {
+        val socket = attempt.control ?: return
+        val key = attempt.cipher ?: return
+        try {
+            attempt.controlSender.execute {
+                try {
+                    if (!active(attempt)) return@execute
+                    // An acknowledgement is a bare header, everything else travels in the session's envelope
+                    val body = if (reply.format == 0) reply.body else key.encrypt(reply.body)
+                    val sequence = reply.sequence ?: attempt.sequence.getAndIncrement()
+                    val frame = IccoaControl.frame(reply.category, reply.method, reply.type, body, sequence, reply.format)
+                    attempt.controlWritingAt = System.nanoTime()
+                    socket.getOutputStream().run {
+                        write(frame)
+                        flush()
+                    }
+                    if (reply.category == 1) DiagLog.i("ICCOA", "CONTROL app mode answer method=${reply.method} bytes=${reply.body.size}")
+                } catch (e: Exception) {
+                    fail(
+                        attempt,
+                        context.getString(R.string.iccoa_msg_channel_closed, 1, e.javaClass.simpleName),
+                        closeReason = IccoaFailurePolicy.channel(e),
+                    )
+                } finally {
+                    attempt.controlWritingAt = 0
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            if (active(attempt)) fail(attempt, context.getString(R.string.iccoa_msg_control_queue_full))
+        }
+    }
+
+    /** The icon in the car's app menu; 48 x 48 is the size the AION is known to take. */
+    private val appIcon: ByteArray by lazy {
+        val bitmap = android.graphics.Bitmap.createBitmap(APP_ICON_PX, APP_ICON_PX, android.graphics.Bitmap.Config.ARGB_8888)
+        context.packageManager.getApplicationIcon(context.packageName).run {
+            setBounds(0, 0, APP_ICON_PX, APP_ICON_PX)
+            draw(android.graphics.Canvas(bitmap))
+        }
+        ByteArrayOutputStream()
+            .also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            .toByteArray()
+            .also { bitmap.recycle() }
+    }
+
     private fun bluetoothCallback(attempt: Attempt) =
         object : BluetoothGattCallback() {
             override fun onConnectionStateChange(
@@ -384,7 +436,10 @@ class IccoaSession(
                 DiagLog.i("ICCOA", "GATT services status=$status")
                 try {
                     require(status == BluetoothGatt.GATT_SUCCESS)
-                    val service = gatt.getService(SERVICE) ?: error("ICCOA service missing")
+                    val found = gatt.getService(SERVICE)
+                    val complete = found?.getCharacteristic(SERVER_INFO) != null && found.getCharacteristic(CLIENT_INFO) != null
+                    if (!complete && rediscoverServices(attempt, gatt)) return@post
+                    val service = found ?: error("ICCOA service missing")
                     val incoming = service.getCharacteristic(SERVER_INFO) ?: error("Server info missing")
                     require(service.getCharacteristic(CLIENT_INFO) != null)
                     require(gatt.setCharacteristicNotification(incoming, true))
@@ -423,6 +478,8 @@ class IccoaSession(
                     status != BluetoothGatt.GATT_SUCCESS &&
                     !attempt.wifiRequested
                 ) {
+                    // The car did answer: without this the 12 s timer turns "rejected" into "the car did not answer"
+                    attempt.pinAttempt++
                     if (attempt.quickMode) {
                         requestPin(attempt, context.getString(R.string.iccoa_msg_quick_not_confirmed))
                     } else {
@@ -461,6 +518,32 @@ class IccoaSession(
         } catch (e: Exception) {
             fail(attempt, context.getString(R.string.iccoa_msg_services_error, e.javaClass.simpleName))
         }
+    }
+
+    /**
+     * Discovery succeeded without the ICCOA service or its characteristics: Android may hand out a cached table for a
+     * bonded car, and a restarting receiver shows its GATT server before the service. Clears the cache and looks again a
+     * few times; false once the tries are used up (from FT, its issue 21).
+     */
+    private fun rediscoverServices(
+        attempt: Attempt,
+        gatt: BluetoothGatt,
+    ): Boolean {
+        val delay = SERVICE_RETRY_DELAYS.getOrNull(attempt.serviceRetries) ?: return false
+        attempt.serviceRetries++
+        // Hidden API; without it the retry only waits and looks again
+        val cleared = runCatching { gatt.javaClass.getMethod("refresh").invoke(gatt) as? Boolean == true }.getOrDefault(false)
+        DiagLog.w(
+            "ICCOA",
+            "GATT without the ICCOA service, looking again in $delay ms (try ${attempt.serviceRetries}, cache cleared=$cleared)",
+        )
+        later(attempt, delay) {
+            if (gatt !== attempt.gatt || attempt.servicesHandled) return@later
+            if (!runCatching { gatt.discoverServices() }.getOrDefault(false)) {
+                fail(attempt, context.getString(R.string.iccoa_msg_services_request_failed))
+            }
+        }
+        return true
     }
 
     private fun requestPin(
@@ -533,7 +616,11 @@ class IccoaSession(
                 .setWpa2Passphrase(info.getString("psk"))
                 .apply {
                     val mac = info.optString("mac")
-                    if (mac.isNotBlank()) setBssid(MacAddress.fromString(mac))
+                    if (IccoaWifiGateway.usableBssid(mac)) {
+                        setBssid(MacAddress.fromString(mac))
+                    } else if (mac.isNotBlank()) {
+                        DiagLog.w("ICCOA", "the car's Wi-Fi address is not one an access point can have, joining by name only")
+                    }
                 }.build()
         val request =
             NetworkRequest
@@ -827,7 +914,15 @@ class IccoaSession(
             socket.tcpNoDelay = true
             socket.soTimeout = 15_000
             progress("build-request")
-            val auth = IccoaAuth(pin, attempt.clientId, Build.MODEL, IccoaClientIdentity.load(), pinned)
+            val auth =
+                IccoaAuth(
+                    pin,
+                    attempt.clientId,
+                    Build.MODEL,
+                    IccoaClientIdentity.load(),
+                    pinned,
+                    if (fullscreen) IccoaFullscreen.FULLSCREEN_MODES else IccoaFullscreen.DEFAULT_MODES,
+                )
             progress("send-request")
             socket.getOutputStream().run {
                 write(IccoaControl.frame(3, 1, 1, auth.request(), 1))
@@ -1077,6 +1172,9 @@ class IccoaSession(
         if (decoded.authenticatedControl && attempt.trustedCommitGate.onAuthenticatedControl()) {
             confirmTrustedCarAfterControl(attempt)
         }
+        if (fullscreen && port == IccoaLaneServer.CONTROL_PORT) {
+            IccoaFullscreen.replies(frame, body, context.packageName) { appIcon }.forEach { answer(attempt, it) }
+        }
         if (frame.category != 1 || frame.method != 1) onMessage(frame.category, frame.method, body)
     }
 
@@ -1211,6 +1309,8 @@ class IccoaSession(
 
     companion object {
         private val SERVICE = UUID.fromString("2abcc850-9935-4f8a-ba84-123456789100")
+        private val SERVICE_RETRY_DELAYS = longArrayOf(1_500L, 5_000L)
+        private const val APP_ICON_PX = 48
         private val CLIENT_INFO = UUID.fromString("2abcc850-9935-4f8a-ba84-123456789101")
         private val SERVER_INFO = UUID.fromString("2abcc850-9935-4f8a-ba84-123456789102")
     }

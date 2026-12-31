@@ -8,6 +8,13 @@ import java.net.Inet4Address
 import java.net.InetAddress
 
 internal object IccoaWifiGateway {
+    /** A unicast address other than zero. Android refuses a multicast BSSID, and no access point has 00:00:00:00:00:00. */
+    fun usableBssid(mac: String): Boolean {
+        if (!mac.matches(Regex("[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5}"))) return false
+        val bytes = mac.split(':').map { it.toInt(16) }
+        return bytes[0] and 1 == 0 && bytes.any { it != 0 }
+    }
+
     /** Android DhcpInfo stores IPv4 integers in little-endian byte order. */
     fun fromDhcp(
         local: Inet4Address,

@@ -87,6 +87,14 @@ class IccoaAuthTest {
         assertEquals("192.168.50.20:0", IccoaControl.Cipher(peer.key).decrypt(confirm).toString(Charsets.UTF_8))
     }
 
+    @Test fun appFullscreenIsOfferedOnlyWhenAskedFor() {
+        val usual = IccoaControl.Fields(IccoaAuth(pin, "test-phone", "test-model").request())
+        assertEquals(769L, usual.number(10))
+        val fullscreen =
+            IccoaControl.Fields(IccoaAuth(pin, "test-phone", "test-model", workModes = IccoaFullscreen.FULLSCREEN_MODES).request())
+        assertEquals(773L, fullscreen.number(10))
+    }
+
     @Test fun wrongPinMacIsRejectedEvenWithValidPeerSignature() {
         val client = IccoaAuth(pin, "test-phone", "test-model")
         val peer = response(client.request(), badMac = true)

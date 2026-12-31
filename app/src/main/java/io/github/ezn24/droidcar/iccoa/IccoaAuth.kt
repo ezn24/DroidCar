@@ -29,6 +29,7 @@ class IccoaAuth(
     private val model: String,
     private val identity: KeyPair = newKeyPair(),
     private val pinnedCarIdentity: ByteArray? = null,
+    private val workModes: Int = IccoaFullscreen.DEFAULT_MODES,
 ) {
     private val agreement = newKeyPair()
     private val nonce = ByteArray(32).also(SecureRandom()::nextBytes)
@@ -64,7 +65,7 @@ class IccoaAuth(
             .string(7, clientId)
             .string(8, model)
         if (pin != null) request.int32(9, 1)
-        return request.int32(10, 769).string(11, model).toByteArray()
+        return request.int32(10, workModes).string(11, model).toByteArray()
     }
 
     fun accept(

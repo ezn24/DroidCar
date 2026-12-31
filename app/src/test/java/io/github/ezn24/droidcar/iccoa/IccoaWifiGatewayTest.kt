@@ -5,7 +5,9 @@
 package io.github.ezn24.droidcar.iccoa
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -24,6 +26,13 @@ class IccoaWifiGatewayTest {
         reportedLocal: String,
         peer: String,
     ) = IccoaWifiGateway.fromDhcp(address(local), prefix, dhcp(reportedLocal), dhcp(peer))?.hostAddress
+
+    @Test fun onlyAnAddressAnAccessPointCanHaveIsPinned() {
+        assertTrue(IccoaWifiGateway.usableBssid("02:11:22:33:44:55"))
+        for (bad in listOf("", "00:00:00:00:00:00", "ff:ff:ff:ff:ff:ff", "01:11:22:33:44:55", "0211.2233.4455", "02:11:22:33:44")) {
+            assertFalse(bad, IccoaWifiGateway.usableBssid(bad))
+        }
+    }
 
     @Test fun usesTheReportedGatewayRatherThanGuessingDotOne() {
         assertEquals("192.168.43.254", gateway("192.168.43.22", 24, "192.168.43.22", "192.168.43.254"))
