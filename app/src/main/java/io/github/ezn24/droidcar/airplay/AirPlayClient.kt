@@ -719,7 +719,22 @@ class AirPlayClient(
     private fun answerChangeModes(params: Any?): ByteArray {
         if (ModeTransfer.screenTransfer(params) == ModeTransfer.TAKE) carTakes.incrementAndGet()
         modes = modes.after(params, android.os.SystemClock.uptimeMillis())
+        ModeTransfer.transfer(params, ModeTransfer.MAIN_AUDIO)?.let { onCarAudio?.invoke(it, ModeTransfer.reason(params)) }
         return BinaryPlist.encode(linkedMapOf("status" to 0L, "params" to modes.toParams()))
+    }
+
+    /** The car's transfers of main audio with its reason, see [io.github.ezn24.droidcar.audio.CarSource]. */
+    @Volatile
+    internal var onCarAudio: ((ModeTransfer, String?) -> Unit)? = null
+
+    /** Whether the car plays its radio: taking the screen back must not take the sound with it. */
+    @Volatile
+    internal var audioWithCarSource: (() -> Boolean)? = null
+
+    /** The music was started while the car had main audio: claim it, the screen's owner stays. Blocking. */
+    internal fun claimMainAudio(): Boolean {
+        modes = modes.copy(audio = ScreenOwnership(since = android.os.SystemClock.uptimeMillis()))
+        return postModes(modes)
     }
 
     fun assertModes(): Boolean {
@@ -872,7 +887,8 @@ class AirPlayClient(
     /** The car gives the screen back (its CarPlay button sends requestUI, or it asks with changeModes). */
     fun takeScreenBack(reason: String): Boolean {
         val wasHanded = screenHandedToCar
-        modes = modes.copy(screen = ScreenOwnership(since = android.os.SystemClock.uptimeMillis()), audio = ScreenOwnership())
+        val audio = if (audioWithCarSource?.invoke() == true) modes.audio else ScreenOwnership()
+        modes = modes.copy(screen = ScreenOwnership(since = android.os.SystemClock.uptimeMillis()), audio = audio)
         val ok = assertModes()
         if (wasHanded) log("OEM: screen taken back ($reason) ok=$ok")
         onScreenBack?.invoke()
@@ -1771,6 +1787,11 @@ class AirPlayClient(
     internal fun recordsWithFirstFrame() = screenProfile().recordsWithFirstFrame()
 
     internal fun armsInput() = screenProfile().armsInput()
+
+    internal fun pausesForCarSource() = !AdapterMode.active && HeadUnitProfile.isBmw(negotiatedInfo?.get("manufacturer"))
+
+    /** Not for boxes: they take main audio at every start and play on (issue #16). */
+    internal fun claimsAudioOnPlay() = !AdapterMode.active && !StreamOrder.isBox("$headUnit ${receiverIdentity()}")
 
     internal fun voiceKeyOnRelease() = screenProfile().voiceKeyOnRelease()
 

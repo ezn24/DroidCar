@@ -246,6 +246,20 @@ object SessionController {
         dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
     }
 
+    /** A media key of the car itself, without the presses that are none, see [io.github.ezn24.droidcar.audio.CarSource]. */
+    private fun carMediaKey(
+        client: AirPlayClient,
+        keyCode: Int,
+    ) {
+        if (io.github.ezn24.droidcar.audio.CarSource
+                .dropsKey(keyCode)
+        ) {
+            appendLog("EVENT: play / pause of the car's own source switch dropped")
+            return
+        }
+        dispatchMediaKey(keyCode)
+    }
+
     fun dispatchMediaKey(keyCode: Int) {
         val ctx = appContext ?: return
         io.github.ezn24.droidcar.media.CarMediaKeys
@@ -1691,6 +1705,8 @@ object SessionController {
         // the network I/O goes to the background and [disconnect] waits for it before dropping Wi-Fi; on a pairing thread
         // it runs inline so the old connection is fully closed before the next round connects to the same port.
         // [currentClient] stays set until the end: VideoSender.onEnded does the end-of-session cleanup only for it.
+        io.github.ezn24.droidcar.audio.CarSource
+            .detach()
         io.github.ezn24.droidcar.audio.CarMicController
             .detach("session retired")
         carGuidance?.stop(endedByCar = false)
@@ -3576,7 +3592,7 @@ object SessionController {
                             // Head-unit media keys (iAP2 0x6802 path): previous/next track on the steering wheel / panel.
                             // Attached here rather than at the call site, so it is also hooked up when a reconnect rebuilds the client.
                             created.onMediaKey = { keyCode ->
-                                dispatchMediaKey(keyCode)
+                                carMediaKey(created, keyCode)
                                 appendLog("EVENT: head-unit media key (iAP2 0x6802) -> keyCode=$keyCode injected")
                             }
                             // Knob / four-way stick (iAP2 0x6802 path): inject DPAD into the virtual display
@@ -3773,6 +3789,8 @@ object SessionController {
                                     ownPackage = context.packageName,
                                     mediaStreamType = { activeAudioProfile?.streamType },
                                 )
+                                io.github.ezn24.droidcar.audio.CarSource
+                                    .attach(client) {}
                             }
                             if (!bikeHandoff) attachCarMic()
                             client.connectEventChannel(sessionKey, setup) { command ->
@@ -3859,7 +3877,7 @@ object SessionController {
                                         } else if (consumerUsage != null) {
                                             val keyCode = ConsumerKeys.keyCodeFor(consumerUsage)
                                             if (keyCode != 0) {
-                                                dispatchMediaKey(keyCode)
+                                                carMediaKey(client, keyCode)
                                                 appendLog(
                                                     "EVENT: head-unit media key ${ConsumerKeys.nameOf(consumerUsage)}" +
                                                         " (uuid=$uuid usage=0x%02x → keyCode=$keyCode)"
@@ -4210,6 +4228,8 @@ object SessionController {
                                                         .onDisconnected(it)
                                                 }
                                                 // The head-unit microphone injection must be removed with the session, otherwise the phone microphone stays occupied
+                                                io.github.ezn24.droidcar.audio.CarSource
+                                                    .detach()
                                                 io.github.ezn24.droidcar.audio.CarMicController
                                                     .detach("session ended")
                                                 // Ending by the head unit dropping (no user disconnect action): the dim cover / keep-awake must be released together.

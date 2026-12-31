@@ -120,6 +120,9 @@ internal enum class HeadUnitProfile(
         /** The Jetour answered requestUI with its TAKE within 0.1 s every time. */
         const val CAR_TAKE_WAIT_MS = 1_000L
 
+        /** Any BMW Group unit, by the maker it reports. */
+        fun isBmw(maker: Any?): Boolean = (maker as? CharSequence)?.trim()?.startsWith("BMW", ignoreCase = true) == true
+
         private val hey = Regex("auto[\\s_-]*link|heyincar", RegexOption.IGNORE_CASE)
         private val smart = Regex("smart\\s*box", RegexOption.IGNORE_CASE)
         private val carlink = Regex("car\\s*link|auto\\s*kit|cpc200", RegexOption.IGNORE_CASE)

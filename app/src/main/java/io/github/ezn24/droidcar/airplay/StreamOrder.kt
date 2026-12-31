@@ -8,7 +8,8 @@ package io.github.ezn24.droidcar.airplay
  * The JYBOX / Magic-Car-Link box answers the second one with an error. Facts from those projects, unverified by us.
  */
 object StreamOrder {
-    private val ONE_RECORD = listOf("nbtevo", "nbt-evo", "nbt evo", "magic-car-link", "jybox")
+    private val BOXES = listOf("magic-car-link", "jybox")
+    private val ONE_RECORD = listOf("nbtevo", "nbt-evo", "nbt evo") + BOXES
 
     /**
      * Cars whose decoder starts from nothing when CarPlay comes back after their own screen: VideoConfig goes out again
@@ -17,6 +18,9 @@ object StreamOrder {
      * after the reversing camera (owner, same day).
      */
     fun configOnReturn(identity: String): Boolean = oneRecord(identity) || identity.contains("MGU", ignoreCase = true)
+
+    /** A wireless box between the phone and the car, which acts as the head unit. */
+    fun isBox(identity: String): Boolean = BOXES.any { identity.contains(it, ignoreCase = true) }
 
     /** [identity] = maker and model from iAP2 and from /info, in any order. */
     fun oneRecord(identity: String): Boolean = ONE_RECORD.any { identity.contains(it, ignoreCase = true) }
