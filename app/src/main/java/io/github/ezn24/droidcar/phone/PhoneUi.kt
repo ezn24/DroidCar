@@ -127,6 +127,9 @@ class PhoneUiModel {
     // ---- Readiness ----
     val readyCount = UiText()
     var shizukuReady by mutableStateOf(false)
+
+    /** Name of the chosen way to shell access: Shizuku or wireless debugging. */
+    var shellTitle by mutableStateOf("Shizuku")
     val shizukuDesc = UiText()
     val shizukuBadge = UiText()
     var onShizukuRow: () -> Unit = {}

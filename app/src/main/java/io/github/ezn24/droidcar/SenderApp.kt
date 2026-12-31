@@ -41,6 +41,8 @@ open class SenderApp : Application() {
         io.github.ezn24.droidcar.audio.AudioGain
             .load(this)
         SessionController.startStandby(this)
+        io.github.ezn24.droidcar.shizuku.OwnShell
+            .autoStart(this)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             Log.e(TAG, "Uncaught exception (thread ${thread.name}, swallowed to keep the process alive)", throwable)

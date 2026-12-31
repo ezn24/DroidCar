@@ -70,3 +70,11 @@ template renderers, app quirks) is ported from AARE as well, under the GNU Gener
 v3.0. The vector path data in carapp/CarIcons.kt is taken from Material Symbols / Material Icons
 (https://github.com/google/material-design-icons), Copyright Google LLC, licensed under the Apache
 License, Version 2.0.
+
+Wireless debugging
+------------------
+The pairing with the phone's own wireless debugging uses LibADB Android and Spake2-Java
+(https://github.com/MuntashirAkon/libadb-android, https://github.com/MuntashirAkon/spake2-java),
+Copyright Muntashir Al-Islam, used under the GNU General Public License, version 3 or later, and
+Conscrypt (https://github.com/google/conscrypt), Copyright The Android Open Source Project,
+licensed under the Apache License, Version 2.0.

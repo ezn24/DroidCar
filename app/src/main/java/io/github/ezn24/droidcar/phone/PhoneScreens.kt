@@ -626,7 +626,7 @@ private fun ReadinessGroup(model: PhoneUiModel) {
         listOf(
             { s ->
                 SettingsItem(
-                    title = "Shizuku",
+                    title = model.shellTitle,
                     subtitle = model.shizukuDesc.text.toString(),
                     icon = R.drawable.ic_shizuku_shield,
                     onClick = model.onShizukuRow,

@@ -118,6 +118,7 @@ import io.github.ezn24.droidcar.phone.ui.pageTitle
 import io.github.ezn24.droidcar.phone.ui.pressClickable
 import io.github.ezn24.droidcar.phone.ui.sharedAxisZEnter
 import io.github.ezn24.droidcar.phone.ui.sharedAxisZExit
+import io.github.ezn24.droidcar.shizuku.ShellMode
 import io.github.ezn24.droidcar.shizuku.ShizukuGate
 import io.github.ezn24.droidcar.ui.DarkMessageDialog
 import io.github.ezn24.droidcar.ui.WallpaperPresets
@@ -437,7 +438,15 @@ class SetupActivity : AppCompatActivity() {
     @Composable
     private fun permissions(): LazyListScope.() -> Unit {
         val t = tick
+        // Our own shell process answers without an activity result: look again while this page is open
+        LaunchedEffect(Unit) {
+            while (true) {
+                kotlinx.coroutines.delay(1_000)
+                if (ShellMode.of(this@SetupActivity) == ShellMode.WIRELESS) tick++
+            }
+        }
         val state = remember(t) { ShizukuGate.state(this) }
+        val own = remember(t) { ShellMode.of(this) == ShellMode.WIRELESS }
         val wifiPermissions =
             if (Build.VERSION.SDK_INT >= 33) {
                 arrayOf("android.permission.NEARBY_WIFI_DEVICES")
@@ -451,14 +460,19 @@ class SetupActivity : AppCompatActivity() {
                 stringResource(R.string.setup_perm_shizuku),
                 stringResource(R.string.setup_perm_shizuku_desc),
                 R.drawable.ic_shizuku_shield,
-                state == ShizukuGate.State.READY,
-                when (state) {
-                    ShizukuGate.State.NOT_INSTALLED -> stringResource(R.string.setup_perm_shizuku_install)
-                    ShizukuGate.State.NOT_RUNNING -> stringResource(R.string.setup_perm_shizuku_start)
-                    else -> grant
+                !own && state == ShizukuGate.State.READY,
+                if (own) {
+                    stringResource(R.string.own_shell_use)
+                } else {
+                    when (state) {
+                        ShizukuGate.State.NOT_INSTALLED -> stringResource(R.string.setup_perm_shizuku_install)
+                        ShizukuGate.State.NOT_RUNNING -> stringResource(R.string.setup_perm_shizuku_start)
+                        else -> grant
+                    }
                 },
                 s,
             ) {
+                if (own) return@StatusRow showShellChoice()
                 when (state) {
                     ShizukuGate.State.NOT_INSTALLED -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_URL))) }
                     ShizukuGate.State.NOT_RUNNING ->
@@ -466,6 +480,18 @@ class SetupActivity : AppCompatActivity() {
                     ShizukuGate.State.UNAUTHORIZED -> runCatching { ShizukuGate.requestPermission() }
                     ShizukuGate.State.READY -> Unit
                 }
+            }
+        }
+        rows += { s ->
+            StatusRow(
+                stringResource(R.string.own_shell_wireless),
+                stringResource(R.string.own_shell_row),
+                R.drawable.ic_terminal,
+                own && state == ShizukuGate.State.READY,
+                stringResource(if (own) R.string.own_shell_set_up else R.string.own_shell_use),
+                s,
+            ) {
+                showShellChoice()
             }
         }
         rows += { s ->
@@ -1144,6 +1170,18 @@ class SetupActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun showShellChoice() =
+        io.github.ezn24.droidcar.phone.ShellSetupDialog.show(this) {
+            tick++
+            when (ShizukuGate.state(this)) {
+                ShizukuGate.State.NOT_INSTALLED -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_URL))) }
+                ShizukuGate.State.NOT_RUNNING ->
+                    packageManager.getLaunchIntentForPackage(ShizukuGate.PACKAGE_NAME)?.let { runCatching { startActivity(it) } }
+                ShizukuGate.State.UNAUTHORIZED -> ShizukuGate.requestPermission()
+                ShizukuGate.State.READY -> Unit
+            }
+        }
 
     private fun listenerGranted(): Boolean = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
 

@@ -155,7 +155,7 @@
     <string name="screen_041" formatted="false">Keep awake and dimming enabled.</string>
     <string name="screen_042" formatted="false">Checking</string>
     <string name="screen_043" formatted="false">Checking leftover displays…</string>
-    <string name="screen_044" formatted="false">Cannot connect. Tap Shizuku below for help.</string>
+    <string name="screen_044" formatted="false">Tap the first item below to set it up</string>
     <string name="screen_045" formatted="false">Connecting</string>
     <string name="screen_046" formatted="false">Connected</string>
     <string name="screen_047" formatted="false">Disconnect</string>
@@ -286,7 +286,7 @@
     <string name="resolution_saved">Resolution %1$d%% saved for next connection</string>
     <string name="resolution_active">%1$d%% active</string>
     <string name="frame_rate_saved">Maximum frame rate set to %1$d fps</string>
-    <string name="shizuku_not_ready_hint">Shizuku not ready (%1$s). </string>
+    <string name="shizuku_not_ready_hint">%1$s\n</string>
     <string name="orientation_saved">%1$s landscape: %2$s. The app will restart.</string>
     <string name="touch_off">Off</string>
     <string name="shizuku_open">Open Shizuku</string>
@@ -505,7 +505,7 @@
     <string name="setup_disclaimer_body">DroidCar is an unofficial, experimental project, not affiliated with Apple or any car maker, and not an MFi product. Connect and change settings only while parked.\n\nRead and accept the disclaimer to continue.</string>
     <string name="setup_disclaimer_read">Read and accept</string>
     <string name="setup_perm_title">Permissions</string>
-    <string name="setup_perm_body">Allow them one by one. Shizuku is required; without the others the matching features are unavailable.</string>
+    <string name="setup_perm_body">Allow them one by one. Shizuku or wireless debugging is required; without the others the matching features are unavailable.</string>
     <string name="setup_perm_shizuku">Shizuku</string>
     <string name="setup_perm_shizuku_desc">Creates the car\'s virtual screens, injects touch and captures system sound (no root; started through wireless debugging)</string>
     <string name="setup_perm_shizuku_install">Install</string>
@@ -563,7 +563,7 @@
     <string name="setup_proto_carlink">CarLink</string>
     <string name="setup_proto_carlink_desc">ICCOA CarLink head units (experimental)</string>
     <string name="setup_done_body">Turn on wireless CarPlay or Android Auto on the car and tap Start on the home page; with automatic connection on it starts by itself in the car.\n\nIf something goes wrong, tap Report a problem on the Diagnostics tab: phone, version and log are filled in for you. Everything can be changed on the Car tab and in settings, and the setup guide can be run again from the Car tab.</string>
-    <string name="setup_shizuku_needed">Without Shizuku DroidCar cannot connect to the car. Continue anyway?</string>
+    <string name="setup_shizuku_needed">Without Shizuku or wireless debugging DroidCar cannot connect to the car. Continue anyway?</string>
     <string name="setup_continue_anyway">Continue anyway</string>
     <string name="md_auto_play">Play music when connected</string>
     <string name="md_auto_play_desc">Resumes the last music once the car is connected</string>
@@ -842,4 +842,53 @@
     <string name="shell_timeout">screen_off_timeout: %1$s (managed by the keep-awake setting)</string>
     <string name="residual_displays_found">%1$d CarPlay virtual displays are left from the last session:\n%2$s\n\n</string>
     <string name="residual_displays_released">Leftover virtual displays: released %1$d of %2$d (the current session keeps its own)</string>
+    <string name="own_shell_title">Shell access</string>
+    <string name="own_shell_wireless">Wireless debugging</string>
+    <string name="own_shell_row">Instead of Shizuku: DroidCar pairs with the phone\'s wireless debugging itself, no other app needed</string>
+    <string name="own_shell_use">Use this</string>
+    <string name="own_shell_set_up">Set up</string>
+    <string name="own_shell_shizuku_body">The Shizuku app gives DroidCar its shell access. It must be installed, running and allow DroidCar.</string>
+    <string name="own_shell_body">Runs until the phone restarts. After a restart DroidCar starts it again as soon as the phone is on Wi-Fi, and switches wireless debugging on for that moment. Without Wi-Fi it cannot be started.</string>
+    <string name="own_shell_state_new">Not paired yet</string>
+    <string name="own_shell_not_running">Not running</string>
+    <string name="own_shell_starting">Starting…</string>
+    <string name="own_shell_running">Running</string>
+    <string name="own_shell_running_body">DroidCar has shell access. You can go back to the app.</string>
+    <string name="own_shell_pair">Pair</string>
+    <string name="own_shell_start">Start</string>
+    <string name="own_shell_close">Close</string>
+    <string name="own_shell_open_shizuku">Set up Shizuku</string>
+    <string name="own_shell_busy">Disconnect from the car before changing this.</string>
+    <string name="own_shell_code">6-digit code</string>
+    <string name="own_shell_enter_code">Enter code</string>
+    <string name="own_shell_pairing">Pairing…</string>
+    <string name="own_shell_six_digits">The code has 6 digits.</string>
+    <string name="own_shell_no_wifi">Connect the phone to Wi-Fi first.</string>
+    <string name="own_shell_not_found">Wireless debugging was not found. Turn it on (when pairing, keep the window with the code open) and try again.</string>
+    <string name="own_shell_not_paired">The phone no longer knows DroidCar. Pair again.</string>
+    <string name="own_shell_wrong_code">Pairing failed. Check the code; it changes every time the window opens.</string>
+    <string name="own_shell_no_answer">Paired, but the service did not start. Try again, or export the log.</string>
+    <string name="own_shell_usb">Also turn on USB debugging and leave it on. Otherwise the phone ends the service when it leaves the Wi-Fi.</string>
+    <string name="own_shell_guide">A DroidCar notification will help you finish the pairing</string>
+    <string name="own_shell_step_wifi">Connect to Wi-Fi</string>
+    <string name="own_shell_step_wifi_body">Wireless debugging works only on Wi-Fi.</string>
+    <string name="own_shell_step_open">Open \"Developer options\" &gt; \"Wireless debugging\"</string>
+    <string name="own_shell_step_open_body">Turn it on and tap \"Pair device with pairing code\". You will see a 6-digit code. No Developer options? Tap the build number 7 times first.</string>
+    <string name="own_shell_step_code">Enter the code in the notification</string>
+    <string name="own_shell_step_code_body">The notification appears by itself. Do not close the window with the code.</string>
+    <string name="own_shell_xiaomi">Xiaomi phones: if the notification has no field for the code, set the notification style to \"Android\" in the system\'s notification settings.</string>
+    <string name="own_shell_open_settings">Developer options</string>
+    <string name="own_shell_notify_off">Notifications are off</string>
+    <string name="own_shell_notify_off_body">The code is entered in a notification. Allow DroidCar to send notifications.</string>
+    <string name="own_shell_notify_allow">Allow notifications</string>
+    <string name="own_shell_searching">Waiting for the pairing window</string>
+    <string name="own_shell_searching_body">Open Wireless debugging and tap \"Pair device with pairing code\".</string>
+    <string name="own_shell_stop">Stop</string>
+    <string name="own_shell_found">Pairing window found</string>
+    <string name="own_shell_found_body">Enter the 6-digit code here.</string>
+    <string name="own_shell_paired">Paired, service running</string>
+    <string name="own_shell_done">Done</string>
+    <string name="own_shell_hint_new">Wireless debugging is not paired yet</string>
+    <string name="own_shell_hint_stopped">The wireless debugging service is not running</string>
+    <string name="own_shell_hint_starting">The wireless debugging service is starting</string>
 </resources>

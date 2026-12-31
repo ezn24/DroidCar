@@ -48,7 +48,7 @@
     <string name="ui_074" formatted="false">選擇目標車機</string>
     <string name="ui_075" formatted="false">已配對裝置可直接選用；點選未配對的裝置會發起系統藍芽配對</string>
     <string name="ui_076" formatted="false">已配對</string>
-    <string name="ui_077" formatted="false">暫無已配對裝置——請在下方掃描並點選配對</string>
+    <string name="ui_077" formatted="false">暫無已配對裝置，請在下方掃描並點選配對</string>
     <string name="ui_078" formatted="false">附近的裝置</string>
     <string name="ui_079" formatted="false">重新掃描</string>
     <string name="ui_080" formatted="false">正在掃描附近的藍芽裝置…</string>
@@ -82,7 +82,7 @@
     <string name="ui_112" formatted="false">未在播放</string>
     <string name="ui_113" formatted="false">媒體資訊未連線</string>
     <string name="ui_114" formatted="false">無法讀取播放資訊</string>
-    <string name="ui_115" formatted="false">未授予「通知使用權」——請在系統設定中開啟</string>
+    <string name="ui_115" formatted="false">未授予「通知使用權」，請在系統設定中開啟</string>
     <string name="ui_116" formatted="false">正在播放</string>
     <string name="ui_117" formatted="false">本機系統不支援該功能：需要 Android 14 及以上</string>
     <string name="ui_118" formatted="false">（這兩個橫屏相容項自 Android 14 起才進入平臺）。\n</string>
@@ -93,7 +93,7 @@
     <string name="ui_123" formatted="false">清除</string>
     <string name="ui_124" formatted="false">系統限制：user 版本只能修改可除錯(debuggable)應用的相容設定</string>
     <string name="ui_125" formatted="false">本機系統不支援該功能（需 Android 14 及以上）</string>
-    <string name="ui_126" formatted="false">寫入失敗（Shizuku 未就緒或超時）——可稍後重試</string>
+    <string name="ui_126" formatted="false">寫入失敗（Shizuku 未就緒或超時），可稍後重試</string>
     <string name="ui_127" formatted="false">已開啟橫屏（會話期間生效）</string>
     <string name="ui_128" formatted="false">系統殘留：橫屏仍在生效 · 點選清除</string>
     <string name="ui_129" formatted="false">\n\n清除會立即重啟該應用（正在執行的應用會丟失未儲存的介面狀態）。是否繼續？</string>
@@ -132,7 +132,7 @@
     <string name="screen_015" formatted="false">與車機的無線配對通訊依賴藍芽。請先開啟手機藍芽，並確認已與車機配對。</string>
     <string name="screen_016" formatted="false">去開啟藍芽</string>
     <string name="screen_017" formatted="false">需要開啟位置服務</string>
-    <string name="screen_018" formatted="false">Android 12 加入車機熱點（應用專屬 WiFi）要求位置服務開啟——系統用它判定</string>
+    <string name="screen_018" formatted="false">Android 12 加入車機熱點（應用專屬 WiFi）要求位置服務開啟，系統用它判定</string>
     <string name="screen_019" formatted="false">可連線的 WiFi，不會記錄你的位置。\n\n請開啟位置服務後重試；也可以到</string>
     <string name="screen_020" formatted="false">WLAN 設定手動連線熱點。</string>
     <string name="screen_021" formatted="false">去開啟</string>
@@ -142,49 +142,49 @@
     <string name="screen_025" formatted="false">斷開</string>
     <string name="screen_026" formatted="false">重試檢查</string>
     <string name="screen_027" formatted="false">開啟 Shizuku</string>
-    <string name="screen_028" formatted="false">無法開啟 Shizuku App——請手動開啟</string>
+    <string name="screen_028" formatted="false">無法開啟 Shizuku App，請手動開啟</string>
     <string name="screen_029" formatted="false">請求授權</string>
-    <string name="screen_030" formatted="false">請在 Shizuku 的授權視窗點「允許」——允許後會自動繼續</string>
-    <string name="screen_031" formatted="false">未獲得 Shizuku 授權——連線仍不可用</string>
-    <string name="screen_032" formatted="false">Shizuku 已就緒——虛擬屏與觸控注入可用</string>
+    <string name="screen_030" formatted="false">請在 Shizuku 的授權視窗點「允許」，允許後會自動繼續</string>
+    <string name="screen_031" formatted="false">未獲得 Shizuku 授權，連線仍不可用</string>
+    <string name="screen_032" formatted="false">Shizuku 已就緒，虛擬屏與觸控注入可用</string>
     <string name="screen_033" formatted="false">已開啟「常亮+暗幕」。</string>
-    <string name="screen_035" formatted="false">暫無熱點密碼——藍芽連上後自動獲取</string>
+    <string name="screen_035" formatted="false">暫無熱點密碼，藍芽連上後自動獲取</string>
     <string name="screen_036" formatted="false">暗幕未就緒（連線成功後自動啟用）</string>
     <string name="screen_039" formatted="false">日誌為空</string>
     <string name="screen_040" formatted="false">DroidCar 日誌</string>
     <string name="screen_041" formatted="false">「常亮+暗幕」已開啟。</string>
     <string name="screen_042" formatted="false">檢查中</string>
     <string name="screen_043" formatted="false">正在檢查殘留屏…</string>
-    <string name="screen_044" formatted="false">無法連線，點下方「Shizuku」檢視怎麼處理</string>
+    <string name="screen_044" formatted="false">點下方第一項設定</string>
     <string name="screen_045" formatted="false">正在連線</string>
     <string name="screen_046" formatted="false">已連線</string>
     <string name="screen_047" formatted="false">斷開連線</string>
     <string name="screen_048" formatted="false">已連線 · %s · %02d:%02d · 影片推流中</string>
     <string name="screen_049" formatted="false">車機側聲音 · 關閉</string>
     <string name="screen_050" formatted="false">未配對</string>
-    <string name="screen_051" formatted="false">尚未配對——點「選擇裝置」掃描並配對車機</string>
+    <string name="screen_051" formatted="false">尚未配對，點「選擇裝置」掃描並配對車機</string>
     <string name="screen_052" formatted="false">需重選</string>
     <string name="screen_055" formatted="false">未就緒</string>
-    <string name="screen_056" formatted="false">shell 許可權已就緒 · 虛擬屏與觸控可用</string>
-    <string name="screen_057" formatted="false">服務未執行——點此檢視怎麼啟動</string>
-    <string name="screen_058" formatted="false">未授權本應用——點此請求授權</string>
-    <string name="screen_059" formatted="false">未安裝 Shizuku——點此檢視說明</string>
-    <string name="screen_060" formatted="false">未授予「附近的裝置」許可權——無法掃描；可到系統設定授權後重開本彈窗</string>
-    <string name="screen_061" formatted="false">未授予「附近的裝置」許可權——無法掃描附近裝置</string>
-    <string name="screen_062" formatted="false">藍芽未開啟——請先開啟藍芽</string>
+    <string name="screen_056" formatted="false">已就緒，虛擬螢幕與觸控可用</string>
+    <string name="screen_057" formatted="false">服務未執行，點此檢視怎麼啟動</string>
+    <string name="screen_058" formatted="false">未授權本應用，點此請求授權</string>
+    <string name="screen_059" formatted="false">未安裝 Shizuku，點此檢視說明</string>
+    <string name="screen_060" formatted="false">未授予「附近的裝置」許可權，無法掃描；可到系統設定授權後重開本彈窗</string>
+    <string name="screen_061" formatted="false">未授予「附近的裝置」許可權，無法掃描附近裝置</string>
+    <string name="screen_062" formatted="false">藍芽未開啟，請先開啟藍芽</string>
     <string name="screen_063" formatted="false">自動（不指定目標）</string>
     <string name="screen_064" formatted="false">逐個嘗試 · 接受任一裝置連入</string>
     <string name="screen_065" formatted="false">當前</string>
     <string name="screen_066" formatted="false">已切換為自動（不指定目標）</string>
     <string name="screen_067" formatted="false">需要「附近的裝置」許可權才能掃描…</string>
-    <string name="screen_068" formatted="false">掃描啟動失敗——請確認藍芽已開啟後點「重新掃描」</string>
+    <string name="screen_068" formatted="false">掃描啟動失敗，請確認藍芽已開啟後點「重新掃描」</string>
     <string name="screen_069" formatted="false">配對</string>
-    <string name="screen_070" formatted="false">無法發起配對——請在系統藍芽設定中手動配對</string>
-    <string name="screen_072" formatted="false">配對未完成——可再點「配對」重試，或到系統藍芽設定手動配對</string>
+    <string name="screen_070" formatted="false">無法發起配對，請在系統藍芽設定中手動配對</string>
+    <string name="screen_072" formatted="false">配對未完成，可再點「配對」重試，或到系統藍芽設定手動配對</string>
     <string name="screen_074" formatted="false">未知裝置</string>
     <string name="screen_076" formatted="false">正在匯出全部日誌…</string>
     <string name="screen_077" formatted="false">正在匯出本次啟動的日誌…</string>
-    <string name="screen_078" formatted="false">匯出失敗——請檢查儲存空間後重試</string>
+    <string name="screen_078" formatted="false">匯出失敗，請檢查儲存空間後重試</string>
     <string name="screen_079" formatted="false">僅含本次 App 啟動之後的日誌。需要更早的歷史，請長按匯出按鈕。</string>
     <string name="screen_080" formatted="false">包含歷史日誌（檔案上限 2MB，超出時只保留最近一段）。</string>
     <string name="screen_081" formatted="false">日誌已匯出</string>
@@ -193,12 +193,12 @@
     <string name="screen_084" formatted="false">開啟資料夾</string>
     <string name="screen_085" formatted="false">分享檔案</string>
     <string name="screen_086" formatted="false">請到「檔案管理 → 下載 → DroidCar」檢視</string>
-    <string name="screen_087" formatted="false">沒有可開啟檔案的應用——請到檔案管理器中按上述路徑查詢</string>
+    <string name="screen_087" formatted="false">沒有可開啟檔案的應用，請到檔案管理器中按上述路徑查詢</string>
     <string name="screen_088" formatted="false">分享日誌檔案</string>
     <string name="screen_089" formatted="false">沒有可分享的應用</string>
     <string name="screen_090" formatted="false">日誌採集已關閉（開啟「監聽日誌」開關恢復）</string>
     <string name="screen_091" formatted="false">讀取中…</string>
-    <string name="screen_092" formatted="false">Shizuku 未就緒——shell 狀態讀取需要 Shizuku</string>
+    <string name="screen_092" formatted="false">Shizuku 未就緒，shell 狀態讀取需要 Shizuku</string>
     <string name="screen_093" formatted="false">CarPlay 虛擬屏: </string>
     <string name="screen_094" formatted="false">無</string>
     <string name="screen_095" formatted="false">檢測到殘留虛擬屏</string>
@@ -206,7 +206,7 @@
     <string name="screen_097" formatted="false">暫不</string>
     <string name="screen_098" formatted="false">清理</string>
     <string name="screen_099" formatted="false">復位中…</string>
-    <string name="screen_100" formatted="false">Shizuku 未就緒——shell 復位需要 Shizuku</string>
+    <string name="screen_100" formatted="false">Shizuku 未就緒，shell 復位需要 Shizuku</string>
     <string name="screen_101" formatted="false">letterbox 寬高比</string>
     <string name="screen_102" formatted="false">overlay 疊加屏</string>
     <string name="screen_103" formatted="false">復位結果：\n</string>
@@ -286,7 +286,7 @@
     <string name="resolution_saved">解析度 %1$d%% 已儲存，下次連線起效</string>
     <string name="resolution_active">%1$d%% 執行中</string>
     <string name="frame_rate_saved">最高幀率已設為 %1$d fps</string>
-    <string name="shizuku_not_ready_hint">Shizuku 未就緒（%1$s）——</string>
+    <string name="shizuku_not_ready_hint">%1$s\n</string>
     <string name="orientation_saved">「%1$s」橫屏：%2$s，應用將重啟</string>
     <string name="touch_off">關閉</string>
     <string name="shizuku_open">開啟 Shizuku</string>
@@ -302,42 +302,42 @@
     <string name="phase_02">車機熱點已斷開（%1$s）</string>
     <string name="phase_03">藍芽就緒，等待車機回連…</string>
     <string name="phase_04">拿到車機熱點憑據，繫結 WiFi…</string>
-    <string name="phase_05">已連上車機熱點但未能繫結網路——請重新連線</string>
+    <string name="phase_05">已連上車機熱點但未能繫結網路，請重新連線</string>
     <string name="phase_06">正在靜默連線車機熱點 %1$s…</string>
     <string name="phase_07">正在切換到車機熱點 %1$s…</string>
     <string name="phase_08">正在加入車機熱點 %1$s…（不影響移動資料）</string>
     <string name="phase_09">已加入車機熱點</string>
     <string name="phase_10">已加入車機熱點</string>
-    <string name="phase_11">已取消——連線車機熱點需要開啟 WLAN</string>
-    <string name="phase_12">WiFi 未開啟——連線車機熱點需要開啟 WLAN</string>
+    <string name="phase_11">已取消，連線車機熱點需要開啟 WLAN</string>
+    <string name="phase_12">WiFi 未開啟，連線車機熱點需要開啟 WLAN</string>
     <string name="phase_13">等待開啟 WLAN（最長 120 秒，取消連線可中止）</string>
     <string name="phase_14">已取消連線</string>
-    <string name="phase_15">WiFi 未開啟——無法連線車機熱點</string>
-    <string name="phase_16">未能加入車機熱點——請到 WLAN 設定手動連線</string>
-    <string name="phase_17">未能加入車機熱點——請重新連線</string>
+    <string name="phase_15">WiFi 未開啟，無法連線車機熱點</string>
+    <string name="phase_16">未能加入車機熱點，請到 WLAN 設定手動連線</string>
+    <string name="phase_17">未能加入車機熱點，請重新連線</string>
     <string name="phase_18">請在 WLAN 設定中連線 %1$s…</string>
-    <string name="phase_19">尚未連線 %1$s——自動加入已中止</string>
-    <string name="phase_20">手機不在車機熱點——請到 WLAN 設定加入 %1$s</string>
-    <string name="phase_21">未能加入車機熱點——請重新連線</string>
+    <string name="phase_19">尚未連線 %1$s，自動加入已中止</string>
+    <string name="phase_20">手機不在車機熱點，請到 WLAN 設定加入 %1$s</string>
+    <string name="phase_21">未能加入車機熱點，請重新連線</string>
     <string name="phase_22">正在自動加入車機熱點 %1$s…</string>
-    <string name="phase_23">自動加入熱點失敗——請到 WLAN 設定加入 %1$s</string>
+    <string name="phase_23">自動加入熱點失敗，請到 WLAN 設定加入 %1$s</string>
     <string name="phase_24">正在加入車機熱點 %1$s…若被切回原 WiFi，請在 WLAN 中手動連線</string>
-    <string name="phase_25">未能在熱點駐留——請到 WLAN 設定手動連線 %1$s</string>
+    <string name="phase_25">未能在熱點駐留，請到 WLAN 設定手動連線 %1$s</string>
     <string name="phase_26">已加入車機熱點</string>
     <string name="phase_27">未能繫結車機熱點 %1$s 的網路通道</string>
     <string name="phase_28">mDNS 解析車機地址…</string>
     <string name="phase_29">等待車機下發連線資訊（0x4301）…</string>
     <string name="phase_30">藍芽已連上車機，解析熱點地址…</string>
-    <string name="phase_31">手機不在車機熱點——請到 WLAN 設定加入 %1$s</string>
+    <string name="phase_31">手機不在車機熱點，請到 WLAN 設定加入 %1$s</string>
     <string name="phase_32">AirPlay 配對中…</string>
     <string name="phase_33">建立明文會話…</string>
     <string name="phase_34">接收端拒絕了會話建立（SETUP 未透過）</string>
     <string name="phase_35">等待手機加入車機熱點 %1$s…</string>
-    <string name="phase_36">手機不在車機熱點——請到 WLAN 設定加入 %1$s</string>
+    <string name="phase_36">手機不在車機熱點，請到 WLAN 設定加入 %1$s</string>
     <string name="phase_37">車機未開放影像通道，本輪結束（等待車機重新邀請）</string>
-    <string name="hint_vpn_blocks_car">VPN 正在攔截車機連線——請在 VPN App 中排除 DroidCar（分應用代理）或允許繞過區域網路</string>
+    <string name="hint_vpn_blocks_car">VPN 正在攔截車機連線，請在 VPN App 中排除 DroidCar（分應用代理）或允許繞過區域網路</string>
     <string name="hint_phone_left_hotspot">手機因車機 Wi-Fi 沒有網路而自行斷開，正在重新連線。如果反覆發生，請在手機 Wi-Fi 設定中關閉「切換至行動數據」。</string>
-    <string name="hint_shizuku_keeps_stopping">Shizuku 一再被系統關閉——請在手機設定中把 Shizuku 的耗電設為無限制並允許自動啟動，然後重新啟動 Shizuku</string>
+    <string name="hint_shizuku_keeps_stopping">Shizuku 一再被系統關閉，請在手機設定中把 Shizuku 的耗電設為無限制並允許自動啟動，然後重新啟動 Shizuku</string>
     <string name="nav_accessibility_label">DroidCar 導航資訊</string>
     <string name="nav_accessibility_description">讓車機儀表板/抬頭顯示顯示 Waze、高德地圖的轉彎提示：只在連接車機時讀取這兩個 App 導航畫面上的距離、轉彎與到達時間文字，不讀取其他 App，也不會記錄或上傳。</string>
     <string name="ui_nav_cluster_title">儀表板導航資訊</string>
@@ -505,7 +505,7 @@
     <string name="setup_disclaimer_body">DroidCar 是非官方的實驗專案，與 Apple 及任何車廠無關，也不是 MFi 產品。請只在停車時連線和更改設定。\n\n繼續之前需要讀完並同意免責聲明。</string>
     <string name="setup_disclaimer_read">閱讀並同意</string>
     <string name="setup_perm_title">權限</string>
-    <string name="setup_perm_body">逐項授權。Shizuku 是必要的，其餘沒有授權時對應功能無法使用。</string>
+    <string name="setup_perm_body">逐項授權。Shizuku 或無線偵錯擇一，必須完成，其餘沒有授權時對應功能無法使用。</string>
     <string name="setup_perm_shizuku">Shizuku</string>
     <string name="setup_perm_shizuku_desc">建立車機虛擬螢幕、注入觸控、擷取系統聲音都靠它（免 root，透過無線偵錯啟動）</string>
     <string name="setup_perm_shizuku_install">安裝</string>
@@ -563,7 +563,7 @@
     <string name="setup_proto_carlink">CarLink</string>
     <string name="setup_proto_carlink_desc">ICCOA CarLink 車機（實驗性）</string>
     <string name="setup_done_body">打開車機的無線 CarPlay 或 Android Auto，點首頁的「啟動連線」；開了自動連線的話，上車後會自動開始。\n\n遇到問題可以在「診斷」頁點「回報問題」，機型、版本和日誌會自動填好。所有選項都能在「車機」頁和設定裡修改，也可以隨時從「車機」頁重新執行設定精靈。</string>
-    <string name="setup_shizuku_needed">還沒有 Shizuku，DroidCar 無法連線車機。確定要繼續嗎？</string>
+    <string name="setup_shizuku_needed">Shizuku 和無線偵錯都還沒設定好，DroidCar 無法連線車機。確定要繼續嗎？</string>
     <string name="setup_continue_anyway">仍然繼續</string>
     <string name="md_auto_play">連線時自動播放音樂</string>
     <string name="md_auto_play_desc">連上車機後繼續播放上次的音樂</string>
@@ -842,4 +842,53 @@
     <string name="shell_timeout">screen_off_timeout：%1$s（由 App 螢幕常亮功能管理）</string>
     <string name="residual_displays_found">發現 %1$d 個上次連線遺留的 CarPlay 虛擬螢幕：\n%2$s\n\n</string>
     <string name="residual_displays_released">殘留虛擬螢幕：已釋放 %1$d/%2$d（保留目前連線使用的）</string>
+    <string name="own_shell_title">Shell 權限</string>
+    <string name="own_shell_wireless">無線偵錯</string>
+    <string name="own_shell_row">代替 Shizuku：由 DroidCar 自己和手機的無線偵錯配對，不需要安裝其他 App</string>
+    <string name="own_shell_use">改用</string>
+    <string name="own_shell_set_up">設定</string>
+    <string name="own_shell_shizuku_body">由 Shizuku App 提供 Shell 權限。需要安裝並啟動 Shizuku，再授權 DroidCar。</string>
+    <string name="own_shell_body">會一直執行到手機重新開機。重新開機後，手機連上 Wi-Fi 時 DroidCar 會自動重新啟動它，並在啟動時短暫開啟無線偵錯。沒有 Wi-Fi 就無法啟動。</string>
+    <string name="own_shell_state_new">尚未配對</string>
+    <string name="own_shell_not_running">未執行</string>
+    <string name="own_shell_starting">正在啟動…</string>
+    <string name="own_shell_running">執行中</string>
+    <string name="own_shell_running_body">DroidCar 已取得 Shell 權限，可以返回 App。</string>
+    <string name="own_shell_pair">配對</string>
+    <string name="own_shell_start">啟動</string>
+    <string name="own_shell_close">關閉</string>
+    <string name="own_shell_open_shizuku">設定 Shizuku</string>
+    <string name="own_shell_busy">請先中斷車機連線再變更。</string>
+    <string name="own_shell_code">6 位數配對碼</string>
+    <string name="own_shell_enter_code">輸入配對碼</string>
+    <string name="own_shell_pairing">正在配對…</string>
+    <string name="own_shell_six_digits">配對碼是 6 位數字。</string>
+    <string name="own_shell_no_wifi">請先將手機連上 Wi-Fi。</string>
+    <string name="own_shell_not_found">找不到無線偵錯。請開啟它（配對時請讓配對碼視窗保持開啟）後再試一次。</string>
+    <string name="own_shell_not_paired">手機上已沒有 DroidCar 的配對，請重新配對。</string>
+    <string name="own_shell_wrong_code">配對失敗。請檢查配對碼，每次開啟視窗都會變。</string>
+    <string name="own_shell_no_answer">已配對，但服務沒有啟動。請再試一次，或匯出日誌。</string>
+    <string name="own_shell_usb">請同時開啟「USB 偵錯」並保持開啟，否則手機離開 Wi-Fi 時服務會停止。</string>
+    <string name="own_shell_guide">DroidCar 的通知會協助你完成配對</string>
+    <string name="own_shell_step_wifi">連上 Wi-Fi</string>
+    <string name="own_shell_step_wifi_body">無線偵錯只能在 Wi-Fi 下使用。</string>
+    <string name="own_shell_step_open">進入「開發人員選項」&gt;「無線偵錯」</string>
+    <string name="own_shell_step_open_body">開啟後點「使用配對碼配對裝置」，會看到 6 位數配對碼。沒有開發人員選項時，請先連點版本號碼 7 次。</string>
+    <string name="own_shell_step_code">在通知中輸入配對碼</string>
+    <string name="own_shell_step_code_body">通知會自動跳出。請不要關閉顯示配對碼的視窗。</string>
+    <string name="own_shell_xiaomi">小米手機：如果通知中沒有輸入欄位，請在系統的通知設定中將通知樣式改為「原生樣式」。</string>
+    <string name="own_shell_open_settings">開發人員選項</string>
+    <string name="own_shell_notify_off">通知已關閉</string>
+    <string name="own_shell_notify_off_body">配對碼要在通知中輸入，請允許 DroidCar 傳送通知。</string>
+    <string name="own_shell_notify_allow">允許通知</string>
+    <string name="own_shell_searching">正在等待配對視窗</string>
+    <string name="own_shell_searching_body">開啟「無線偵錯」，點「使用配對碼配對裝置」。</string>
+    <string name="own_shell_stop">停止</string>
+    <string name="own_shell_found">已找到配對視窗</string>
+    <string name="own_shell_found_body">在這裡輸入 6 位數配對碼。</string>
+    <string name="own_shell_paired">配對成功，服務執行中</string>
+    <string name="own_shell_done">完成</string>
+    <string name="own_shell_hint_new">無線偵錯尚未配對</string>
+    <string name="own_shell_hint_stopped">無線偵錯服務沒有執行</string>
+    <string name="own_shell_hint_starting">無線偵錯服務正在啟動</string>
 </resources>

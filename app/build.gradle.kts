@@ -19,7 +19,7 @@ plugins {
  * Local builds must pass the same value, so that the same commit gets the same version number on both sides
  * (for a **release-signed** package, see [buildNumber] below); no commit needs to be written to the repository.
  */
-val appVersionName = "1.49"
+val appVersionName = "1.50"
 
 /**
  * `major.minor` (from 1.43 on; shown as v1.43.<build>). 1.43 maps to the same 143 the old three-part 0.1.43 did, so
@@ -150,6 +150,11 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // Wireless debugging pairing on x86 would only serve emulators; four copies added 9 MB to the APK
+            excludes +=
+                listOf("lib/x86/libconscrypt_jni.so", "lib/x86_64/libconscrypt_jni.so", "lib/x86/libspake2.so", "lib/x86_64/libspake2.so")
+        }
         resources {
             // BouncyCastle and the Compose / coroutines jars both ship this multi-release manifest; the app needs neither copy
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
@@ -191,6 +196,12 @@ dependencies {
     // Invisible-display mode: shell permission (activated via wireless debugging, no root needed)
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    // The choice next to Shizuku: pairing with the phone's own wireless debugging (GPL-3.0-or-later or Apache-2.0).
+    // It brings an older build of the same BouncyCastle classes; conscrypt gives the TLS 1.3 key export pairing needs.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1") {
+        exclude(group = "org.bouncycastle")
+    }
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
     // Phone UI in Jetpack Compose (redesign after Morphe, GPL-3.0, see NOTICE); the car side stays on Views
     implementation(platform("androidx.compose:compose-bom:2025.04.01"))
     implementation("androidx.compose.ui:ui")

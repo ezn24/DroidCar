@@ -951,8 +951,15 @@ class MainActivity : AppCompatActivity() {
      * Uses the custom [DarkMessageDialog] panel; the system AlertDialog is light-themed and clashes with the dark UI.
      */
     private fun promptShizukuNotReady(state: ShizukuGate.State) {
+        if (io.github.ezn24.droidcar.shizuku.ShellMode
+                .of(this) == io.github.ezn24.droidcar.shizuku.ShellMode.WIRELESS
+        ) {
+            return showShellChoice()
+        }
         val guidance = ShizukuGate.localizedGuidanceOf(state)
         val actions = mutableListOf<DarkMessageDialog.Action>()
+        // The other way to get shell access, offered where Shizuku is what stops the user
+        actions += DarkMessageDialog.Action(UiStrings.text(R.string.own_shell_wireless)) { showShellChoice() }
         actions +=
             DarkMessageDialog.Action(
                 UiStrings
@@ -1014,6 +1021,13 @@ class MainActivity : AppCompatActivity() {
             message = guidance.message,
             actions = actions,
         )
+    }
+
+    private fun showShellChoice() {
+        io.github.ezn24.droidcar.phone.ShellSetupDialog.show(this) {
+            val state = ShizukuGate.state(this)
+            if (state == ShizukuGate.State.READY) snack(UiStrings.text(R.string.screen_032)) else promptShizukuNotReady(state)
+        }
     }
 
     private fun beginWithAudio(enabled: Boolean) {
@@ -1260,7 +1274,7 @@ class MainActivity : AppCompatActivity() {
                     CarInputClient.retryAsync(this, manual = true)
                     snack(UiStrings.text(R.string.input_retry))
                 } else {
-                    snack(UiStrings.text(R.string.screen_032))
+                    showShellChoice()
                 }
             } else {
                 promptShizukuNotReady(state)
@@ -1923,6 +1937,10 @@ class MainActivity : AppCompatActivity() {
      */
     private fun updateShizukuRow(state: ShizukuGate.State) {
         val ready = state == ShizukuGate.State.READY
+        val own =
+            io.github.ezn24.droidcar.shizuku.ShellMode
+                .of(this) == io.github.ezn24.droidcar.shizuku.ShellMode.WIRELESS
+        ui.shellTitle = if (own) UiStrings.text(R.string.own_shell_wireless) else "Shizuku"
         if (ready && CarInputClient.waitingForInput) {
             ui.shizukuReady = false
             shizukuBadge.text = UiStrings.text(R.string.screen_055)
@@ -1939,6 +1957,14 @@ class MainActivity : AppCompatActivity() {
                 UiStrings
                     .text(R.string.screen_055)
             }
+        if (own && !ready) {
+            shizukuDesc.text =
+                UiStrings.text(
+                    io.github.ezn24.droidcar.shizuku.OwnShell
+                        .statusText(this),
+                )
+            return
+        }
         shizukuDesc.text =
             when (state) {
                 ShizukuGate.State.READY ->

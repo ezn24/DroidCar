@@ -81,7 +81,7 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
 
 - **Dashboard**: map + music split view; the map is directly usable, drag left for the app pages. The layout adapts to the screen (side by side on wide screens, Dock at the bottom on narrow ones).
   - On the phone, open **Car → Dashboard → Map and media split**. Choose Auto or a fixed ratio from 60:40 to 80:20. The map comes first. The split updates immediately and each car remembers its choice.
-  - If Shizuku is authorized but touch is unavailable, tap **Shizuku** in the connection prerequisites to reconnect the input service.
+  - If shell access is ready but touch is unavailable, tap the first item in the connection prerequisites to reconnect the input service.
 - **Maps**: any installed app; patched Google Maps and Waze show their Android Auto car screen ([details](#android-auto-car-screen-for-google-maps-and-waze)).
 - **Dock**: on the side or at the bottom, optionally floating; a media and volume card, and a clock and status icons you can size and place.
   - In **Car → Dock**, turn on **Side Dock position → Right** to move a side Dock to the right. Bottom Docks stay in place. Changing sides reloads the car screen. The Dashboard preview follows the same Dock and wallpaper settings.
@@ -124,13 +124,15 @@ The Floating Dock option (Settings > Dock) turns the Dock into a pill over the d
 ## Requirements
 
 - An Android 12+ phone ("Force landscape" needs Android 14+)
-- [Shizuku](https://shizuku.rikka.app/) installed and running (started via wireless debugging, no root). Virtual displays, touch injection and audio capture all go through it; the app can't connect without it
+- Shell access, no root needed, through one of two ways (virtual displays, touch injection and audio capture all go through it; the app can't connect without it):
+  - [Shizuku](https://shizuku.rikka.app/), installed and running
+  - Wireless debugging: DroidCar pairs with the phone itself, no other app needed. Leave USB debugging on as well. After a phone restart it needs Wi-Fi once to start again
 - A head unit with wireless CarPlay, already paired with the phone over Bluetooth; or a Baidu CarLife, ICCOA CarLink or Android Auto head unit (experimental)
 
 ## How to use
 
 1. Install DroidCar, then read and accept the disclaimer on first launch.
-2. Start Shizuku and grant access from the DroidCar home screen.
+2. Tap the first item under the connection prerequisites and set up Shizuku or wireless debugging.
 3. Turn on wireless CarPlay (pairing mode) on the head unit, then tap **Start connection** on the phone.
 4. Once connected the head unit shows the dashboard. Car-side settings are on the phone's Car tab or in the settings app on the head unit.
 

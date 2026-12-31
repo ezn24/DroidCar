@@ -32,6 +32,8 @@ object ShizukuGate {
      * app installed, so "app missing" only means not installed when no service answers either.
      */
     fun state(context: Context): State {
+        // Our own process over wireless debugging: it runs or it does not, there is nothing to install or to allow
+        if (ShellMode.of(context) == ShellMode.WIRELESS) return if (OwnShell.running) State.READY else State.NOT_RUNNING
         try {
             if (rikka.shizuku.Shizuku.pingBinder()) {
                 return if (rikka.shizuku.Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
@@ -50,7 +52,15 @@ object ShizukuGate {
         }
     }
 
-    internal fun localizedGuidanceOf(state: State): ShizukuGuidance =
+    internal fun localizedGuidanceOf(state: State): ShizukuGuidance {
+        val context = io.github.ezn24.droidcar.SessionController.appContext
+        if (state != State.READY && context != null && ShellMode.of(context) == ShellMode.WIRELESS) {
+            return ShizukuGuidance(UiStrings.text(OwnShell.statusText(context)), UiStrings.text(R.string.own_shell_body), null)
+        }
+        return shizukuGuidanceOf(state)
+    }
+
+    private fun shizukuGuidanceOf(state: State): ShizukuGuidance =
         when (state) {
             State.NOT_INSTALLED ->
                 ShizukuGuidance(
@@ -132,6 +142,8 @@ object Shell {
                     " (${timeoutMs}ms limit) - use Bg.run / a background thread",
             )
         }
+        val context = io.github.ezn24.droidcar.SessionController.appContext
+        if (context != null && ShellMode.of(context) == ShellMode.WIRELESS) return OwnShell.exec(cmd, timeoutMs)
         val binder =
             rikka.shizuku.Shizuku.getBinder()
                 ?: return Result(-1, "Shizuku not connected")
@@ -458,43 +470,101 @@ object CarInputClient {
                 // (creating displays/injecting); once the main thread is blocked, all later callbacks queue up and
                 // binding stays true forever
                 // - the "injection always deadlocks" chain pinned down on a real K60E on 2026-10-22.
-                if (this !== conn || binder == null) return
-                val bound = ICarInput.Stub.asInterface(binder)
-                timeouts = 0
-                service = bound
-                binding = false
-                bindingSince = 0L
-                Bg.run("shizuku-ping") {
-                    val ok =
-                        try {
-                            bound?.ping() == true
-                        } catch (_: Throwable) {
-                            false
-                        }
-                    diag("connected ping=$ok", force = true)
-                    if (!ok) {
-                        // Clear only if this is still the result of the current bind (a rebind may have succeeded meanwhile)
-                        if (service === bound) {
-                            service = null
-                            binding = false
-                        }
-                    } else {
-                        // After a successful bind, reap leftover old-version processes (virtual displays they hold cannot be released
-                        // across processes; only reaping the process makes them disappear). Runs on a background
-                        // thread: it contains shell ps/kill.
-                        reapStaleUserServices()
-                    }
-                }
+                if (this !== conn || binder == null || ownMode()) return
+                adopt(binder)
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
-                if (this !== conn) return
+                if (this !== conn || ownMode()) return
                 diag("service disconnected", force = true)
                 service = null
                 binding = false
                 bindingSince = 0L
             }
         }
+
+    /** Takes a service binder into use, whoever started the process. No blocking calls, see onServiceConnected. */
+    private fun adopt(binder: IBinder) {
+        val bound = ICarInput.Stub.asInterface(binder)
+        timeouts = 0
+        service = bound
+        binding = false
+        bindingSince = 0L
+        Bg.run("shizuku-ping") {
+            val ok =
+                try {
+                    bound?.ping() == true
+                } catch (_: Throwable) {
+                    false
+                }
+            diag("connected ping=$ok", force = true)
+            if (!ok) {
+                // Clear only if this is still the result of the current bind (a rebind may have succeeded meanwhile)
+                if (service === bound) {
+                    service = null
+                    binding = false
+                }
+            } else {
+                // After a successful bind, reap leftover old-version processes (virtual displays they hold cannot be released
+                // across processes; only reaping the process makes them disappear). Runs on a background
+                // thread: it contains shell ps/kill.
+                reapStaleUserServices()
+            }
+        }
+    }
+
+    // ---- DroidCar's own shell process instead of Shizuku (OwnShell) ----
+
+    private fun ownMode(): Boolean = appContext?.let { ShellMode.of(it) == ShellMode.WIRELESS } == true
+
+    internal fun onOwnServerReady(app: Context) {
+        appContext = app
+        binding = false
+        bindingSince = 0L
+        lastBindAttemptAt = 0L
+        ensureInternal(app)
+    }
+
+    /** The :car_input process is a process of its own and lives on; only commands stop until the server is back. */
+    internal fun onOwnServerGone() {
+        diag(
+            "our shell process ended - commands unavailable, touch service ${if (service != null) "still connected" else "down"}",
+            force = true,
+        )
+        binding = false
+        bindingSince = 0L
+    }
+
+    internal fun onOwnService(binder: IBinder) {
+        if (service?.asBinder() === binder) return
+        runCatching {
+            binder.linkToDeath({
+                if (service?.asBinder() === binder) {
+                    diag("service disconnected", force = true)
+                    service = null
+                    binding = false
+                    bindingSince = 0L
+                }
+            }, 0)
+        }.onFailure { return }
+        adopt(binder)
+    }
+
+    internal fun onModeChanged(app: Context) {
+        appContext = app
+        service = null
+        binding = false
+        bindingSince = 0L
+        lastBindAttemptAt = 0L
+        timeouts = 0
+        ensure(app)
+    }
+
+    /** See [serviceVersion]. */
+    internal fun appVersion(app: Context): Int {
+        appContext = app
+        return serviceVersion()
+    }
 
     /** Time of the last bind attempt (prevents high-frequency retries). */
     @Volatile
@@ -559,6 +629,7 @@ object CarInputClient {
         try {
             rikka.shizuku.Shizuku.addBinderReceivedListener {
                 // The Shizuku server came (back) up: the old connection is necessarily dead, allow one rebind
+                if (ownMode()) return@addBinderReceivedListener
                 diag("Shizuku binder ready - rebinding UserService", force = true)
                 binding = false
                 bindingSince = 0L
@@ -566,6 +637,7 @@ object CarInputClient {
                 appContext?.let { Bg.run("shizuku-bind") { ensureInternal(it) } }
             }
             rikka.shizuku.Shizuku.addBinderDeadListener {
+                if (ownMode()) return@addBinderDeadListener
                 diag("Shizuku binder disconnected (server exited/restarted) - touch injection temporarily unavailable", force = true)
                 service = null
                 binding = false
@@ -625,6 +697,11 @@ object CarInputClient {
         }
         binding = true
         bindingSince = now
+        if (ownMode()) {
+            diag("asking our shell process for the touch service")
+            OwnShell.bindCarInput(app)
+            return
+        }
         try {
             val args =
                 userServiceArgs ?: rikka.shizuku.Shizuku
